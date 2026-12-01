@@ -63,6 +63,13 @@ typedef struct {
 
 ccid_tag_session_t *ccid_session(void);
 
+/* Reset+antenna-on+scan for one tag; fills *out on success. Used both by
+ * IccPowerOn and by GetSlotStatus's own presence poll (see ccid.c) -- a
+ * real CCID reader's GetSlotStatus must detect a tag on its own, since a
+ * PC/SC host's IFDHICCPresence polling loop calls GetSlotStatus to decide
+ * whether to send IccPowerOn in the first place. */
+bool ccid_apdu_select_for_poweron(ccid_tag_session_t *out);
+
 /* Build a PC/SC Part 3 ATR for the current session's tag into atr[]
  * (caller-sized, 32 bytes is enough for every case here). Returns the
  * length written. */

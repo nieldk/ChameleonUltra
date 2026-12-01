@@ -162,11 +162,6 @@ static void icc_power_on(const uint8_t *msg, uint8_t slot, uint8_t seq) {
     m_powered = true;
     memset(&m_session, 0, sizeof(m_session));
 
-    /* Tag selection lives in ccid_apdu.c (which already includes rc522.h for
-     * the native reader calls) so this USB-transport file doesn't need the
-     * PCD register map at all. */
-    extern bool ccid_apdu_select_for_poweron(ccid_tag_session_t *out);
-
     uint8_t atr[32];
     uint32_t atr_len;
     uint8_t status, error = 0;
@@ -199,8 +194,23 @@ static void icc_power_off(uint8_t slot, uint8_t seq) {
 }
 
 static void get_slot_status(uint8_t slot, uint8_t seq) {
-    uint8_t status = !m_powered ? ICC_STATUS_ABSENT
-                     : (m_session.present ? ICC_STATUS_PRESENT_ACTIVE : ICC_STATUS_PRESENT_INACTIVE);
+    uint8_t status;
+    if (!m_powered) {
+        /* Not powered yet: a PC/SC host's IFDHICCPresence polling loop
+         * calls GetSlotStatus, not IccPowerOn, to notice a tag in the
+         * first place -- IccPowerOn only ever follows a GetSlotStatus
+         * that already reported a card. So this has to do its own live
+         * presence check rather than echo stale session state (which is
+         * only ever written by IccPowerOn/InListPassiveTarget, and would
+         * otherwise stay "absent" forever before the first power-on). A
+         * throwaway session is used here on purpose: presence detection
+         * should not itself populate ccid_session()'s uid/sak, which is
+         * reserved for an actual power-on/select. */
+        ccid_tag_session_t probe;
+        status = ccid_apdu_select_for_poweron(&probe) ? ICC_STATUS_PRESENT_INACTIVE : ICC_STATUS_ABSENT;
+    } else {
+        status = m_session.present ? ICC_STATUS_PRESENT_ACTIVE : ICC_STATUS_PRESENT_INACTIVE;
+    }
     uint32_t hl = put_hdr(m_itf.tx, RDR_to_PC_SlotStatus, 0, slot, seq, status, 0);
     usbd_edpt_xfer(0, m_itf.ep_in, m_itf.tx, (uint16_t)hl);
 }
