@@ -15,6 +15,7 @@
 
 #include "tusb.h"
 #include "device/usbd_pvt.h"
+#include "app_timer.h"
 
 #define NRF_LOG_MODULE_NAME usb_ccid
 #include "nrf_log.h"
@@ -193,6 +194,16 @@ static void icc_power_off(uint8_t slot, uint8_t seq) {
     usbd_edpt_xfer(0, m_itf.ep_in, m_itf.tx, (uint16_t)hl);
 }
 
+/* Reload value is 2000 ms (sdk_config.h WDT_CONFIG_RELOAD_VALUE); a reset
+ * isn't fed again until usb_poll() returns (app_main.c's main loop calls
+ * bsp_wdt_feed() right after it). A host's IFDHICCPresence polling loop
+ * calls GetSlotStatus repeatedly and, the moment it sees a card, follows up
+ * with its own IccPowerOn -- each of which runs a full reset+antenna_on+scan.
+ * Back-to-back scans like that, both triggered within the same tag
+ * presentment, are the one new way this file can now burn real time without
+ * an intervening watchdog feed; throttling repeat probes bounds it. */
+#define PROBE_MIN_INTERVAL_TICKS APP_TIMER_TICKS(200)
+
 static void get_slot_status(uint8_t slot, uint8_t seq) {
     uint8_t status;
     if (!m_powered) {
@@ -205,9 +216,21 @@ static void get_slot_status(uint8_t slot, uint8_t seq) {
          * otherwise stay "absent" forever before the first power-on). A
          * throwaway session is used here on purpose: presence detection
          * should not itself populate ccid_session()'s uid/sak, which is
-         * reserved for an actual power-on/select. */
-        ccid_tag_session_t probe;
-        status = ccid_apdu_select_for_poweron(&probe) ? ICC_STATUS_PRESENT_INACTIVE : ICC_STATUS_ABSENT;
+         * reserved for an actual power-on/select. Throttled per the
+         * comment above -- see PROBE_MIN_INTERVAL_TICKS. */
+        static uint32_t s_last_probe_ticks;
+        static bool     s_have_probed;
+        static bool     s_last_probe_present;
+
+        uint32_t now = app_timer_cnt_get();
+        if (!s_have_probed ||
+            app_timer_cnt_diff_compute(now, s_last_probe_ticks) >= PROBE_MIN_INTERVAL_TICKS) {
+            ccid_tag_session_t probe;
+            s_last_probe_present = ccid_apdu_select_for_poweron(&probe);
+            s_last_probe_ticks = now;
+            s_have_probed = true;
+        }
+        status = s_last_probe_present ? ICC_STATUS_PRESENT_INACTIVE : ICC_STATUS_ABSENT;
     } else {
         status = m_session.present ? ICC_STATUS_PRESENT_ACTIVE : ICC_STATUS_PRESENT_INACTIVE;
     }
