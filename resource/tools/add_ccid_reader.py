@@ -26,7 +26,14 @@ CANDIDATE_PATHS = [
 
 VID = "0x6868"
 PID = "0x8686"
-NAME = "ChameleonUltra ACR122U Emulation"
+# Deliberately starts with "ACS ACR122" (not just "contains" it): libnfc's
+# acr122_pcsc driver only auto-claims a PC/SC reader whose name has that
+# exact 10-character prefix (acr122_pcsc.c's acr122_pcsc_scan(), a plain
+# strncmp against its supported_devices[] list) -- libccid itself doesn't
+# care what the string is, this is purely for that downstream matching.
+# Everything after the prefix is free, so the rest of the string still
+# discloses this is the CU's emulation, not real ACS hardware.
+NAME = "ACS ACR122U (ChameleonUltra emulation)"
 
 
 def find_plist(explicit):
@@ -53,21 +60,29 @@ def main():
     ifd_pid = plist["ifdProductID"]
     ifd_name = plist["ifdFriendlyName"]
 
-    if VID in ifd_vid and PID in [p for v, p in zip(ifd_vid, ifd_pid) if v == VID]:
-        print(f"Already present in {path}, nothing to do.")
-        return
+    existing_idx = [i for i, (v, p) in enumerate(zip(ifd_vid, ifd_pid)) if v == VID and p == PID]
 
-    # Position-aligned: append to all three arrays in lockstep regardless of
-    # how many entries already exist.
-    ifd_vid.append(VID)
-    ifd_pid.append(PID)
-    ifd_name.append(NAME)
+    if existing_idx:
+        i = existing_idx[0]
+        if ifd_name[i] == NAME:
+            print(f"Already present in {path} with the current name, nothing to do.")
+            return
+        old_name = ifd_name[i]
+        ifd_name[i] = NAME
+        action = f"Renamed entry at index {i}: {old_name!r} -> {NAME!r}"
+    else:
+        # Position-aligned: append to all three arrays in lockstep
+        # regardless of how many entries already exist.
+        ifd_vid.append(VID)
+        ifd_pid.append(PID)
+        ifd_name.append(NAME)
+        action = f"Added {VID}:{PID} ({NAME})"
 
     shutil.copy2(path, path + ".bak")
     with open(path, "wb") as f:
         plistlib.dump(plist, f)
 
-    print(f"Added {VID}:{PID} ({NAME}) to {path}")
+    print(f"{action} in {path}")
     print(f"Backup saved as {path}.bak")
     print("Restart pcscd for it to take effect: sudo systemctl restart pcscd.service")
 
