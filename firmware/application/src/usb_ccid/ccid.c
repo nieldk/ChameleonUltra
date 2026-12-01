@@ -137,9 +137,9 @@ uint32_t ccid_build_atr(uint8_t *atr, uint32_t atr_cap) {
 
 /* ---- Bulk OUT dispatch ---- */
 
-static uint32_t rd_u32le(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
+/* dwLength in an incoming header is never read: apdu_len in xfr_block() is
+ * derived from the actual transferred byte count instead, which is what
+ * TinyUSB actually gives us and can't be spoofed independently of it. */
 static void wr_u32le(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
 }
