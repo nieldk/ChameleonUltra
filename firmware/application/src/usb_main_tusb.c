@@ -1,10 +1,10 @@
 /*
  * usb_main_tusb.c - USB device on TinyUSB, used instead of usb_main.c when
- * STANDALONE_USB_NET=1 or STANDALONE_USB_CCID=1 (not both yet -- see the
+ * STANDALONE_USB_NET=1 or STANDALONE_ACR122U=1 (not both yet -- see the
  * #error below).
  *
  * Normal profile: one CDC-ACM serial port, same VID/PID and API as usb_main.c.
- * usb_net profile: CDC-ACM + CDC-ECM or RNDIS Ethernet. usb_ccid profile:
+ * usb_net profile: CDC-ACM + CDC-ECM or RNDIS Ethernet. acr122u profile:
  * CDC-ACM + a custom CCID interface (PC/SC MIFARE reader emulation, see
  * usb_ccid/ccid.c). Turning either on or off, or changing the usb_net host
  * class, re-enumerates the device with the other configuration descriptor.
@@ -14,11 +14,11 @@
 #if CONFIG_STANDALONE_USB_NET
 #include "usbnet/usbnet.h"
 #endif
-#if CONFIG_STANDALONE_USB_CCID
+#if CONFIG_STANDALONE_ACR122U
 #include "usb_ccid/ccid.h"
 #endif
-#if CONFIG_STANDALONE_USB_NET && CONFIG_STANDALONE_USB_CCID
-#error "STANDALONE_USB_NET and STANDALONE_USB_CCID cannot both be built in yet -- \
+#if CONFIG_STANDALONE_USB_NET && CONFIG_STANDALONE_ACR122U
+#error "STANDALONE_USB_NET and STANDALONE_ACR122U cannot both be built in yet -- \
 they'd need to share one composite profile-switch descriptor set, which usb_main_tusb.c \
 doesn't do; build one at a time."
 #endif
@@ -117,7 +117,7 @@ static bool m_auto;                          /* stored config: always on */
 static volatile bool m_session;              /* usb_net mode armed */
 #endif /* CONFIG_STANDALONE_USB_NET */
 
-#if CONFIG_STANDALONE_USB_CCID
+#if CONFIG_STANDALONE_ACR122U
 /* Interface 0/1: CDC (CLI), same endpoints as the plain CDC-only profile.
  * Interface 2: custom CCID class (3 endpoints, see usb_ccid/ccid.h). */
 static const uint8_t k_cfg_ccid[] = {
@@ -127,9 +127,9 @@ static const uint8_t k_cfg_ccid[] = {
     TUD_CCID_DESCRIPTOR(2, 0, EP_CCID_NOTIF, EP_CCID_OUT, EP_CCID_IN, 64),
 };
 
-static volatile bool m_ccid_session;         /* usb_ccid mode armed */
+static volatile bool m_ccid_session;         /* acr122u mode armed */
 static bool m_ccid_profile;                  /* descriptor set the host currently sees */
-#endif /* CONFIG_STANDALONE_USB_CCID */
+#endif /* CONFIG_STANDALONE_ACR122U */
 
 static bool m_started;                       /* tud_init() done: the host may be enumerating */
 
@@ -139,7 +139,7 @@ const uint8_t *tud_descriptor_device_cb(void) {
 
 const uint8_t *tud_descriptor_configuration_cb(uint8_t index) {
     if (index) return NULL;
-#if CONFIG_STANDALONE_USB_CCID
+#if CONFIG_STANDALONE_ACR122U
     return m_ccid_profile ? k_cfg_ccid : k_cfg_cdc;
 #elif CONFIG_STANDALONE_USB_NET
     if (!m_net_profile) return k_cfg_cdc;
@@ -296,7 +296,7 @@ bool is_usb_working(void) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Profile switch (usb_net and usb_ccid share this state machine: detach,   */
+/* Profile switch (usb_net and acr122u share this state machine: detach,    */
 /* swap the active config descriptor, reattach; see apply_profile() below)  */
 /* ------------------------------------------------------------------------ */
 
@@ -315,9 +315,9 @@ static bool want_net(void) {
 #endif
 
 /* True when the descriptor set the host currently sees already matches what
- * usb_net/usb_ccid's config wants -- i.e. no re-enumeration is needed. */
+ * usb_net/acr122u's config wants -- i.e. no re-enumeration is needed. */
 static bool profile_current(void) {
-#if CONFIG_STANDALONE_USB_CCID
+#if CONFIG_STANDALONE_ACR122U
     return m_ccid_session == m_ccid_profile;
 #elif CONFIG_STANDALONE_USB_NET
     return want_net() == m_net_profile && (!m_net_profile || m_cls_rndis == m_net_rndis);
@@ -353,7 +353,7 @@ bool usbnet_class_rndis(void) {
 }
 #endif /* CONFIG_STANDALONE_USB_NET */
 
-#if CONFIG_STANDALONE_USB_CCID
+#if CONFIG_STANDALONE_ACR122U
 void usbccid_enable(bool on) {
     m_ccid_session = on;
     m_switch_req = true;
@@ -367,7 +367,7 @@ static bool elapsed(uint32_t since, uint32_t ms) {
 /* Stop whichever profile is currently active, ahead of a detach -- the
  * counterpart "start" half lives in apply_profile() below. */
 static void stop_active_profile(void) {
-#if CONFIG_STANDALONE_USB_CCID
+#if CONFIG_STANDALONE_ACR122U
     ccid_enable(false);
 #elif CONFIG_STANDALONE_USB_NET
     usbnet_stop();
@@ -375,7 +375,7 @@ static void stop_active_profile(void) {
 }
 
 static void apply_profile(void) {
-#if CONFIG_STANDALONE_USB_CCID
+#if CONFIG_STANDALONE_ACR122U
     m_ccid_profile = m_ccid_session;
     ccid_enable(m_ccid_profile);
 #elif CONFIG_STANDALONE_USB_NET
@@ -430,7 +430,7 @@ void usb_cdc_init(void) {
 
 void usb_power_events_enable(void) {
     NVIC_SetPriority(USBD_IRQn, 6);
-#if CONFIG_STANDALONE_USB_CCID
+#if CONFIG_STANDALONE_ACR122U
     ccid_class_driver_init();
 #endif
     APP_ERROR_CHECK_BOOL(tud_init(0));

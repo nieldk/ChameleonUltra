@@ -1,7 +1,7 @@
 /*
  * ccid.h - USB CCID PC/SC reader emulation (ACR122U-style), standalone mode.
  *
- * Needs STANDALONE_USB_CCID=1 (TinyUSB build, see usb_main_tusb.c). The CU
+ * Needs STANDALONE_ACR122U=1 (TinyUSB build, see usb_main_tusb.c). The CU
  * presents itself as a generic CCID/PC/SC contactless reader with one slot
  * that is always "card present" whenever the HF reader can see a MIFARE
  * Classic/Ultralight tag; CU itself is the reader, not the tag.

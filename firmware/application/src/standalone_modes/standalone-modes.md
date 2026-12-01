@@ -612,6 +612,58 @@ client is accepted; a new connection replaces the current one. The port has no
 authentication, so restrict the source with `-s`.
 
 ---
+## `acr122u` ,  emulate an ACR122U PC/SC reader over USB  *(Lite + Ultra, TinyUSB build)*
+
+Adds a USB CCID interface next to the serial port. While armed, the host's
+PC/SC stack (Windows' inbox CCID driver, pcsc-lite on Linux/macOS) sees a
+generic CCID contactless reader, modeled on a real ACS ACR122U's descriptor
+values, with one slot that is "card present" whenever the HF reader can see a
+MIFARE Classic/Ultralight tag. The CU is the reader here, not the tag.
+
+```
+standalone set-mode acr122u
+#  press the TOGGLE button to ARM; USB re-enumerates with the CCID interface
+#  present a MIFARE Classic/Ultralight tag to the CU's antenna
+#  host: pcsc_scan, opensc-tool, or pyscard against the new reader
+```
+
+Two command layers are accepted on the same CCID bulk endpoint, matching what
+a real ACR122U does, since there is no way to know in advance which one a
+given legacy PC/SC application uses:
+- **Standard PC/SC pseudo-APDUs**: Get UID (`FF CA 00 00 00`), Load
+  Authentication Key (`FF 82`), Authenticate (`FF 86`), Read/Update Binary
+  (`FF B0`/`FF D6`), plus LED/buzzer control (`FF 00 40 ...`). Translated
+  directly to the native MIFARE reader calls in `rc522.h`.
+- **Raw PN532 "Direct Transmit" passthrough** (`FF 00 00 00 Lc <PN532
+  frame>`): emulates the PN532 host-link frame protocol and a command subset
+  (`GetFirmwareVersion`/`SAMConfiguration`/`RFConfiguration` stubs,
+  `InListPassiveTarget`/`InDataExchange`/`InDeselect`/`InRelease`), wired to
+  the same native calls.
+
+**Build:** off by default. Uses the same TinyUSB base as `usb-net` (no lwIP):
+
+```
+./fetch_usbnet_deps.sh
+STANDALONE_ACR122U=1 ./build.sh
+```
+
+Cannot be combined with `STANDALONE_USB_NET=1` in the same build yet (one
+composite USB profile covering both is future work); the build fails with a
+clear error if both are set. The CDC serial port keeps working with the same
+VID/PID while the mode is armed.
+
+**Config:** none. **Buttons:** TOGGLE = arm/disarm. **Produces no results.**
+No `--opt-in` needed. `standalone status` shows `ccid=armed powered=<0|1>
+tag=<present|absent> uid_len=... sak=...`.
+
+**Status: experimental, no real-hardware PC/SC testing yet.** The code has
+been checked against the actual fetched TinyUSB 0.17.0 source and the real
+ACR122U CCID descriptor/pseudo-APDU values, but not build-tested or run
+against a live PC/SC stack. Treat the first few runs as bring-up, not a known-
+working feature; report back anything a USB capture or `pcsc_scan` shows that
+doesn't match this description.
+
+---
 ## `zigbee` ,  passive 802.15.4 receive  *(Lite + Ultra, needs `STANDALONE_ZIGBEE=1`)*
 
 Receive only, nothing is transmitted. One channel, or hopping over 11-26. The SoftDevice
@@ -1018,7 +1070,8 @@ bring-up; watch `acks` / `tx_done` in `standalone get-status`.
 CLI vs firmware names: the CLI uses hyphens (`emul-trace`, `hf14a-tap-sniff`,
 `nfc-canary`, `slot-cycle`, `gdb-gateway`, `usb-net`, `zigbee`); `status` reports the firmware's
 underscored names (`emul_trace`, `hf14a_tap_sniff`, `nfc_canary`, `slot_cycle`,
-`gdb_gateway`, `usb_net`). They refer to the same modes.
+`gdb_gateway`, `usb_net`). They refer to the same modes. `acr122u` has no
+underscore or hyphen in its name, so it is spelled the same both ways.
 
 ## Result format
 

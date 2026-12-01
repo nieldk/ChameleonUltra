@@ -68,7 +68,7 @@ typedef enum {
     STANDALONE_MODE_ESB_ENUM    = 0x12,  /* active enumeration of a Unifying dongle: ping prefixes, ACK = paired device */
     STANDALONE_MODE_ESB_PRX     = 0x13,  /* emulate a Unifying receiver: RX + decrypt keystrokes (test peer) */
     STANDALONE_MODE_ZB_TX       = 0x14,  /* transmit a raw 802.15.4 frame (e.g. a NWK Leave to force re-pair) */
-    STANDALONE_MODE_USB_CCID    = 0x15,  /* USB CCID: emulate a PC/SC MIFARE reader (ACR122U-style) over USB */
+    STANDALONE_MODE_ACR122U     = 0x15,  /* emulate an ACS ACR122U PC/SC MIFARE reader over USB CCID */
 
     STANDALONE_MODE__COUNT              /* sentinel - keep last */
 } standalone_mode_t;
@@ -199,7 +199,7 @@ extern const standalone_mode_iface_t mode_esb_inject_iface;     /* transmit host
 extern const standalone_mode_iface_t mode_esb_enum_iface;       /* active enumeration of a Unifying dongle */
 extern const standalone_mode_iface_t mode_esb_prx_iface;        /* emulate a Unifying receiver (RX + decrypt) */
 extern const standalone_mode_iface_t mode_zb_tx_iface;          /* transmit a raw 802.15.4 frame (NWK Leave, etc.) */
-extern const standalone_mode_iface_t mode_usb_ccid_iface;       /* USB CCID PC/SC MIFARE reader emulation, no lwIP */
+extern const standalone_mode_iface_t mode_acr122u_iface;        /* ACR122U PC/SC MIFARE reader emulation over USB CCID, no lwIP */
 
 /* -------------------------------------------------------------------------
  * Public API

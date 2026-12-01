@@ -917,6 +917,7 @@ class StandaloneMode(enum.IntEnum):
     ESB_ENUM    = 0x12   # active enumeration of a Unifying dongle via ESB ACK (experimental)
     ESB_PRX     = 0x13   # emulate a Unifying receiver: RX + decrypt keystrokes (two-CU test peer, experimental)
     ZB_TX       = 0x14   # transmit a raw 802.15.4 frame, e.g. a NWK Leave to force re-pair (experimental)
+    ACR122U     = 0x15   # ACR122U-style PC/SC MIFARE reader emulation over USB CCID (experimental)
 
     @classmethod
     def from_name(cls, name: str) -> "StandaloneMode":

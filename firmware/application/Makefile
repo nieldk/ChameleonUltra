@@ -31,7 +31,7 @@ GDB_GATEWAY_EXEC           ?= 1   # exec control (breakpoints/step) in gdb_gatew
 GDB_GATEWAY_PKT            ?= 0x200   # RSP PacketSize; raise (e.g. 0x800) for faster bulk reads, more RAM
 STANDALONE_U2F             ?= 0   # disabled by default (FIDO U2F over NFC; needs micro-ecc)
 STANDALONE_USB_NET         ?= 0   # disabled by default (USB Ethernet; swaps the USB stack to TinyUSB + lwIP, needs ../fetch_usbnet_deps.sh)
-STANDALONE_USB_CCID        ?= 0   # disabled by default (USB CCID PC/SC MIFARE reader emulation; swaps the USB stack to TinyUSB, no lwIP; needs ../fetch_usbnet_deps.sh; cannot combine with STANDALONE_USB_NET yet -- experimental, no real-hardware PC/SC testing yet)
+STANDALONE_ACR122U         ?= 0   # disabled by default (ACR122U-style PC/SC MIFARE reader emulation over USB CCID; swaps the USB stack to TinyUSB, no lwIP; needs ../fetch_usbnet_deps.sh; cannot combine with STANDALONE_USB_NET yet -- experimental, no real-hardware PC/SC testing yet)
 STANDALONE_ZIGBEE          ?= 0   # disabled by default (passive 802.15.4 receive in SoftDevice timeslots)
 STANDALONE_SPECTRUM        ?= 0   # disabled by default (one-shot 2.4 GHz ISM energy-detect sweep in SoftDevice timeslots)
 STANDALONE_ESB             ?= 0   # disabled by default (passive ESB-framed RX, known address, in SoftDevice timeslots)
@@ -54,7 +54,7 @@ CFLAGS += -DCONFIG_STANDALONE_RELAY=$(STANDALONE_RELAY)
 CFLAGS += -DCONFIG_STANDALONE_GDB_GATEWAY=$(STANDALONE_GDB_GATEWAY)
 CFLAGS += -DCONFIG_STANDALONE_U2F=$(STANDALONE_U2F)
 CFLAGS += -DCONFIG_STANDALONE_USB_NET=$(STANDALONE_USB_NET)
-CFLAGS += -DCONFIG_STANDALONE_USB_CCID=$(STANDALONE_USB_CCID)
+CFLAGS += -DCONFIG_STANDALONE_ACR122U=$(STANDALONE_ACR122U)
 CFLAGS += -DCONFIG_STANDALONE_ZIGBEE=$(STANDALONE_ZIGBEE)
 CFLAGS += -DCONFIG_STANDALONE_SPECTRUM=$(STANDALONE_SPECTRUM)
 CFLAGS += -DCONFIG_STANDALONE_ESB=$(STANDALONE_ESB)
@@ -790,14 +790,14 @@ help:
 	@echo		sdk_config - starting external tool for editing sdk_config.h
 	@echo		flash      - flashing binary
 
-# usb_net / usb_ccid: the nRF SDK USB stack is replaced by TinyUSB. usb_net
-# adds CDC-ECM/RNDIS + lwIP; usb_ccid adds a custom CCID class (no lwIP).
+# usb_net / acr122u: the nRF SDK USB stack is replaced by TinyUSB. usb_net
+# adds CDC-ECM/RNDIS + lwIP; acr122u adds a custom CCID class (no lwIP).
 # Fetch the pinned sources first: ../fetch_usbnet_deps.sh (used by either).
-ifneq ($(and $(filter 1,$(strip $(STANDALONE_USB_NET))),$(filter 1,$(strip $(STANDALONE_USB_CCID)))),)
-$(error STANDALONE_USB_NET and STANDALONE_USB_CCID cannot both be built in yet -- \
+ifneq ($(and $(filter 1,$(strip $(STANDALONE_USB_NET))),$(filter 1,$(strip $(STANDALONE_ACR122U)))),)
+$(error STANDALONE_USB_NET and STANDALONE_ACR122U cannot both be built in yet -- \
 usb_main_tusb.c has one profile-switch descriptor set at a time; see its top comment)
 endif
-ifneq ($(filter 1,$(strip $(STANDALONE_USB_NET)) $(strip $(STANDALONE_USB_CCID))),)
+ifneq ($(filter 1,$(strip $(STANDALONE_USB_NET)) $(strip $(STANDALONE_ACR122U))),)
 USBNET_DEPS ?= ../deps
 TINYUSB     := $(USBNET_DEPS)/tinyusb
 ifeq ($(wildcard $(TINYUSB)/src/tusb.c),)
@@ -858,11 +858,11 @@ INC_FOLDERS += \
   $(LWIP)/src/include
 endif
 
-ifeq ($(strip $(STANDALONE_USB_CCID)),1)
+ifeq ($(strip $(STANDALONE_ACR122U)),1)
 SRC_FILES += \
   $(PROJ_DIR)/usb_ccid/ccid.c \
   $(PROJ_DIR)/usb_ccid/ccid_apdu.c \
-  $(PROJ_DIR)/standalone_modes/mode_usb_ccid.c
+  $(PROJ_DIR)/standalone_modes/mode_acr122u.c
 INC_FOLDERS += \
   $(PROJ_DIR)/usb_ccid
 endif

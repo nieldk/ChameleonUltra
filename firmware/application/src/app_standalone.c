@@ -81,8 +81,8 @@
 #ifndef CONFIG_STANDALONE_USB_NET
 #define CONFIG_STANDALONE_USB_NET  1
 #endif
-#ifndef CONFIG_STANDALONE_USB_CCID
-#define CONFIG_STANDALONE_USB_CCID  0
+#ifndef CONFIG_STANDALONE_ACR122U
+#define CONFIG_STANDALONE_ACR122U  0
 #endif
 #ifndef CONFIG_STANDALONE_U2F
 #define CONFIG_STANDALONE_U2F  1
@@ -196,8 +196,8 @@ static const standalone_mode_iface_t *const m_modes[] = {
 #if CONFIG_STANDALONE_ZB_TX
     &mode_zb_tx_iface,
 #endif
-#if CONFIG_STANDALONE_USB_CCID
-    &mode_usb_ccid_iface,
+#if CONFIG_STANDALONE_ACR122U
+    &mode_acr122u_iface,
 #endif
 };
 

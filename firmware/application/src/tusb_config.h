@@ -1,5 +1,5 @@
 /* TinyUSB configuration, shared by both TinyUSB-based builds
- * (STANDALONE_USB_NET=1 and STANDALONE_USB_CCID=1 -- see usb_main_tusb.c's
+ * (STANDALONE_USB_NET=1 and STANDALONE_ACR122U=1 -- see usb_main_tusb.c's
  * top comment for why only one of the two is built at a time). CDC is
  * common to both profiles (the CLI link); ECM/RNDIS only applies to
  * usb_net, and the CCID class has no CFG_TUD_* switch of its own since

@@ -26,9 +26,9 @@ void usbnet_write(const void *p_buf, uint16_t length);
 #define usbnet_write(buf, len) ((void)0)
 #endif
 
-/* usb_ccid standalone mode: PC/SC MIFARE reader emulation (see usb_ccid/ccid.h). */
-#if CONFIG_STANDALONE_USB_CCID
-void usbccid_enable(bool on);         /* session override (usb_ccid mode armed); applied from usb_poll() */
+/* acr122u standalone mode: PC/SC MIFARE reader emulation (see usb_ccid/ccid.h). */
+#if CONFIG_STANDALONE_ACR122U
+void usbccid_enable(bool on);         /* session override (acr122u mode armed); applied from usb_poll() */
 #else
 #define usbccid_enable(on) ((void)(on))
 #endif
