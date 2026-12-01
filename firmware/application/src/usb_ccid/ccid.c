@@ -47,7 +47,6 @@ enum {
 
 typedef struct {
     uint8_t  itf_num;
-    uint8_t  ep_notif;
     uint8_t  ep_out;
     uint8_t  ep_in;
     uint8_t  rx[CCID_BULK_BUF_SIZE];
@@ -328,14 +327,7 @@ static uint16_t ccid_open_cb(uint8_t rhport, tusb_desc_interface_t const *itf_de
     drv_len += CCID_CLASS_DESC_LEN;
     p += CCID_CLASS_DESC_LEN;
 
-    /* Interrupt IN (slot-change notify; opened but never written to -- see ccid.h) */
-    TU_ASSERT(tu_desc_type(p) == TUSB_DESC_ENDPOINT, 0);
-    TU_ASSERT(usbd_edpt_open(rhport, (tusb_desc_endpoint_t const *)p), 0);
-    m_itf.ep_notif = ((tusb_desc_endpoint_t const *)p)->bEndpointAddress;
-    drv_len += tu_desc_len(p);
-    p = tu_desc_next(p);
-
-    /* Bulk OUT/IN pair */
+    /* Bulk OUT/IN pair (no interrupt-IN -- see ccid.h) */
     TU_ASSERT(usbd_open_edpt_pair(rhport, p, 2, TUSB_XFER_BULK, &m_itf.ep_out, &m_itf.ep_in), 0);
     drv_len += 2 * sizeof(tusb_desc_endpoint_t);
 

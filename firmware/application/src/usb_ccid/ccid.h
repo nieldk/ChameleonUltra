@@ -86,19 +86,32 @@ uint32_t ccid_build_atr(uint8_t *atr, uint32_t atr_cap);
  * short APDU level exchange -- so this CCID never needs to answer
  * GetParameters/SetParameters/T0APDU for real; see ccid.c), max
  * message length 271 bytes.
- * ------------------------------------------------------------------- */
+ *
+ * Deliberately 2 endpoints (bulk OUT/IN only), no interrupt-IN. The CCID
+ * spec (1.1 S 5.2.3) only requires the interrupt pipe for a reader that
+ * actually sends RDR_to_PC_NotifySlotChange on it; this one doesn't, and
+ * declaring the endpoint anyway is actively harmful under libccid/pcscd:
+ * bNumEndpoints==3 makes ifdhandler.c advertise TAG_IFD_POLLING_THREAD,
+ * switching pcscd from its own periodic GetSlotStatus polling (what
+ * ccid_apdu_select_for_poweron()'s live probe in ccid.c is built for)
+ * to blocking on InterruptRead() and auto-power-off between client
+ * reads. With nothing ever written to that endpoint, pcscd parks there
+ * forever and reports the slot permanently removed a few seconds after
+ * the first IccPowerOn/ATR -- confirmed against ifdhandler.c upstream
+ * (LudovicRousseau/CCID): IFDHGetCapabilities() only exposes IFDHPolling
+ * when bNumEndpoints==3. Dropping to 2 endpoints keeps pcscd on its
+ * built-in polling path instead. */
 #define CCID_BULK_BUF_SIZE   271u   /* dwMaxCCIDMessageLength above */
 
 #define CCID_CLASS_DESC_LEN  54u
 
-#define TUD_CCID_DESC_LEN  (9 + CCID_CLASS_DESC_LEN + 7 + 7 + 7)
+#define TUD_CCID_DESC_LEN  (9 + CCID_CLASS_DESC_LEN + 7 + 7)
 
-/* itfnum, stridx, ep_notif (interrupt IN, 8 bytes, interval 2ms),
- * ep_out, ep_in (bulk, epsize bytes) -- endpoint order/sizes match the
- * real ACR122U's 3-endpoint layout. */
-#define TUD_CCID_DESCRIPTOR(itfnum, stridx, ep_notif, ep_out, ep_in, epsize) \
+/* itfnum, stridx, ep_out, ep_in (bulk, epsize bytes). No interrupt-IN --
+ * see the comment above. */
+#define TUD_CCID_DESCRIPTOR(itfnum, stridx, ep_out, ep_in, epsize) \
   /* Interface */ \
-  9, TUSB_DESC_INTERFACE, itfnum, 0, 3, 0x0B, 0x00, 0x00, stridx, \
+  9, TUSB_DESC_INTERFACE, itfnum, 0, 2, 0x0B, 0x00, 0x00, stridx, \
   /* CCID class descriptor (bcdCCID=1.00) */ \
   CCID_CLASS_DESC_LEN, 0x21, U16_TO_U8S_LE(0x0100), \
   0x00,             /* bMaxSlotIndex */ \
@@ -120,8 +133,6 @@ uint32_t ccid_build_atr(uint8_t *atr, uint32_t atr_cap);
   U16_TO_U8S_LE(0x0000),     /* wLcdLayout: none */ \
   0x00,             /* bPINSupport: none */ \
   0x01,             /* bMaxCCIDBusySlots */ \
-  /* Interrupt IN: slot-change notify (unused -- single slot, always present) */ \
-  7, TUSB_DESC_ENDPOINT, ep_notif, TUSB_XFER_INTERRUPT, U16_TO_U8S_LE(8), 2, \
   /* Bulk OUT/IN */ \
   7, TUSB_DESC_ENDPOINT, ep_out, TUSB_XFER_BULK, U16_TO_U8S_LE(epsize), 0, \
   7, TUSB_DESC_ENDPOINT, ep_in,  TUSB_XFER_BULK, U16_TO_U8S_LE(epsize), 0

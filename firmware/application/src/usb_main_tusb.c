@@ -81,7 +81,7 @@ static const tusb_desc_device_t k_device = {
 
 enum { EP_CDC_NOTIF = 0x82, EP_CDC_OUT = 0x01, EP_CDC_IN = 0x81,
        EP_NET_NOTIF = 0x83, EP_NET_OUT = 0x04, EP_NET_IN = 0x84,
-       EP_CCID_NOTIF = 0x83, EP_CCID_OUT = 0x04, EP_CCID_IN = 0x84 };
+       EP_CCID_OUT = 0x04, EP_CCID_IN = 0x84 };
 
 static const uint8_t k_cfg_cdc[] = {
     TUD_CONFIG_DESCRIPTOR(1, 2, 0, TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN,
@@ -119,12 +119,13 @@ static volatile bool m_session;              /* usb_net mode armed */
 
 #if CONFIG_STANDALONE_ACR122U
 /* Interface 0/1: CDC (CLI), same endpoints as the plain CDC-only profile.
- * Interface 2: custom CCID class (3 endpoints, see usb_ccid/ccid.h). */
+ * Interface 2: custom CCID class (2 endpoints, no interrupt-IN, see
+ * usb_ccid/ccid.h). */
 static const uint8_t k_cfg_ccid[] = {
     TUD_CONFIG_DESCRIPTOR(1, 3, 0, TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN + TUD_CCID_DESC_LEN,
                           TUSB_DESC_CONFIG_ATT_SELF_POWERED, 100),
     TUD_CDC_DESCRIPTOR(0, 0, EP_CDC_NOTIF, 8, EP_CDC_OUT, EP_CDC_IN, 64),
-    TUD_CCID_DESCRIPTOR(2, 0, EP_CCID_NOTIF, EP_CCID_OUT, EP_CCID_IN, 64),
+    TUD_CCID_DESCRIPTOR(2, 0, EP_CCID_OUT, EP_CCID_IN, 64),
 };
 
 static volatile bool m_ccid_session;         /* acr122u mode armed */
