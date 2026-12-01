@@ -624,8 +624,20 @@ MIFARE Classic/Ultralight tag. The CU is the reader here, not the tag.
 standalone set-mode acr122u
 #  press the TOGGLE button to ARM; USB re-enumerates with the CCID interface
 #  present a MIFARE Classic/Ultralight tag to the CU's antenna
-#  host: pcsc_scan, opensc-tool, or pyscard against the new reader
+#  host: pcsc_scan, opensc-tool, cardpeek, or pyscard against the new reader
 ```
+
+**Linux/macOS host setup (one-time):** libccid's own PC/SC driver only talks
+to VID:PID pairs listed in its `Info.plist` (`hotplug_libudev.c`'s
+`get_driver()` silently ignores anything else -- the CU just never shows up
+in `pcsc_scan`, with no error). This is a libccid/pcsc-lite restriction, not
+a USB CCID spec requirement: Windows' inbox CCID driver matches generically
+on the interface class and needs none of this. Run
+[`resource/tools/add_ccid_reader.py`](../../../../resource/tools/add_ccid_reader.py)
+as root to add `6868:8686` to the installed libccid's whitelist, then
+`sudo systemctl restart pcscd.service`. A `ccid` package update replaces
+`Info.plist` wholesale and silently reverts this -- re-run the script if the
+reader disappears from `pcsc_scan` after one.
 
 Two command layers are accepted on the same CCID bulk endpoint, matching what
 a real ACR122U does, since there is no way to know in advance which one a
@@ -656,12 +668,13 @@ VID/PID while the mode is armed.
 No `--opt-in` needed. `standalone status` shows `ccid=armed powered=<0|1>
 tag=<present|absent> uid_len=... sak=...`.
 
-**Status: experimental, no real-hardware PC/SC testing yet.** The code has
-been checked against the actual fetched TinyUSB 0.17.0 source and the real
-ACR122U CCID descriptor/pseudo-APDU values, but not build-tested or run
-against a live PC/SC stack. Treat the first few runs as bring-up, not a known-
-working feature; report back anything a USB capture or `pcsc_scan` shows that
-doesn't match this description.
+**Status: verified on real hardware** (Arch Linux, pcscd/libccid, MIFARE
+Classic 1K). `pcsc_scan` reports the reader by name and tracks tag
+presence correctly; `cardpeek` reads the ATR, UID, and sector 0 (including
+authenticating with the default key and reading the trailer block) over the
+standard pseudo-APDU layer. `Update Binary` (write) and the raw PN532
+passthrough layer haven't been exercised live yet -- treat those two as
+bring-up until reported otherwise.
 
 ---
 ## `zigbee` ,  passive 802.15.4 receive  *(Lite + Ultra, needs `STANDALONE_ZIGBEE=1`)*
