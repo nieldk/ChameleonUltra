@@ -319,11 +319,17 @@ static bool ccid_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_req
      * clock/rate (see ccid.h's dwDefaultClock/dwDataRate), so both GET_*
      * requests just echo that single value back; nothing in this codebase
      * negotiates a different one. */
+    /* tud_control_xfer() only stores this pointer for a transfer the host
+     * controller reads out later (EasyDMA); it does not copy synchronously
+     * (see deps/tinyusb/src/device/usbd_control.c). A stack local here would
+     * be read after this function (and its stack frame) has returned -- use
+     * static storage instead, same as every bulk response in this file. */
+    static uint32_t s_ctrl_val;
     if (request->bmRequestType_bit.type != TUSB_REQ_TYPE_CLASS) return false;
     switch (request->bRequest) {
         case 0x01: return tud_control_status(rhport, request);
-        case 0x02: { uint32_t hz = 4000000; return tud_control_xfer(rhport, request, &hz, sizeof(hz)); }
-        case 0x03: { uint32_t bps = 10752;   return tud_control_xfer(rhport, request, &bps, sizeof(bps)); }
+        case 0x02: s_ctrl_val = 4000000; return tud_control_xfer(rhport, request, &s_ctrl_val, sizeof(s_ctrl_val));
+        case 0x03: s_ctrl_val = 10752;   return tud_control_xfer(rhport, request, &s_ctrl_val, sizeof(s_ctrl_val));
         default: return false;
     }
 }
