@@ -81,6 +81,9 @@
 #ifndef CONFIG_STANDALONE_USB_NET
 #define CONFIG_STANDALONE_USB_NET  1
 #endif
+#ifndef CONFIG_STANDALONE_USB_CCID
+#define CONFIG_STANDALONE_USB_CCID  0
+#endif
 #ifndef CONFIG_STANDALONE_U2F
 #define CONFIG_STANDALONE_U2F  1
 #endif
@@ -192,6 +195,9 @@ static const standalone_mode_iface_t *const m_modes[] = {
 #endif
 #if CONFIG_STANDALONE_ZB_TX
     &mode_zb_tx_iface,
+#endif
+#if CONFIG_STANDALONE_USB_CCID
+    &mode_usb_ccid_iface,
 #endif
 };
 
