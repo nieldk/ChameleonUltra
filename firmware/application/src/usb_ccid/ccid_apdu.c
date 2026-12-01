@@ -44,6 +44,7 @@
 
 #include "rfid/reader/hf/rc522.h"
 #include "app_status.h"
+#include "bsp_delay.h"
 
 #define NRF_LOG_MODULE_NAME usb_ccid_apdu
 #include "nrf_log.h"
@@ -61,6 +62,11 @@ bool ccid_apdu_select_for_poweron(ccid_tag_session_t *out) {
 
     pcd_14a_reader_reset();
     pcd_14a_reader_antenna_on();
+    bsp_delay_ms(8);   /* settling time after antenna on -- every other
+                         * caller of pcd_14a_reader_scan_auto() in this
+                         * codebase (mode_authtrace.c's run_session(),
+                         * mode_dict_check.c's on_button()) does this before
+                         * scanning; this file was the one place that didn't. */
 
     if (pcd_14a_reader_scan_auto(&tag) != STATUS_HF_TAG_OK) {
         return false;
