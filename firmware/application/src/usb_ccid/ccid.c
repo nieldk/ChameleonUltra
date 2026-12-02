@@ -216,10 +216,22 @@ static void get_slot_status(uint8_t slot, uint8_t seq) {
          * throwaway session is used here on purpose: presence detection
          * should not itself populate ccid_session()'s uid/sak, which is
          * reserved for an actual power-on/select. Throttled per the
-         * comment above -- see PROBE_MIN_INTERVAL_TICKS. */
+         * comment above -- see PROBE_MIN_INTERVAL_TICKS.
+         *
+         * Reply from the cached result first, scan after: some hosts'
+         * very first GetSlotStatus happens right at reader-open time
+         * (libccid does this before IccPowerOn even exists), and must
+         * come back well inside their USB bulk read timeout. Gating that
+         * reply on a live antenna scan risked losing the race on some
+         * hosts/setups; a one-poll-stale answer is the normal cost of a
+         * polling-based reader anyway, a blocked one isn't. */
         static uint32_t s_last_probe_ticks;
         static bool     s_have_probed;
         static bool     s_last_probe_present;
+
+        status = s_last_probe_present ? ICC_STATUS_PRESENT_INACTIVE : ICC_STATUS_ABSENT;
+        uint32_t hl = put_hdr(m_itf.tx, RDR_to_PC_SlotStatus, 0, slot, seq, status, 0);
+        usbd_edpt_xfer(0, m_itf.ep_in, m_itf.tx, (uint16_t)hl);
 
         uint32_t now = app_timer_cnt_get();
         if (!s_have_probed ||
@@ -229,10 +241,9 @@ static void get_slot_status(uint8_t slot, uint8_t seq) {
             s_last_probe_ticks = now;
             s_have_probed = true;
         }
-        status = s_last_probe_present ? ICC_STATUS_PRESENT_INACTIVE : ICC_STATUS_ABSENT;
-    } else {
-        status = m_session.present ? ICC_STATUS_PRESENT_ACTIVE : ICC_STATUS_PRESENT_INACTIVE;
+        return;
     }
+    status = m_session.present ? ICC_STATUS_PRESENT_ACTIVE : ICC_STATUS_PRESENT_INACTIVE;
     uint32_t hl = put_hdr(m_itf.tx, RDR_to_PC_SlotStatus, 0, slot, seq, status, 0);
     usbd_edpt_xfer(0, m_itf.ep_in, m_itf.tx, (uint16_t)hl);
 }
