@@ -60,7 +60,7 @@ void USBD_IRQHandler(void) {
 /* Descriptors                                                               */
 /* ------------------------------------------------------------------------ */
 
-enum { STR_LANG = 0, STR_MANUFACTURER, STR_PRODUCT, STR_SERIAL, STR_NET, STR_MAC };
+enum { STR_LANG = 0, STR_MANUFACTURER, STR_PRODUCT, STR_SERIAL, STR_NET, STR_MAC, STR_CCID_NAME };
 
 static const tusb_desc_device_t k_device = {
     .bLength            = sizeof(tusb_desc_device_t),
@@ -125,7 +125,16 @@ static const uint8_t k_cfg_ccid[] = {
     TUD_CONFIG_DESCRIPTOR(1, 3, 0, TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN + TUD_CCID_DESC_LEN,
                           TUSB_DESC_CONFIG_ATT_SELF_POWERED, 100),
     TUD_CDC_DESCRIPTOR(0, 0, EP_CDC_NOTIF, 8, EP_CDC_OUT, EP_CDC_IN, 64),
-    TUD_CCID_DESCRIPTOR(2, 0, EP_CCID_OUT, EP_CCID_IN, 64),
+    /* iInterface = STR_CCID_NAME, not 0: on Windows there's no host-side
+     * whitelist/friendly-name file like libccid's Info.plist, so the name
+     * SCardListReaders/certutil -scinfo show is whatever this interface's
+     * own string descriptor says, falling back to the device's iProduct
+     * (STR_PRODUCT, "Proxgrind ChameleonUltra...") when iInterface is 0 --
+     * which is what we were doing, hence the CU's normal product string
+     * showing up as the reader name instead of anything ACR122U-flavoured.
+     * Real CCID readers (e.g. ActivCard, SCM SDI010) set their own
+     * non-zero iInterface for exactly this reason. */
+    TUD_CCID_DESCRIPTOR(2, STR_CCID_NAME, EP_CCID_OUT, EP_CCID_IN, 64),
 };
 
 static volatile bool m_ccid_session;         /* acr122u mode armed */
@@ -176,6 +185,14 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
             s = tmp;
             break;
         case STR_NET:          s = "Chameleon USB Ethernet"; break;
+#if CONFIG_STANDALONE_ACR122U
+        /* Same prefix trick as the Linux libccid whitelist entry in
+         * resource/tools/add_ccid_reader.py: starts with "ACS ACR122" so
+         * prefix-matching host software (libnfc's acr122_pcsc driver) can
+         * still auto-detect it, while the rest of the string discloses
+         * this is the CU's emulation. */
+        case STR_CCID_NAME:    s = "ACS ACR122U (ChameleonUltra emulation)"; break;
+#endif
         case STR_MAC:
             for (int i = 0; i < 6; i++) hex(tmp + 2 * i, tud_network_mac_address[i], 2);
             tmp[12] = 0;
