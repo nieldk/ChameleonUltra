@@ -73,25 +73,9 @@ static const tusb_desc_device_t k_device = {
     .idVendor           = 0x6868,
     .idProduct          = 0x8686,
     .bcdDevice          = 0x0100,
-#if CONFIG_STANDALONE_ACR122U
-    /* No manufacturer string in this build -- the real ACR122U's own USB
-     * descriptor dump shows iManufacturer blank too. Windows' PC/SC reader
-     * friendly name is "<device iManufacturer> <interface string>"
-     * concatenated with a space (confirmed from real-world reader dumps:
-     * an SCM device with iManufacturer "SCM Microsystems Inc." shows up
-     * in SCardListReaders as "SCM Microsystems Inc. SCR3320 USB Smart
-     * Card Reader 0"), so our non-empty "Proxgrind" was turning the
-     * carefully-prefixed STR_CCID_NAME ("ACS ACR122U...") into "Proxgrind
-     * ACS ACR122U...", which no longer starts with "ACS ACR122" and so
-     * fails libnfc's strncmp prefix match entirely -- the actual reason
-     * NFC Tools for Desktop still wouldn't use the reader even after the
-     * name itself looked right in certutil. The CDC/CLI interface still
-     * has its own "Proxgrind ChameleonUltra..." iProduct string for
-     * identification in Device Manager, so nothing else changes. */
-    .iManufacturer      = 0,
-#else
+    /* iManufacturer stays a valid string index (not 0/no-descriptor) --
+     * see the empty-string case for STR_MANUFACTURER below for why. */
     .iManufacturer      = STR_MANUFACTURER,
-#endif
     .iProduct           = STR_PRODUCT,
     .iSerialNumber      = STR_SERIAL,
     .bNumConfigurations = 1,
@@ -194,7 +178,33 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
         return text;
     }
     switch (index) {
+#if CONFIG_STANDALONE_ACR122U
+        /* Empty, not absent (see k_device's iManufacturer comment, now
+         * removed -- an earlier attempt pointed iManufacturer at no
+         * string descriptor at all (index 0) instead of this, and the
+         * CCID interface stopped enumerating as a smart card reader
+         * entirely (CDC still came up as a COM port, so the device
+         * itself was fine -- only the CCID function failed), which is
+         * not what a merely-blank-but-present manufacturer string should
+         * do. The real ACR122U's own USB descriptor dump shows
+         * iManufacturer blank, not absent, which is the distinction this
+         * is trying to match. Windows' PC/SC reader friendly name is
+         * "<device iManufacturer> <interface string>" concatenated with
+         * a space (confirmed from real-world reader dumps: an SCM device
+         * with iManufacturer "SCM Microsystems Inc." shows up in
+         * SCardListReaders as "SCM Microsystems Inc. SCR3320 USB Smart
+         * Card Reader 0"), so a non-empty "Proxgrind" here was turning
+         * the carefully-prefixed STR_CCID_NAME ("ACS ACR122U...") into
+         * "Proxgrind ACS ACR122U...", which fails libnfc's strncmp
+         * prefix match -- the actual reason NFC Tools for Desktop still
+         * wouldn't use the reader even after the name itself looked
+         * right in certutil. The CDC/CLI interface still has its own
+         * "Proxgrind ChameleonUltra..." iProduct string for
+         * identification in Device Manager, so nothing else changes. */
+        case STR_MANUFACTURER: s = ""; break;
+#else
         case STR_MANUFACTURER: s = "Proxgrind"; break;
+#endif
         case STR_PRODUCT:      s = g_extern_product_str; break;
         case STR_SERIAL:       /* same text as the nRF SDK USB serial number */
             hex(tmp, (uint16_t)NRF_FICR->DEVICEADDR[1] | 0xC000, 4);
