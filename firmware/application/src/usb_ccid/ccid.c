@@ -16,6 +16,7 @@
 #include "tusb.h"
 #include "device/usbd_pvt.h"
 #include "app_timer.h"
+#include "bsp_wdt.h"
 
 #define NRF_LOG_MODULE_NAME usb_ccid
 #include "nrf_log.h"
@@ -303,10 +304,30 @@ static void handle_bulk_out(const uint8_t *msg, uint32_t len) {
             usbd_edpt_xfer(0, m_itf.ep_in, m_itf.tx, (uint16_t)hl);
             break;
         }
-        default:
+        default: {
             NRF_LOG_WARNING("ccid: unhandled message type 0x%02x", type);
+            /* CCID 1.1 requires a Bulk-IN reply to every Bulk-OUT command.
+             * Silence here is indistinguishable, to the host, from a dead
+             * reader -- a USB bulk-IN read timeout, not "command not
+             * supported". pcsc-lite's own CCID driver checks bError==0x00
+             * specifically to tell the two apart (commands.c: "if (0x00 ==
+             * cmd[ERROR_OFFSET]) return IFD_NOT_SUPPORTED;"), so answer
+             * with that instead of nothing. */
+            uint8_t status = !m_powered ? ICC_STATUS_ABSENT
+                              : m_session.present ? ICC_STATUS_PRESENT_ACTIVE
+                                                   : ICC_STATUS_PRESENT_INACTIVE;
+            uint32_t hl = put_hdr(m_itf.tx, RDR_to_PC_SlotStatus, 0, slot, seq,
+                                   status | CMD_STATUS_FAILED, 0x00);
+            usbd_edpt_xfer(0, m_itf.ep_in, m_itf.tx, (uint16_t)hl);
             break;
+        }
     }
+    /* Belt and suspenders for the watchdog-starvation risk noted above
+     * get_slot_status(): feed right here too, not just once per main-loop
+     * iteration after usb_poll() returns, so a burst of CCID traffic can't
+     * eat into the 2000ms reload window before the main loop gets back to
+     * its own feed. */
+    bsp_wdt_feed();
 }
 
 /* ---- TinyUSB custom class driver (no CCID class in vanilla TinyUSB;
