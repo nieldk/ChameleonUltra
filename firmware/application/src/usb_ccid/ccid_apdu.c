@@ -29,24 +29,15 @@
  *                                           and just sit waiting for a tag.
  *
  *  Layer 2 - raw PN532 "Direct Transmit" passthrough (FF 00 00 00 Lc
- *  D4 <cmd> <params>). Data In/Out is the bare PN532 command/response --
- *  TFI (D4/D5) then command code and params, NO UART framing (no
- *  00 00 FF preamble, length/LCS, DCS or postamble): confirmed against
- *  the official ACR122U API doc's own Direct Transmit table ("Data In:
- *  PN532_Contactless Command") and against libnfc's acr122_pcsc_send(),
- *  which puts { 0xFF, 0x00, 0x00, 0x00, szData+1, 0xD4 } then the raw
- *  command bytes on the wire with nothing else added -- the ACR122U's
- *  own firmware handles UART framing to its internal PN532 invisibly to
- *  the host. (An earlier version of this file wrapped a full UART frame
- *  inside the pseudo-APDU instead, which no real host sends.) Command
- *  codes are from the NXP PN532 User Manual (UM0701-02) via two
- *  independent re-postings (NXP's own PN532C106 app note and a direct
- *  user-manual mirror); the InDataExchange MIFARE-auth payload layout
- *  (auth cmd + block + 6-byte key + 4-byte UID, as opposed to raw air
- *  bytes) is confirmed against two independent PN532 driver
- *  implementations (ESPHome's pn532_mifare_classic.cpp and an ST25R3916
- *  community port), since that part is PN532-specific sugar, not
- *  something obvious from the ISO 14443 spec alone.
+ *  <PN532 frame>). Frame layout and command codes are from the NXP PN532
+ *  User Manual (UM0701-02) via two independent re-postings (NXP's own
+ *  PN532C106 app note and a direct user-manual mirror); the
+ *  InDataExchange MIFARE-auth payload layout (auth cmd + block + 6-byte
+ *  key + 4-byte UID, as opposed to raw air bytes) is confirmed against
+ *  two independent PN532 driver implementations (ESPHome's
+ *  pn532_mifare_classic.cpp and an ST25R3916 community port), since that
+ *  part is PN532-specific sugar, not something obvious from the ISO
+ *  14443 spec alone.
  *
  * Only MIFARE Classic read/write/auth and UID retrieval are implemented;
  * anything else (ISO14443-4/APDU-wrapped cards, Ultralight-specific
@@ -211,6 +202,46 @@ static bool layer1_handle(const uint8_t *a, uint32_t len, uint8_t *out, uint32_t
 #define PN532_CMD_INDESELECT          0x44
 #define PN532_CMD_INRELEASE           0x52
 
+/* Builds a complete PN532 response frame (preamble/start/len/lcs/tfi/data/dcs/
+ * postamble) around `data[0..data_len)`, which the caller fills starting
+ * with the response command code. */
+static uint32_t pn532_build_frame(uint8_t *out, const uint8_t *data, uint32_t data_len) {
+    uint32_t n = 0;
+    out[n++] = 0x00;                 /* preamble */
+    out[n++] = 0x00; out[n++] = 0xFF; /* start code */
+    uint8_t len = (uint8_t)(data_len + 1); /* + TFI */
+    out[n++] = len;
+    out[n++] = (uint8_t)(0 - len);    /* LCS: low byte of (LEN+LCS) == 0 */
+    out[n++] = PN532_PN532_TO_HOST;   /* TFI */
+    uint8_t dcs = PN532_PN532_TO_HOST;
+    for (uint32_t i = 0; i < data_len; i++) {
+        out[n++] = data[i];
+        dcs = (uint8_t)(dcs + data[i]);
+    }
+    out[n++] = (uint8_t)(0 - dcs);    /* DCS: low byte of (TFI+data+DCS) == 0 */
+    out[n++] = 0x00;                 /* postamble */
+    return n;
+}
+
+/* The host always gets the fixed ACK frame first, then the real response;
+ * CCID's one-shot XfrBlock model here returns both concatenated in a
+ * single bulk-IN message -- real pseudo-APDU readers (this is itself an
+ * APDU-wrapped passthrough, not the raw HSU/I2C/SPI link the ACK/response
+ * split exists for) do the same, since there is no separate "poll for
+ * more data" step in the pseudo-APDU model. */
+static const uint8_t PN532_ACK[] = { 0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00 };
+
+static bool pn532_parse_frame(const uint8_t *f, uint32_t len, const uint8_t **cmd, uint32_t *cmd_len) {
+    if (len < 6 || f[0] != 0x00 || f[1] != 0x00 || f[2] != 0xFF) return false;
+    uint8_t pkt_len = f[3];
+    if (len < (uint32_t)(5 + pkt_len)) return false; /* 3 (preamble/start) + len + lcs + data + dcs + postamble */
+    if ((uint8_t)(pkt_len + f[4]) != 0x00) return false; /* LCS check */
+    if (f[5] != PN532_HOST_TO_PN532) return false;
+    *cmd = f + 6;            /* command code, then params -- TFI already consumed */
+    *cmd_len = pkt_len - 1;  /* exclude TFI */
+    return true;
+}
+
 static uint32_t pn532_dispatch(const uint8_t *cmd, uint32_t cmd_len, uint8_t *resp_data) {
     uint8_t code = cmd[0];
     switch (code) {
@@ -286,33 +317,19 @@ static uint32_t pn532_dispatch(const uint8_t *cmd, uint32_t cmd_len, uint8_t *re
 static bool layer2_handle(const uint8_t *a, uint32_t len, uint8_t *out, uint32_t *out_len) {
     if (len < 5 || a[0] != 0xFF || a[1] != 0x00 || a[2] != 0x00 || a[3] != 0x00) return false;
     uint8_t lc = a[4];
-    if (lc < 1 || len < (uint32_t)(5 + lc)) return false;
-    const uint8_t *data_in = a + 5;
+    if (len < (uint32_t)(5 + lc)) return false;
+    const uint8_t *frame = a + 5;
 
-    /* Data In is the bare PN532 command, TFI (D4) then command code and
-     * params -- NOT a raw UART frame. Confirmed against both the official
-     * ACR122U API doc (table 1.0A: "Data In: PN532_Contactless Command",
-     * no preamble/length/checksum/postamble fields in the layout) and
-     * libnfc's own acr122_pcsc_send(), which puts exactly
-     * { 0xFF, 0x00, 0x00, 0x00, szData+1, 0xD4 } then the caller's raw
-     * command bytes on the wire -- no framing added on top. The ACR122U's
-     * own firmware handles UART framing to its internal PN532 invisibly
-     * to the host; a passthrough built around a full UART frame here
-     * (this firmware's earlier version) never matches what any real host
-     * actually sends. */
-    if (data_in[0] != PN532_HOST_TO_PN532) return false;
-    const uint8_t *cmd = data_in + 1;
-    uint32_t cmd_len = lc - 1;
+    const uint8_t *cmd; uint32_t cmd_len;
+    if (!pn532_parse_frame(frame, lc, &cmd, &cmd_len)) return false;
 
     uint8_t resp_data[32 + 10]; /* command code + up to a 10-byte UID response */
     uint32_t resp_len = pn532_dispatch(cmd, cmd_len, resp_data);
     if (resp_len == 0) return false;
 
-    /* Data Out is likewise bare: TFI (D5) then resp_data, no framing or
-     * ACK frame -- those only exist on the ACR122U's internal UART link. */
     uint32_t n = 0;
-    out[n++] = PN532_PN532_TO_HOST;
-    memcpy(out + n, resp_data, resp_len); n += resp_len;
+    memcpy(out + n, PN532_ACK, sizeof(PN532_ACK)); n += sizeof(PN532_ACK);
+    n += pn532_build_frame(out + n, resp_data, resp_len);
     out[n++] = 0x90; out[n++] = 0x00; /* SW1SW2: Direct Transmit itself succeeded */
     *out_len = n;
     return true;
