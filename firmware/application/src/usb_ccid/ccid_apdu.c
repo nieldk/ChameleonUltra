@@ -18,6 +18,15 @@
  *    FF B0 00 <blk> <Le>                   Read Binary Block
  *    FF D6 00 <blk> <Lc> <data>             Update Binary Block
  *    FF 00 40 <xx> 04 <4 bytes>             LED/Buzzer control (ack only)
+ *    FF 00 48 00 00                        Get Firmware Version -- libnfc's
+ *                                           acr122_pcsc_open() sends this and
+ *                                           requires the reply to contain
+ *                                           "ACR122U" (plain strstr, no SW1SW2
+ *                                           check) before it will attach the
+ *                                           driver at all; without it libnfc-
+ *                                           based hosts (NFC Tools for
+ *                                           Desktop) never get past open()
+ *                                           and just sit waiting for a tag.
  *
  *  Layer 2 - raw PN532 "Direct Transmit" passthrough (FF 00 00 00 Lc
  *  <PN532 frame>). Frame layout and command codes are from the NXP PN532
@@ -161,6 +170,19 @@ static bool layer1_handle(const uint8_t *a, uint32_t len, uint8_t *out, uint32_t
 
     if (ins == 0x00 && p1 == 0x40) {                          /* LED/Buzzer control: ack only */
         sw(out, out_len, 0x90, 0x00);
+        return true;
+    }
+
+    if (ins == 0x00 && p1 == 0x48 && p2 == 0x00) {            /* Get Firmware Version */
+        /* Real ACR122U hardware answers with the raw ASCII string alone,
+         * no SW1SW2 trailer (confirmed independently: the vendor API doc's
+         * response table lists only the 10-byte string, and libnfc's own
+         * 11-byte receive buffer -- sizeof(abtFw), zero-initialised -- has
+         * no room left for a trailer after a 10-byte reply either). Content
+         * just needs to contain "ACR122U"; libnfc checks with strstr(). */
+        static const uint8_t fw[] = "ACR122U106";
+        memcpy(out, fw, sizeof(fw) - 1);
+        *out_len = sizeof(fw) - 1;
         return true;
     }
 
