@@ -231,7 +231,11 @@ static uint32_t pn532_dispatch(const uint8_t *cmd, uint32_t cmd_len, uint8_t *re
         case PN532_CMD_INLISTPASSIVETARGET: {
             ccid_tag_session_t *s = ccid_session();
             resp_data[0] = (uint8_t)(code + 1);
-            if (!s->present) {
+            /* cmd[1]=MaxTg, cmd[2]=BrTy (modulation/baud rate). Only
+             * 0x00 (ISO14443A 106 kbps) is emulated; answering other
+             * BrTy values (FeliCa, 14443B, Jewel) with this same tag
+             * makes every modulation probe libnfc sends look like a hit. */
+            if (cmd_len < 3 || cmd[2] != 0x00 || !s->present) {
                 resp_data[1] = 0x00; /* NbTg = 0: none found */
                 return 2;
             }
