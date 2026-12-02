@@ -239,15 +239,39 @@ static void get_slot_status(uint8_t slot, uint8_t seq) {
 
 /* dwFeatures advertises automatic parameter negotiation (see ccid.h), so a
  * real PC/SC stack shouldn't need these for a T=1-only contactless slot --
- * but answer harmlessly rather than stalling a host that asks anyway. */
-static void get_or_reset_parameters(uint8_t msg_type, uint8_t slot, uint8_t seq) {
-    (void)msg_type;
+ * but answer rather than stalling a host that asks anyway.
+ *
+ * The full T=1 protocol data structure (bProtocolNum + 7 bytes --
+ * bmFindexDindex, bmTCCKST1, bGuardTimeT1, bWaitingIntegerT1, bClockStop,
+ * bIFSC, bNadValue; confirmed against three independent CCID reader
+ * manuals -- ACS ACR89U-A2, ACR100, ACR1283L -- which all give the same
+ * offsets/sizes) has values this firmware has no verified default for
+ * (BWI/CWI, IFSC etc. aren't pinned down by any source checked so far).
+ * Rather than fabricate them, this echoes back whatever the host itself
+ * sent in its own PC_to_RDR_SetParameters -- which is what a real host's
+ * PPS/parameter negotiation (libnfc's pn53x_SetParameters() included)
+ * actually relies on a reader doing, not a from-scratch value. Before any
+ * SetParameters has happened, GetParameters/ResetParameters fall back to
+ * just bProtocolNum=1 (T=1), the one byte that needs no guessing. */
+static uint8_t  m_params[8] = { 0x01 };
+static uint8_t  m_params_len = 1;
+
+static void get_or_reset_parameters(uint8_t msg_type, const uint8_t *msg, uint32_t len,
+                                     uint8_t slot, uint8_t seq) {
+    if (msg_type == PC_to_RDR_SetParameters) {
+        uint32_t in_len = (len > CCID_HDR_LEN) ? (len - CCID_HDR_LEN) : 0;
+        if (in_len > 0 && in_len <= sizeof(m_params)) {
+            memcpy(m_params, msg + CCID_HDR_LEN, in_len);
+            m_params_len = (uint8_t)in_len;
+        }
+    } else if (msg_type == PC_to_RDR_ResetParameters) {
+        m_params[0] = 0x01;
+        m_params_len = 1;
+    }
     uint8_t status = m_powered ? ICC_STATUS_PRESENT_ACTIVE : (ICC_STATUS_ABSENT | CMD_STATUS_FAILED);
-    uint32_t hl = put_hdr(m_itf.tx, RDR_to_PC_Parameters, 1, slot, seq, status, 0);
-    m_itf.tx[hl] = 0x01; /* bProtocolNum = 1 (T=1); no verified byte layout beyond
-                          * this for the rest of the T=1 parameter block, so nothing
-                          * further is appended here -- flagged in ccid.h/commit msg. */
-    usbd_edpt_xfer(0, m_itf.ep_in, m_itf.tx, (uint16_t)(hl + 1));
+    uint32_t hl = put_hdr(m_itf.tx, RDR_to_PC_Parameters, m_params_len, slot, seq, status, 0);
+    memcpy(m_itf.tx + hl, m_params, m_params_len);
+    usbd_edpt_xfer(0, m_itf.ep_in, m_itf.tx, (uint16_t)(hl + m_params_len));
 }
 
 static void xfr_block(const uint8_t *msg, uint32_t len, uint8_t slot, uint8_t seq) {
@@ -285,7 +309,7 @@ static void handle_bulk_out(const uint8_t *msg, uint32_t len) {
         case PC_to_RDR_GetParameters:
         case PC_to_RDR_ResetParameters:
         case PC_to_RDR_SetParameters:
-            get_or_reset_parameters(type, slot, seq);
+            get_or_reset_parameters(type, msg, len, slot, seq);
             break;
         case PC_to_RDR_Abort: {
             uint32_t hl = put_hdr(m_itf.tx, RDR_to_PC_SlotStatus, 0, slot, seq, ICC_STATUS_PRESENT_ACTIVE, 0);
