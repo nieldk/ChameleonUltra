@@ -35,6 +35,7 @@
 # STANDALONE_ZB_TX           ?= 1   # transmit a raw 802.15.4 frame, e.g. a NWK Leave to force Zigbee re-pair (experimental)
 # STANDALONE_SPECTRUM        ?= 1   # one-shot 2.4 GHz ISM energy-detect sweep via SoftDevice timeslots
 # STANDALONE_USB_NET         ?= 1   # USB Ethernet + CLI over TCP; swaps USB to TinyUSB + lwIP (run ./fetch_usbnet_deps.sh first, ~10 KB RAM)
+# STANDALONE_ACR122U         ?= 1   # ACR122U-style PC/SC MIFARE reader emulation over USB CCID; swaps USB to TinyUSB, no lwIP (run ./fetch_usbnet_deps.sh first; cannot combine with STANDALONE_USB_NET yet; experimental, no real-hardware PC/SC testing yet)
 
 # gdb_gateway tuning (only matters when STANDALONE_GDB_GATEWAY=1):
 # GDB_GATEWAY_EXEC           ?= 0       # 0 = memory/flash only (smaller); 1 = + breakpoints/step

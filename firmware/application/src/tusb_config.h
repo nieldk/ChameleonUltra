@@ -1,4 +1,10 @@
-/* TinyUSB configuration for the usb_net build (STANDALONE_USB_NET=1). */
+/* TinyUSB configuration, shared by both TinyUSB-based builds
+ * (STANDALONE_USB_NET=1 and STANDALONE_ACR122U=1 -- see usb_main_tusb.c's
+ * top comment for why only one of the two is built at a time). CDC is
+ * common to both profiles (the CLI link); ECM/RNDIS only applies to
+ * usb_net, and the CCID class has no CFG_TUD_* switch of its own since
+ * it's a custom class driver (usb_ccid/ccid.c), not a built-in TinyUSB
+ * class. */
 #pragma once
 
 #define CFG_TUSB_MCU             OPT_MCU_NRF5X
@@ -16,6 +22,7 @@
 #define CFG_TUD_CDC_RX_BUFSIZE   256
 #define CFG_TUD_CDC_TX_BUFSIZE   512
 
+#if CONFIG_STANDALONE_USB_NET
 #define CFG_TUD_ECM_RNDIS        1
 #define CFG_TUD_NCM              0
 /* Frame size reported to the host. 600 holds a full TCP segment (MSS 536 + 40
@@ -23,6 +30,10 @@
  * needs. Override with USBNET_MTU. */
 #ifndef CFG_TUD_NET_MTU
 #define CFG_TUD_NET_MTU          600
+#endif
+#else
+#define CFG_TUD_ECM_RNDIS        0
+#define CFG_TUD_NCM              0
 #endif
 
 #define CFG_TUD_MSC              0
