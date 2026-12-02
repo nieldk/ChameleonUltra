@@ -908,11 +908,15 @@ uint8_t pcd_14a_reader_atqa_request(uint8_t *resp, uint8_t *resp_par, uint16_t r
         // Broadcast for a card, WUPA (0x52) will force response from all cards in the field and Receive the ATQA
         status = pcd_14a_reader_bits_transfer(wupa, 7, NULL, resp, resp_par, &len, resp_max_bit);
         // NRF_LOG_INFO("pcd_14a_reader_atqa_request len: %d\n", len);
-    } while (len != 16 && (retry++ < 10));
+        // 00 00 is not a real ATQA any ISO14443-A PICC sends (UID-size and
+        // anticollision bits are never all clear); a noisy/weak-coupling
+        // read can still land on 16 bits of silence and pass the length
+        // check below, so reject it here and retry like any other bad read.
+    } while ((len != 16 || (resp[0] == 0 && resp[1] == 0)) && (retry++ < 10));
 
     // normal ATQA It is 2 bytes, that is, 16bit,
     // We need to judge whether the data received is correct
-    if (status == STATUS_HF_TAG_OK && len == 16) {
+    if (status == STATUS_HF_TAG_OK && len == 16 && !(resp[0] == 0 && resp[1] == 0)) {
         // You can confirm that at least one 14A card exists in the current field
         return STATUS_HF_TAG_OK;
     }
