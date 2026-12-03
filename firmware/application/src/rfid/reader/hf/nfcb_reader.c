@@ -28,17 +28,27 @@
 #include "hw_connect.h"
 #include "bsp_delay.h"
 #include "app_status.h"
+#include "pskdemod.h"
 #include "nrf.h"
 #include "nrf_gpio.h"
 #include <string.h>
 
 #define NFCB_ATQB_BYTES 14u
-/* ChameleonUnleashed captures 8192 samples (8.2ms); this fork is tighter on
- * static RAM, so the window is cut to 3ms -- about 1.5ms of search margin
- * past the ATQB response's own ~1.5ms once a card is actually replying. Not
- * yet verified against a real card's turnaround time; widen this (RAM
- * permitting) if real hardware needs more slack. */
-#define NFCB_ATQB_IQ_SAMPLES 2048u
+/* No buffers of its own: this carves its scratch space out of pskdemod.h's
+ * psk_shared_pwm_vals, the PSK LF-emulation PWM table (the single biggest
+ * static allocation in this firmware, and otherwise idle here). That pool
+ * is only live while the device is in TAG mode emulating a PSK-encoded LF
+ * tag (Indala/Keri/NexWatch); before_reader_run() requires READER mode to
+ * even start this scan, and a slot's PWM table is rebuilt fresh from tag
+ * data every time emulation (re)starts (see indala_modulator() etc.), so
+ * there is nothing of value in the pool to lose. ChameleonUnleashed's own
+ * 8192-sample window doesn't quite fit in this one pool; 7167 is the most
+ * this pool holds while keeping the uint16_t integral arrays 2-byte aligned
+ * (7167+1 = 7168, even). */
+#define NFCB_ATQB_IQ_SAMPLES 7167u
+_Static_assert(sizeof(psk_shared_pwm_vals) >=
+                   5u * (NFCB_ATQB_IQ_SAMPLES + 1u) + HF_IQ_COSINE_ENTRIES * 2u,
+               "NFCB_ATQB_IQ_SAMPLES no longer fits in the shared PSK PWM pool");
 #define CPU_CYCLES_PER_US 64u
 #define SPI_TIMEOUT_CYCLES 64000u
 #define READER_RESET_TIMEOUT_CYCLES 640000u
@@ -73,21 +83,24 @@ enum {
     NFC_A_MODE = 0x3d,
 };
 
-static uint8_t nfcb_samples[NFCB_ATQB_IQ_SAMPLES + 1u];
-static uint16_t nfcb_integral_i[NFCB_ATQB_IQ_SAMPLES + 1u];
-static uint16_t nfcb_integral_q[NFCB_ATQB_IQ_SAMPLES + 1u];
-
 static uint8_t dma_address;
 static bool spi_ok;
 extern bool g_is_reader_antenna_on;
 
 uint16_t *hf_iq_integral_i;
 uint16_t *hf_iq_integral_q;
+int16_t *hf_iq_cosine;
+
+static uint8_t *nfcb_samples(void) {
+    return (uint8_t *)psk_shared_pwm_vals;
+}
 
 uint8_t *hf_iq_prepare(void) {
-    hf_iq_integral_i = nfcb_integral_i;
-    hf_iq_integral_q = nfcb_integral_q;
-    return nfcb_samples;
+    uint8_t *pool = nfcb_samples();
+    hf_iq_integral_i = (uint16_t *)(pool + (NFCB_ATQB_IQ_SAMPLES + 1u));
+    hf_iq_integral_q = hf_iq_integral_i + (NFCB_ATQB_IQ_SAMPLES + 1u);
+    hf_iq_cosine = (int16_t *)((uint8_t *)hf_iq_integral_q + (NFCB_ATQB_IQ_SAMPLES + 1u) * 2u);
+    return pool;
 }
 
 static void delay_us(uint32_t us) {
@@ -146,7 +159,7 @@ static void start_dma(unsigned count) {
     NRF_SPIM0->TXD.PTR = (uint32_t)&dma_address;
     NRF_SPIM0->TXD.MAXCNT = 1;
     NRF_SPIM0->ORC = dma_address;
-    NRF_SPIM0->RXD.PTR = (uint32_t)nfcb_samples;
+    NRF_SPIM0->RXD.PTR = (uint32_t)nfcb_samples();
     /* Discard the RX byte clocked while sending the register address. */
     NRF_SPIM0->RXD.MAXCNT = count + 1;
     NRF_SPIM0->EVENTS_END = 0;
@@ -297,7 +310,7 @@ static bool nfcb_exchange(const uint8_t *frame, size_t length, uint8_t *atqb) {
     if (!spi_ok) return false;
     unsigned offset;
     bool crc_error = false;
-    if (!nfcb_decode_iq_checked(nfcb_samples + 1, NFCB_ATQB_IQ_SAMPLES, NFCB_ATQB_BYTES,
+    if (!nfcb_decode_iq_checked(nfcb_samples() + 1, NFCB_ATQB_IQ_SAMPLES, NFCB_ATQB_BYTES,
             atqb, &offset, &crc_error))
         return false;
     delay_us(SEND_SETTLE_US);

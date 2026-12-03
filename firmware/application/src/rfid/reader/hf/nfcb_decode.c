@@ -22,7 +22,7 @@ static unsigned etu_sample(unsigned etu) {
 }
 
 /* The 1 MSample/s alias completes 61 subcarrier cycles every 400 samples. */
-#define SUBCARRIER_PERIOD 400u
+#define SUBCARRIER_PERIOD HF_IQ_COSINE_ENTRIES
 #define SUBCARRIER_STEP 61u
 #define SUBCARRIER_QUARTER 100u
 /* Fixed-point mixer: Q10 DC-removed ADC samples times Q14 cosine, emitted at
@@ -31,17 +31,16 @@ static unsigned etu_sample(unsigned etu) {
 #define COSINE_SHIFT 14
 #define MIX_SHIFT (MEAN_SHIFT + COSINE_SHIFT - 4)
 
-static int16_t cosine[SUBCARRIER_PERIOD];
 /* Frontend ADC orientation is stable across exchanges; learn it from CRC-B. */
 static bool conjugate_first;
 
 static void build_cosine(void) {
-    if (cosine[0]) return;
+    if (hf_iq_cosine[0]) return;
     /* cos/sin(2*pi/400); one recurrence pass avoids libm and a constant table. */
     const float dc = 0.9998766325f, ds = 0.0157073173f;
     float c = 1, s = 0;
     for (unsigned k = 0; k < SUBCARRIER_PERIOD; k++) {
-        cosine[k] = (int16_t)(c * (1 << COSINE_SHIFT) + (c < 0 ? -0.5f : 0.5f));
+        hf_iq_cosine[k] = (int16_t)(c * (1 << COSINE_SHIFT) + (c < 0 ? -0.5f : 0.5f));
         float next = c * dc - s * ds;
         s = s * dc + c * ds;
         c = next;
@@ -87,7 +86,7 @@ static bool decode_iq(const uint8_t *samples, size_t count, size_t expected, uin
         int32_t q = ((int)((sample & 15u) ^ 8u) - 8) * (1 << MEAN_SHIFT) - mean_q;
         unsigned sine = phase + sine_offset;
         if (sine >= SUBCARRIER_PERIOD) sine -= SUBCARRIER_PERIOD;
-        int32_t c = cosine[phase], s = cosine[sine];
+        int32_t c = hf_iq_cosine[phase], s = hf_iq_cosine[sine];
         const int32_t round = 1 << (MIX_SHIFT - 1);
         hf_iq_integral_i[n + 1] = (uint16_t)(hf_iq_integral_i[n] + ((i * c + q * s + round) >> MIX_SHIFT));
         hf_iq_integral_q[n + 1] = (uint16_t)(hf_iq_integral_q[n] + ((q * c - i * s + round) >> MIX_SHIFT));
