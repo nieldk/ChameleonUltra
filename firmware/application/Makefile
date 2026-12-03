@@ -659,6 +659,12 @@ CFLAGS += -DDFC_FILE_POOL_SIZE=1024 -DDFC_MAX_FILE_DATA=1024
 # wins over the global -O3.
 %/dfc_der.c.o: CFLAGS += -Os
 
+# hf 14b scan runs once per command, not per frame; -O3 inlining/unrolling of
+# the correlator loop buys nothing here and costs real flash. Same trade as
+# dfc_der.c above.
+%/nfcb_decode.c.o: CFLAGS += -Os
+%/nfcb_reader.c.o: CFLAGS += -Os
+
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
 # emulator->credential->num_files` over a DFC_MAX_FILES-sized array. Every
 # site that increments num_files (dfc_der.c's decoder, dfc_credential.c's

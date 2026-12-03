@@ -57,12 +57,6 @@ static float project(unsigned begin, unsigned end, float ri, float rq) {
            hf_iq_difference(hf_iq_integral_q, begin, end) * rq;
 }
 
-/* Align loops to limit layout-dependent decoding slowdowns. This changes code
- * placement, not decoding arithmetic or programmed RF delays.
- */
-#if defined(__GNUC__) && !defined(__clang__)
-__attribute__((optimize("align-loops=16")))
-#endif
 static bool decode_iq(const uint8_t *samples, size_t count, size_t expected, uint8_t *out,
         unsigned *offset, bool conjugate, int32_t mean_i, int32_t mean_q, bool *crc_error) {
     if (!samples || !out || !offset || count > 8192 ||
