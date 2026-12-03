@@ -318,19 +318,16 @@ static bool nfcb_exchange(const uint8_t *frame, size_t length, uint8_t *atqb) {
 }
 
 uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len) {
-    enum { NFCB_REQB = 0x05, NFCB_WUPB = 0x08 };
+    static const uint8_t cmds[2] = {0x05, 0x08}; /* REQB, WUPB */
     if (!nfcb_open()) {
         nfcb_close();
         return STATUS_HF_ERR_STAT;
     }
-    uint8_t frame[5] = {NFCB_REQB, 0x00, 0x00, 0, 0};
-    uint16_t crc = nfcb_crc_b(frame, 3);
-    frame[3] = (uint8_t)crc;
-    frame[4] = (uint8_t)(crc >> 8);
-    bool found = nfcb_exchange(frame, sizeof(frame), out_atqb);
-    if (!found && spi_ok) {
-        frame[0] = NFCB_WUPB;
-        crc = nfcb_crc_b(frame, 3);
+    bool found = false;
+    uint8_t frame[5] = {0, 0, 0, 0, 0};
+    for (unsigned i = 0; i < 2 && !found && spi_ok; i++) {
+        frame[0] = cmds[i];
+        uint16_t crc = nfcb_crc_b(frame, 3);
         frame[3] = (uint8_t)crc;
         frame[4] = (uint8_t)(crc >> 8);
         found = nfcb_exchange(frame, sizeof(frame), out_atqb);
