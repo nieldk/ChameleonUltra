@@ -38,7 +38,6 @@
 #include "lf_hitag2_data.h"
 #include "protocols/fdxb.h"
 #include "rc522.h"
-#include "nfcb_reader.h"
 #include "hw_connect.h"
 #include "nrf_gpio.h"
 #include "mf1_crapto1.h"
@@ -632,27 +631,6 @@ static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, 
     memcpy(&payload[offset], taginfo.ats, taginfo.ats_len);
     offset += taginfo.ats_len;
     return data_frame_make(cmd, STATUS_HF_TAG_OK, offset, payload);
-}
-
-/**
- * ISO14443-B REQB/WUPB -> ATQB. No native Type-B receiver on this hardware;
- * nfcb_reader_scan() bit-bangs the request and recovers the BPSK reply from
- * the RC522's I/Q test ADC in software. Registered with before_reader_run
- * (not before_hf_reader_run/after_hf_reader_run): it takes the SPI bus raw
- * for the duration and drives its own antenna on/off and reader reset.
- */
-static data_frame_tx_t *cmd_processor_hf14b_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    uint8_t atqb[14];
-    uint8_t atqb_len = 0;
-    status = nfcb_reader_scan(atqb, &atqb_len);
-    if (status != STATUS_HF_TAG_OK) {
-        return data_frame_make(cmd, status, 0, NULL);
-    }
-    // atqblen[1]|atqb[atqblen]
-    uint8_t payload[1 + sizeof(atqb)];
-    payload[0] = atqb_len;
-    memcpy(&payload[1], atqb, atqb_len);
-    return data_frame_make(cmd, STATUS_HF_TAG_OK, 1 + atqb_len, payload);
 }
 
 /*
@@ -5289,7 +5267,6 @@ static cmd_data_map_t m_data_cmd_map[] = {
 #if defined(PROJECT_CHAMELEON_ULTRA)
 
     {    DATA_CMD_HF14A_SCAN,                   before_hf_reader_run,        cmd_processor_hf14a_scan,                    after_hf_reader_run    },
-    {    DATA_CMD_HF14B_SCAN,                   before_reader_run,           cmd_processor_hf14b_scan,                    NULL                   },
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },
     {    DATA_CMD_MF1_STATIC_NESTED_ACQUIRE,    before_hf_reader_run,        cmd_processor_mf1_static_nested_acquire,     after_hf_reader_run    },
