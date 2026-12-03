@@ -799,6 +799,10 @@ hwLog.command("clear", "Erase the stored debug log", [], async () => {
 // library this terminal doesn't have -- the whole `hw u2f` group isn't
 // registered rather than left as an empty stub.
 
+// acr122u has nothing for this terminal either: once armed, the device
+// re-enumerates with a CCID interface and a PC/SC client talks to it
+// directly over USB, not over this BLE link -- no `hw acr122u` group.
+
 /* ---- hw gdb --------------------------------------------------------
  * A GDB Remote Serial Protocol client for the gdb_gateway standalone mode,
  * built straight into the terminal -- no arm-none-eabi-gdb, no local bridge.
