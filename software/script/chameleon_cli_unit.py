@@ -785,6 +785,51 @@ class HFSearch(HF14AScan):
         self.scan(deep=True)
 
 
+_HF14B_MAX_FRAME = {0: 16, 1: 24, 2: 32, 3: 40, 4: 48, 5: 64, 6: 96, 7: 128, 8: 256}
+
+
+def _decode_atqb(atqb):
+    """ISO14443-3 Type B ATQB field breakdown. atqb includes its 2 CRC_B bytes."""
+    lines = [f"ATQB  {atqb.hex().upper()}"]
+    if len(atqb) != 14 or atqb[0] != 0x50:
+        lines.append(f"  {CR}unexpected ATQB shape, not decoding further{C0}")
+        return lines
+    pupi, app_data, proto = atqb[1:5], atqb[5:9], atqb[9:12]
+    lines.append(f"PUPI  {pupi.hex().upper()}")
+    lines.append(f"App.Data  {app_data.hex().upper()}")
+    bit_rate, max_proto, fo = proto[0], proto[1], proto[2]
+    same = "same divisor both dirs" if bit_rate & 0x80 else "DR!=DS allowed"
+    lines.append(f"Bit rate  0x{bit_rate:02X}  {same}")
+    max_frame = _HF14B_MAX_FRAME.get((max_proto >> 4) & 0x0F, "RFU")
+    iso14443_4 = "yes" if max_proto & 0x01 else "no"
+    lines.append(f"Max frame  {max_frame} bytes  ISO14443-4: {iso14443_4}")
+    fwi = (fo >> 4) & 0x0F
+    fwt = 302 * (1 << fwi)  # ~ (256*16/fc) * 2^FWI, in us
+    lines.append(f"FWI  {fwi} (FWT~{fwt/1000:.1f} ms)")
+    return lines
+
+
+@hf_14b.command("scan")
+class HF14BScan(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Scan for an ISO14443-B tag (REQB/WUPB -> ATQB). No native "
+            "Type-B receiver on this hardware: the firmware recovers the "
+            "BPSK reply from the RC522's I/Q test ADC in software, over a "
+            "~2ms capture window. Not yet verified against real hardware."
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        resp = self.cmd.hf14b_scan()
+        if resp is not None:
+            for line in _decode_atqb(resp["atqb"]):
+                print(line)
+        else:
+            print("ISO14443-B Tag no found")
+
+
 @hf_14a.command("info")
 class HF14AInfo(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
