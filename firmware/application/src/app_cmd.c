@@ -38,7 +38,9 @@
 #include "lf_hitag2_data.h"
 #include "protocols/fdxb.h"
 #include "rc522.h"
+#if CONFIG_ENABLE_HF14B_SCAN
 #include "nfcb_reader.h"
+#endif
 #include "hw_connect.h"
 #include "nrf_gpio.h"
 #include "mf1_crapto1.h"
@@ -641,6 +643,7 @@ static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, 
  * (not before_hf_reader_run/after_hf_reader_run): it takes the SPI bus raw
  * for the duration and drives its own antenna on/off and reader reset.
  */
+#if CONFIG_ENABLE_HF14B_SCAN
 static data_frame_tx_t *cmd_processor_hf14b_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     uint8_t atqb[14];
     uint8_t atqb_len = 0;
@@ -654,6 +657,7 @@ static data_frame_tx_t *cmd_processor_hf14b_scan(uint16_t cmd, uint16_t status, 
     memcpy(&payload[1], atqb, atqb_len);
     return data_frame_make(cmd, STATUS_HF_TAG_OK, 1 + atqb_len, payload);
 }
+#endif
 
 /*
  * Listen-only capture of a single card->reader frame under an EXTERNAL reader's
@@ -5289,7 +5293,9 @@ static cmd_data_map_t m_data_cmd_map[] = {
 #if defined(PROJECT_CHAMELEON_ULTRA)
 
     {    DATA_CMD_HF14A_SCAN,                   before_hf_reader_run,        cmd_processor_hf14a_scan,                    after_hf_reader_run    },
+#if CONFIG_ENABLE_HF14B_SCAN
     {    DATA_CMD_HF14B_SCAN,                   before_reader_run,           cmd_processor_hf14b_scan,                    NULL                   },
+#endif
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },
     {    DATA_CMD_MF1_STATIC_NESTED_ACQUIRE,    before_hf_reader_run,        cmd_processor_mf1_static_nested_acquire,     after_hf_reader_run    },
