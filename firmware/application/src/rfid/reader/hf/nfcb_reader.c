@@ -10,9 +10,10 @@
  * reply in software (the 1 MSa/s sample rate deliberately aliases the
  * subcarrier down to 152.5 kHz).
  *
- * Scope cut from the original on the way in: no ST25TB read/write/tearoff,
- * no NFC-V/vicinity, no hardware-DMA-accelerated TX, and -- the one that
- * matters for correctness under BLE -- no SoftDevice radio-timeslot
+ * Scope cut from the original on the way in: no ST25TB write/tearoff/repair
+ * (see st25tb_reader.c for the read side, which reuses nfcb_pcd_exchange()
+ * below), no NFC-V/vicinity, no hardware-DMA-accelerated TX, and -- the one
+ * that matters for correctness under BLE -- no SoftDevice radio-timeslot
  * coordination. The IRQ-disabled bit-bang window for one REQB/WUPB frame is
  * under a millisecond; ChameleonUnleashed reserves a timeslot before doing
  * this specifically to make it safe with a live BLE connection, and this
@@ -234,7 +235,7 @@ static void prepare_receive(void) {
     write_register(CommandReg, PCD_RECEIVE);
 }
 
-static bool nfcb_open(void) {
+bool nfcb_open(void) {
     pcd_14a_reader_antenna_off();
     pcd_14a_reader_uninit();
     dma_address = ((TestADCReg << 1) & RC522_SPI_ADDRESS_MASK) | RC522_SPI_READ;
@@ -274,7 +275,11 @@ static bool nfcb_open(void) {
     return spi_ok;
 }
 
-static void nfcb_close(void) {
+bool nfcb_spi_ok(void) {
+    return spi_ok;
+}
+
+void nfcb_close(void) {
     bool recovered = !spi_ok;
     if (!spi_ok) {
         /* Lost SPI sync mid-capture: only a reader power cycle is trustworthy. */
@@ -300,18 +305,29 @@ static void nfcb_close(void) {
     pcd_14a_reader_init();
 }
 
-/* One REQB/WUPB -> ATQB exchange. frame already has its 2 CRC-B bytes. */
-static bool nfcb_exchange(const uint8_t *frame, size_t length, uint8_t *atqb) {
+/* payload_len + 2 (CRC-B) must fit; REQB/WUPB's 3-byte payload is the
+ * longest either caller builds. */
+#define NFCB_PCD_FRAME_BYTES 5u
+
+bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
+        unsigned iq_samples, size_t expected_bytes, uint8_t *out) {
+    uint8_t frame[NFCB_PCD_FRAME_BYTES];
+    if (payload_len + 2u > sizeof(frame)) return false;
+    memcpy(frame, payload, payload_len);
+    uint16_t crc = nfcb_crc_b(frame, payload_len);
+    frame[payload_len] = (uint8_t)crc;
+    frame[payload_len + 1] = (uint8_t)(crc >> 8);
+    size_t length = payload_len + 2u;
     prepare_receive();
     delay_us(FRONTEND_SETTLE_US);
     if (!spi_ok) return false;
     nfcb_tx(frame, length);
-    sample_dma(NFCB_ATQB_IQ_SAMPLES);
+    sample_dma(iq_samples);
     if (!spi_ok) return false;
     unsigned offset;
     bool crc_error = false;
-    if (!nfcb_decode_iq_checked(nfcb_samples() + 1, NFCB_ATQB_IQ_SAMPLES, NFCB_ATQB_BYTES,
-            atqb, &offset, &crc_error))
+    if (!nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected_bytes,
+            out, &offset, &crc_error))
         return false;
     delay_us(SEND_SETTLE_US);
     return true;
@@ -324,13 +340,11 @@ uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len) {
         return STATUS_HF_ERR_STAT;
     }
     bool found = false;
-    uint8_t frame[5] = {0, 0, 0, 0, 0};
+    uint8_t frame[3] = {0, 0, 0}; /* cmd, AFI, PARAM */
     for (unsigned i = 0; i < 2 && !found && spi_ok; i++) {
         frame[0] = cmds[i];
-        uint16_t crc = nfcb_crc_b(frame, 3);
-        frame[3] = (uint8_t)crc;
-        frame[4] = (uint8_t)(crc >> 8);
-        found = nfcb_exchange(frame, sizeof(frame), out_atqb);
+        found = nfcb_pcd_exchange(frame, sizeof(frame), NFCB_ATQB_IQ_SAMPLES, NFCB_ATQB_BYTES,
+                out_atqb);
     }
     uint16_t status = !spi_ok ? STATUS_HF_ERR_STAT : found ? STATUS_HF_TAG_OK : STATUS_HF_TAG_NO;
     nfcb_close();

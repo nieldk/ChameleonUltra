@@ -41,7 +41,7 @@ STANDALONE_ESB_ENUM        ?= 0   # disabled by default (active enumeration of a
 STANDALONE_ESB_PRX         ?= 0   # disabled by default (emulate a Unifying receiver: RX + decrypt, two-CU test peer -- experimental)
 STANDALONE_ZB_TX           ?= 0   # disabled by default (transmit a raw 802.15.4 frame, e.g. a NWK Leave to force re-pair -- experimental)
 LF_IA_DEBUG                ?= 0   # disabled by default (interactive LF engine's trace ring + envelope capture, ~10KB RAM; bring-up only)
-ENABLE_HF14B_SCAN          ?= 1   # enabled by default (hf 14b scan, ISO14443-B reader); set 0 to free flash when combining GDB_GATEWAY+USB_NET
+ENABLE_HF14B_SCAN          ?= 1   # enabled by default (hf 14b scan + hf st25tb scan, share one ISO14443-B physical layer); set 0 to free flash when combining GDB_GATEWAY+USB_NET
 
 CFLAGS += -DCONFIG_STANDALONE_AUTHTRACE=$(STANDALONE_AUTHTRACE)
 CFLAGS += -DCONFIG_STANDALONE_SLOT_CYCLE=$(STANDALONE_SLOT_CYCLE)
@@ -535,7 +535,8 @@ ifeq	(${CURRENT_DEVICE_TYPE}, ${CHAMELEON_ULTRA})
 ifeq ($(strip $(ENABLE_HF14B_SCAN)),1)
   SRC_FILES +=\
     $(PROJ_DIR)/rfid/reader/hf/nfcb_decode.c \
-    $(PROJ_DIR)/rfid/reader/hf/nfcb_reader.c
+    $(PROJ_DIR)/rfid/reader/hf/nfcb_reader.c \
+    $(PROJ_DIR)/rfid/reader/hf/st25tb_reader.c
 endif
 # Append reader module source code to compile list.
   SRC_FILES +=\
@@ -669,6 +670,7 @@ CFLAGS += -DDFC_FILE_POOL_SIZE=1024 -DDFC_MAX_FILE_DATA=1024
 # dfc_der.c above.
 %/nfcb_decode.c.o: CFLAGS += -Os
 %/nfcb_reader.c.o: CFLAGS += -Os
+%/st25tb_reader.c.o: CFLAGS += -Os
 
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
 # emulator->credential->num_files` over a DFC_MAX_FILES-sized array. Every

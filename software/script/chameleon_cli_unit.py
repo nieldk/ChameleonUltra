@@ -830,6 +830,36 @@ class HF14BScan(ReaderRequiredUnit):
             print("ISO14443-B Tag no found")
 
 
+@hf_st25tb.command("scan")
+class ST25TBScan(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Scan for an ST25TB tag: SELECT, UID, then a block dump (0..15 "
+            "and the system block) if the UID matches a known ST25TB "
+            "product. Read-only, same software-BPSK path as `hf 14b scan`. "
+            "Not yet verified against real hardware."
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        resp = self.cmd.st25tb_scan()
+        if resp is None:
+            print("ST25TB Tag no found")
+            return
+        print(f"UID       {resp['uid'].hex().upper()}")
+        print(f"Chip ID   0x{resp['chip_id']:02X}")
+        if not resp["known"]:
+            print(f"  {CY}unrecognized ST25TB product, no block dump{C0}")
+            return
+        blocks = resp["blocks"]
+        for i, block in enumerate(blocks):
+            label = "Sys " if i == len(blocks) - 1 and len(blocks) == 17 else f"{i:02d}  "
+            print(f"Block {label}{block.hex().upper()}")
+        if len(blocks) < 17:
+            print(f"  {CR}stopped after {len(blocks)} of 17 blocks{C0}")
+
+
 @hf_14a.command("info")
 class HF14AInfo(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:

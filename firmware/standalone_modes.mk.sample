@@ -37,7 +37,7 @@
 # STANDALONE_USB_NET         ?= 1   # USB Ethernet + CLI over TCP; swaps USB to TinyUSB + lwIP (run ./fetch_usbnet_deps.sh first, ~10 KB RAM)
 # STANDALONE_ACR122U         ?= 1   # ACR122U-style PC/SC MIFARE reader emulation over USB CCID; swaps USB to TinyUSB, no lwIP (run ./fetch_usbnet_deps.sh first; cannot combine with STANDALONE_USB_NET yet; experimental, no real-hardware PC/SC testing yet)
 
-# ENABLE_HF14B_SCAN          ?= 0   # hf 14b scan (ISO14443-B reader); on by default -- set 0 to free flash, needed alongside STANDALONE_GDB_GATEWAY+STANDALONE_USB_NET together
+# ENABLE_HF14B_SCAN          ?= 0   # hf 14b scan + hf st25tb scan (share one ISO14443-B physical layer); on by default -- set 0 to free flash, needed alongside STANDALONE_GDB_GATEWAY+STANDALONE_USB_NET together
 
 # gdb_gateway tuning (only matters when STANDALONE_GDB_GATEWAY=1):
 # GDB_GATEWAY_EXEC           ?= 0       # 0 = memory/flash only (smaller); 1 = + breakpoints/step
