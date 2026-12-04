@@ -41,6 +41,7 @@ STANDALONE_ESB_ENUM        ?= 0   # disabled by default (active enumeration of a
 STANDALONE_ESB_PRX         ?= 0   # disabled by default (emulate a Unifying receiver: RX + decrypt, two-CU test peer -- experimental)
 STANDALONE_ZB_TX           ?= 0   # disabled by default (transmit a raw 802.15.4 frame, e.g. a NWK Leave to force re-pair -- experimental)
 LF_IA_DEBUG                ?= 0   # disabled by default (interactive LF engine's trace ring + envelope capture, ~10KB RAM; bring-up only)
+ENABLE_HF14B_SCAN          ?= 1   # enabled by default (hf 14b scan + hf st25tb scan, share one ISO14443-B physical layer); set 0 to free flash when combining GDB_GATEWAY+USB_NET
 
 CFLAGS += -DCONFIG_STANDALONE_AUTHTRACE=$(STANDALONE_AUTHTRACE)
 CFLAGS += -DCONFIG_STANDALONE_SLOT_CYCLE=$(STANDALONE_SLOT_CYCLE)
@@ -52,6 +53,7 @@ CFLAGS += -DCONFIG_STANDALONE_NFC_CANARY=$(STANDALONE_NFC_CANARY)
 CFLAGS += -DCONFIG_STANDALONE_HF14A_TAP_SNIFF=$(STANDALONE_HF14A_TAP_SNIFF)
 CFLAGS += -DCONFIG_STANDALONE_RELAY=$(STANDALONE_RELAY)
 CFLAGS += -DCONFIG_STANDALONE_GDB_GATEWAY=$(STANDALONE_GDB_GATEWAY)
+CFLAGS += -DCONFIG_ENABLE_HF14B_SCAN=$(ENABLE_HF14B_SCAN)
 CFLAGS += -DCONFIG_STANDALONE_U2F=$(STANDALONE_U2F)
 CFLAGS += -DCONFIG_STANDALONE_USB_NET=$(STANDALONE_USB_NET)
 CFLAGS += -DCONFIG_STANDALONE_ACR122U=$(STANDALONE_ACR122U)
@@ -530,6 +532,12 @@ LIB_FILES += \
   $(SDK_ROOT)/external/nrf_oberon/lib/cortex-m4/hard-float/liboberon_3.0.8.a \
 
 ifeq	(${CURRENT_DEVICE_TYPE}, ${CHAMELEON_ULTRA})
+ifeq ($(strip $(ENABLE_HF14B_SCAN)),1)
+  SRC_FILES +=\
+    $(PROJ_DIR)/rfid/reader/hf/nfcb_decode.c \
+    $(PROJ_DIR)/rfid/reader/hf/nfcb_reader.c \
+    $(PROJ_DIR)/rfid/reader/hf/st25tb_reader.c
+endif
 # Append reader module source code to compile list.
   SRC_FILES +=\
     $(PROJ_DIR)/rfid/reader/hf/mf1_toolbox.c \
@@ -656,6 +664,13 @@ CFLAGS += -DDFC_FILE_POOL_SIZE=1024 -DDFC_MAX_FILE_DATA=1024
 # no useful speed. Build this one translation unit for size; the trailing -Os
 # wins over the global -O3.
 %/dfc_der.c.o: CFLAGS += -Os
+
+# hf 14b scan runs once per command, not per frame; -O3 inlining/unrolling of
+# the correlator loop buys nothing here and costs real flash. Same trade as
+# dfc_der.c above.
+%/nfcb_decode.c.o: CFLAGS += -Os
+%/nfcb_reader.c.o: CFLAGS += -Os
+%/st25tb_reader.c.o: CFLAGS += -Os
 
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
 # emulator->credential->num_files` over a DFC_MAX_FILES-sized array. Every

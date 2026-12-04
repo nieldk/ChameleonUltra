@@ -235,6 +235,53 @@ class ChameleonCMD:
             resp.parsed = data
         return resp
 
+    @expect_response(Status.HF_TAG_OK)
+    def hf14b_scan(self):
+        """
+        ISO14443-B tags in the scanning field (REQB/WUPB -> ATQB).
+
+        No native Type-B receiver on this hardware; the firmware bit-bangs
+        the request and recovers the BPSK reply from the RC522's I/Q test
+        ADC in software, over a fixed ~2ms capture window. Not yet verified
+        against real Type-B hardware.
+
+        :return:
+        """
+        resp = self.device.send_cmd_sync(Command.HF14B_SCAN)
+        if resp.status == Status.HF_TAG_OK:
+            # atqblen[1]|atqb[atqblen]
+            atqblen, = struct.unpack_from('!B', resp.data, 0)
+            atqb, = struct.unpack_from(f'!{atqblen}s', resp.data, 1)
+            resp.parsed = {'atqb': atqb}
+        return resp
+
+    @expect_response(Status.HF_TAG_OK)
+    def st25tb_scan(self):
+        """
+        ST25TB tag in the scanning field: SELECT, UID, then a block dump
+        (blocks 0..15 and the system block) if the UID matches a known
+        ST25TB product. Read-only -- no write/tearoff. Same software-BPSK
+        path as hf14b_scan, over the RC522's I/Q test ADC.
+
+        :return:
+        """
+        resp = self.device.send_cmd_sync(Command.ST25TB_SCAN)
+        if resp.status == Status.HF_TAG_OK:
+            uid, chip_id, known = struct.unpack_from('!8sBB', resp.data, 0)
+            blocks = []
+            offset = 10
+            while offset + 4 <= len(resp.data):
+                block, = struct.unpack_from('!4s', resp.data, offset)
+                blocks.append(block)
+                offset += 4
+            resp.parsed = {
+                'uid': uid,
+                'chip_id': chip_id,
+                'known': bool(known),
+                'blocks': blocks,
+            }
+        return resp
+
     def mf1_detect_support(self):
         """
         Detect whether it is mifare classic tag.

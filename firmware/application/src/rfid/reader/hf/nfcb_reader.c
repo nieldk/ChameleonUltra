@@ -1,0 +1,353 @@
+/*
+ * ISO14443-B reader (REQB/WUPB -> ATQB), ported from SecLabz/ChameleonUnleashed
+ * (firmware/application/src/rfid/reader/hf/{rc522_raw.c,hf_radio.c,nfcb_reader.c}).
+ *
+ * The RC522-class frontend has no usable native Type-B receiver on this
+ * hardware, so the TX side bit-bangs ASK10% by toggling CWGsCfgReg at exact
+ * ETU boundaries (DWT cycle counter, IRQs off), and the RX side captures the
+ * chip's internal 4-bit signed I/Q test ADC (TestADCReg) at 1 MSample/s via
+ * raw SPIM DMA, then nfcb_decode.c recovers the BPSK-on-847.5kHz-subcarrier
+ * reply in software (the 1 MSa/s sample rate deliberately aliases the
+ * subcarrier down to 152.5 kHz).
+ *
+ * Scope cut from the original on the way in: no ST25TB write/tearoff/repair
+ * (see st25tb_reader.c for the read side, which reuses nfcb_pcd_exchange()
+ * below), no NFC-V/vicinity, no hardware-DMA-accelerated TX, and -- the one
+ * that matters for correctness under BLE -- no SoftDevice radio-timeslot
+ * coordination. The IRQ-disabled bit-bang window for one REQB/WUPB frame is
+ * under a millisecond; ChameleonUnleashed reserves a timeslot before doing
+ * this specifically to make it safe with a live BLE connection, and this
+ * port does not. Scan while BLE is connected at your own risk until that's
+ * measured; USB/CDC only is the safe case.
+ */
+#include "nfcb_reader.h"
+#include "nfcb_decode.h"
+#include "nfcb_tx.h"
+#include "hf_iq.h"
+#include "rc522.h"
+#include "rfid_main.h"
+#include "hw_connect.h"
+#include "bsp_delay.h"
+#include "app_status.h"
+#include "pskdemod.h"
+#include "nrf.h"
+#include "nrf_gpio.h"
+#include <string.h>
+
+#define NFCB_ATQB_BYTES 14u
+/* No buffers of its own: this carves its scratch space out of pskdemod.h's
+ * psk_shared_pwm_vals, the PSK LF-emulation PWM table (the single biggest
+ * static allocation in this firmware, and otherwise idle here). That pool
+ * is only live while the device is in TAG mode emulating a PSK-encoded LF
+ * tag (Indala/Keri/NexWatch); before_reader_run() requires READER mode to
+ * even start this scan, and a slot's PWM table is rebuilt fresh from tag
+ * data every time emulation (re)starts (see indala_modulator() etc.), so
+ * there is nothing of value in the pool to lose. ChameleonUnleashed's own
+ * 8192-sample window doesn't quite fit in this one pool; 7167 is the most
+ * this pool holds while keeping the uint16_t integral arrays 2-byte aligned
+ * (7167+1 = 7168, even). */
+#define NFCB_ATQB_IQ_SAMPLES 7167u
+_Static_assert(sizeof(psk_shared_pwm_vals) >=
+                   5u * (NFCB_ATQB_IQ_SAMPLES + 1u) + HF_IQ_COSINE_ENTRIES * 2u,
+               "NFCB_ATQB_IQ_SAMPLES no longer fits in the shared PSK PWM pool");
+#define CPU_CYCLES_PER_US 64u
+#define SPI_TIMEOUT_CYCLES 64000u
+#define READER_RESET_TIMEOUT_CYCLES 640000u
+#define NFCB_DMA_TIMEOUT_CYCLES 640000u
+/* Each ETU spans 128 carrier cycles at 13.56 MHz; the CPU runs at 64 MHz. */
+#define ETU_CYCLES_NUMERATOR 819200u
+#define ETU_CYCLES_DENOMINATOR 1356u
+#define TX_START_MARGIN_CYCLES 640u
+#define FRONTEND_SETTLE_US 1000u
+#define NFCB_FIELD_SETTLE_MS 5u
+#define SEND_SETTLE_US 200u
+
+enum {
+    RC522_SPI_ADDRESS_MASK = 0x7e,
+    RC522_SPI_READ = 0x80,
+    RC522_POWER_DOWN = 0x10,
+    RC522_CLEAR_IRQ_FLAGS = 0x7f,
+    RC522_FLUSH_FIFO = 0x80,
+    RC522_FIELD_OFF = 0x80,
+    RC522_FIELD_ON = 0x83,
+    RC522_TX_TYPE_B = 3,
+    RC522_TX_CONSTANT_CARRIER = 0x30,
+    RC522_CARRIER_LEVEL = 32u,
+    RC522_ASK_SHALLOW = 16u,
+    SOFTWARE_RX_MODE = 0x14,
+    SOFTWARE_RX_SELECT = 0x84,
+    SOFTWARE_RX_THRESHOLD = 0x84,
+    SOFTWARE_DEMOD = 0x4d,
+    SOFTWARE_RF_GAIN = 0x48,
+    SOFTWARE_N_CONDUCTANCE = 0x88,
+    NFC_A_TX_AUTO = 0x40,
+    NFC_A_MODE = 0x3d,
+};
+
+static uint8_t dma_address;
+static bool spi_ok;
+extern bool g_is_reader_antenna_on;
+
+uint16_t *hf_iq_integral_i;
+uint16_t *hf_iq_integral_q;
+int16_t *hf_iq_cosine;
+
+static uint8_t *nfcb_samples(void) {
+    return (uint8_t *)psk_shared_pwm_vals;
+}
+
+uint8_t *hf_iq_prepare(void) {
+    uint8_t *pool = nfcb_samples();
+    hf_iq_integral_i = (uint16_t *)(pool + (NFCB_ATQB_IQ_SAMPLES + 1u));
+    hf_iq_integral_q = hf_iq_integral_i + (NFCB_ATQB_IQ_SAMPLES + 1u);
+    hf_iq_cosine = (int16_t *)((uint8_t *)hf_iq_integral_q + (NFCB_ATQB_IQ_SAMPLES + 1u) * 2u);
+    return pool;
+}
+
+static void delay_us(uint32_t us) {
+    uint32_t start = DWT->CYCCNT;
+    while (DWT->CYCCNT - start < us * CPU_CYCLES_PER_US) {
+    }
+}
+
+static uint8_t spi_transfer(uint8_t value) {
+    if (!spi_ok) return 0;
+    NRF_SPI0->EVENTS_READY = 0;
+    NRF_SPI0->TXD = value;
+    uint32_t start = DWT->CYCCNT;
+    while (!NRF_SPI0->EVENTS_READY) {
+        if (DWT->CYCCNT - start > SPI_TIMEOUT_CYCLES) {
+            spi_ok = false;
+            return 0;
+        }
+    }
+    return NRF_SPI0->RXD;
+}
+
+static void write_register(uint8_t reg, uint8_t value) {
+    nrf_gpio_pin_clear(HF_SPI_SELECT);
+    spi_transfer((reg << 1) & RC522_SPI_ADDRESS_MASK);
+    spi_transfer(value);
+    nrf_gpio_pin_set(HF_SPI_SELECT);
+}
+
+static uint8_t read_register(uint8_t reg) {
+    nrf_gpio_pin_clear(HF_SPI_SELECT);
+    spi_transfer((reg << 1) | RC522_SPI_READ);
+    uint8_t value = spi_transfer(0);
+    nrf_gpio_pin_set(HF_SPI_SELECT);
+    return value;
+}
+
+static void wait_reset(void) {
+    uint32_t start = DWT->CYCCNT;
+    while (read_register(CommandReg) & RC522_POWER_DOWN) {
+        if (!spi_ok || DWT->CYCCNT - start > READER_RESET_TIMEOUT_CYCLES) { spi_ok = false; return; }
+    }
+}
+
+static void start_dma(unsigned count) {
+    if (!spi_ok || !count || count > UINT16_MAX - 1u) {
+        spi_ok = false;
+        return;
+    }
+    NRF_SPI0->ENABLE = 0;
+    NRF_SPIM0->PSEL.SCK = HF_SPI_SCK;
+    NRF_SPIM0->PSEL.MOSI = HF_SPI_MOSI;
+    NRF_SPIM0->PSEL.MISO = HF_SPI_MISO;
+    NRF_SPIM0->CONFIG = 0;
+    NRF_SPIM0->FREQUENCY = SPIM_FREQUENCY_FREQUENCY_M8;
+    NRF_SPIM0->TXD.PTR = (uint32_t)&dma_address;
+    NRF_SPIM0->TXD.MAXCNT = 1;
+    NRF_SPIM0->ORC = dma_address;
+    NRF_SPIM0->RXD.PTR = (uint32_t)nfcb_samples();
+    /* Discard the RX byte clocked while sending the register address. */
+    NRF_SPIM0->RXD.MAXCNT = count + 1;
+    NRF_SPIM0->EVENTS_END = 0;
+    NRF_SPIM0->ENABLE = SPIM_ENABLE_ENABLE_Enabled;
+    nrf_gpio_pin_clear(HF_SPI_SELECT);
+    NRF_SPIM0->EVENTS_STOPPED = 0;
+    NRF_SPIM0->TASKS_START = 1;
+}
+
+static uint32_t dma_started_at;
+
+static void end_dma(void) {
+    while (!NRF_SPIM0->EVENTS_END) {
+        if (DWT->CYCCNT - dma_started_at > NFCB_DMA_TIMEOUT_CYCLES) {
+            spi_ok = false;
+            break;
+        }
+    }
+    NRF_SPIM0->TASKS_STOP = 1;
+    uint32_t start = DWT->CYCCNT;
+    while (!NRF_SPIM0->EVENTS_STOPPED && DWT->CYCCNT - start < SPI_TIMEOUT_CYCLES) {}
+    if (!NRF_SPIM0->EVENTS_STOPPED) {
+        /* Do not hand the SPI alias or DMA banks to another driver. */
+        NVIC_SystemReset();
+    }
+    nrf_gpio_pin_set(HF_SPI_SELECT);
+    NRF_SPIM0->ENABLE = 0;
+    NRF_SPI0->ENABLE = SPI_ENABLE_ENABLE_Enabled;
+}
+
+static void sample_dma(unsigned count) {
+    dma_started_at = DWT->CYCCNT;
+    start_dma(count);
+    end_dma();
+}
+
+static void symbol(uint32_t start, unsigned etu, uint8_t value) {
+    uint32_t target = start + (etu * ETU_CYCLES_NUMERATOR) / ETU_CYCLES_DENOMINATOR;
+    while ((int32_t)(DWT->CYCCNT - target) < 0) {
+    }
+    write_register(CWGsCfgReg, value);
+}
+
+/* ASK10% TX by directly toggling the carrier conductance register at exact
+ * ETU boundaries -- bypasses the chip's own Miller/Manchester encoder, which
+ * only knows Type A framing. IRQs off for the duration (one REQB/WUPB frame,
+ * under a millisecond); see the file header re: BLE coexistence. */
+static void nfcb_tx(const uint8_t *data, size_t n) {
+    write_register(TxSelReg, RC522_TX_CONSTANT_CARRIER);
+    write_register(CWGsCfgReg, RC522_CARRIER_LEVEL);
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    uint32_t start = DWT->CYCCNT + TX_START_MARGIN_CYCLES;
+    symbol(start, 0, RC522_ASK_SHALLOW);
+    symbol(start, NFCB_TX_SOF_LOW_SYMBOLS, RC522_CARRIER_LEVEL);
+    unsigned etu = NFCB_TX_SOF_SYMBOLS;
+    for (size_t i = 0; i < n; i++) {
+        symbol(start, etu++, RC522_ASK_SHALLOW);
+        for (unsigned b = 0; b < 8; b++)
+            symbol(start, etu++, data[i] & (1u << b) ? RC522_CARRIER_LEVEL : RC522_ASK_SHALLOW);
+        symbol(start, etu++, RC522_CARRIER_LEVEL);
+    }
+    symbol(start, etu, RC522_ASK_SHALLOW);
+    symbol(start, etu + NFCB_TX_EOF_LOW_SYMBOLS, RC522_CARRIER_LEVEL);
+    __set_PRIMASK(mask);
+}
+
+static void prepare_receive(void) {
+    write_register(CommandReg, PCD_IDLE);
+    write_register(ComIrqReg, RC522_CLEAR_IRQ_FLAGS);
+    write_register(FIFOLevelReg, RC522_FLUSH_FIFO);
+    write_register(CommandReg, PCD_RECEIVE);
+}
+
+bool nfcb_open(void) {
+    pcd_14a_reader_antenna_off();
+    pcd_14a_reader_uninit();
+    dma_address = ((TestADCReg << 1) & RC522_SPI_ADDRESS_MASK) | RC522_SPI_READ;
+    NRF_SPIM0->ENABLE = 0;
+    NRF_SPI0->ENABLE = 0;
+    NRF_SPI0->PSELSCK = HF_SPI_SCK;
+    NRF_SPI0->PSELMOSI = HF_SPI_MOSI;
+    NRF_SPI0->PSELMISO = HF_SPI_MISO;
+    nrf_gpio_cfg_output(HF_SPI_SELECT);
+    nrf_gpio_pin_set(HF_SPI_SELECT);
+    nrf_gpio_cfg_output(HF_SPI_SCK);
+    nrf_gpio_pin_clear(HF_SPI_SCK);
+    nrf_gpio_cfg_output(HF_SPI_MOSI);
+    nrf_gpio_cfg_input(HF_SPI_MISO, NRF_GPIO_PIN_NOPULL);
+    NRF_SPI0->FREQUENCY = SPI_FREQUENCY_FREQUENCY_M8;
+    NRF_SPI0->CONFIG = 0;
+    NRF_SPI0->ENABLE = SPI_ENABLE_ENABLE_Enabled;
+    spi_ok = true;
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    write_register(CommandReg, PCD_RESET);
+    wait_reset();
+    write_register(TxModeReg, RC522_TX_TYPE_B);
+    write_register(RxModeReg, SOFTWARE_RX_MODE);
+    write_register(TxAutoReg, 0);
+    write_register(TxSelReg, RC522_TX_CONSTANT_CARRIER);
+    write_register(RxSelReg, SOFTWARE_RX_SELECT);
+    write_register(RxThresholdReg, SOFTWARE_RX_THRESHOLD);
+    write_register(DemodReg, SOFTWARE_DEMOD);
+    write_register(RFCfgReg, SOFTWARE_RF_GAIN);
+    write_register(GsNReg, SOFTWARE_N_CONDUCTANCE);
+    write_register(CWGsCfgReg, RC522_CARRIER_LEVEL);
+    write_register(ModGsCfgReg, RC522_ASK_SHALLOW);
+    write_register(TxControlReg, RC522_FIELD_ON);
+    g_is_reader_antenna_on = true;
+    bsp_delay_ms(NFCB_FIELD_SETTLE_MS);
+    return spi_ok;
+}
+
+bool nfcb_spi_ok(void) {
+    return spi_ok;
+}
+
+void nfcb_close(void) {
+    bool recovered = !spi_ok;
+    if (!spi_ok) {
+        /* Lost SPI sync mid-capture: only a reader power cycle is trustworthy. */
+        nrf_gpio_pin_clear(READER_POWER);
+        bsp_delay_ms(10);
+        nrf_gpio_pin_set(READER_POWER);
+        bsp_delay_ms(10);
+        spi_ok = true;
+    }
+    write_register(CommandReg, PCD_IDLE);
+    write_register(TxControlReg, RC522_FIELD_OFF);
+    write_register(CommandReg, PCD_RESET);
+    wait_reset();
+    write_register(TxControlReg, RC522_FIELD_OFF);
+    write_register(TModeReg, 0);
+    write_register(TxAutoReg, NFC_A_TX_AUTO);
+    write_register(ModeReg, NFC_A_MODE);
+    nrf_gpio_pin_set(HF_SPI_SELECT);
+    NRF_SPIM0->ENABLE = 0;
+    NRF_SPI0->ENABLE = 0;
+    if (recovered) NVIC_SystemReset();
+    g_is_reader_antenna_on = false;
+    pcd_14a_reader_init();
+}
+
+/* payload_len + 2 (CRC-B) must fit; REQB/WUPB's 3-byte payload is the
+ * longest either caller builds. */
+#define NFCB_PCD_FRAME_BYTES 5u
+
+bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
+        unsigned iq_samples, size_t expected_bytes, uint8_t *out) {
+    uint8_t frame[NFCB_PCD_FRAME_BYTES];
+    if (payload_len + 2u > sizeof(frame)) return false;
+    memcpy(frame, payload, payload_len);
+    uint16_t crc = nfcb_crc_b(frame, payload_len);
+    frame[payload_len] = (uint8_t)crc;
+    frame[payload_len + 1] = (uint8_t)(crc >> 8);
+    size_t length = payload_len + 2u;
+    prepare_receive();
+    delay_us(FRONTEND_SETTLE_US);
+    if (!spi_ok) return false;
+    nfcb_tx(frame, length);
+    sample_dma(iq_samples);
+    if (!spi_ok) return false;
+    unsigned offset;
+    bool crc_error = false;
+    if (!nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected_bytes,
+            out, &offset, &crc_error))
+        return false;
+    delay_us(SEND_SETTLE_US);
+    return true;
+}
+
+uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len) {
+    static const uint8_t cmds[2] = {0x05, 0x08}; /* REQB, WUPB */
+    if (!nfcb_open()) {
+        nfcb_close();
+        return STATUS_HF_ERR_STAT;
+    }
+    bool found = false;
+    uint8_t frame[3] = {0, 0, 0}; /* cmd, AFI, PARAM */
+    for (unsigned i = 0; i < 2 && !found && spi_ok; i++) {
+        frame[0] = cmds[i];
+        found = nfcb_pcd_exchange(frame, sizeof(frame), NFCB_ATQB_IQ_SAMPLES, NFCB_ATQB_BYTES,
+                out_atqb);
+    }
+    uint16_t status = !spi_ok ? STATUS_HF_ERR_STAT : found ? STATUS_HF_TAG_OK : STATUS_HF_TAG_NO;
+    nfcb_close();
+    if (status == STATUS_HF_TAG_OK) *out_len = NFCB_ATQB_BYTES;
+    return status;
+}

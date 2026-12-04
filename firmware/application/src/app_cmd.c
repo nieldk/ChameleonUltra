@@ -38,6 +38,10 @@
 #include "lf_hitag2_data.h"
 #include "protocols/fdxb.h"
 #include "rc522.h"
+#if CONFIG_ENABLE_HF14B_SCAN
+#include "nfcb_reader.h"
+#include "st25tb_reader.h"
+#endif
 #include "hw_connect.h"
 #include "nrf_gpio.h"
 #include "mf1_crapto1.h"
@@ -632,6 +636,45 @@ static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, 
     offset += taginfo.ats_len;
     return data_frame_make(cmd, STATUS_HF_TAG_OK, offset, payload);
 }
+
+/**
+ * ISO14443-B REQB/WUPB -> ATQB. No native Type-B receiver on this hardware;
+ * nfcb_reader_scan() bit-bangs the request and recovers the BPSK reply from
+ * the RC522's I/Q test ADC in software. Registered with before_reader_run
+ * (not before_hf_reader_run/after_hf_reader_run): it takes the SPI bus raw
+ * for the duration and drives its own antenna on/off and reader reset.
+ */
+#if CONFIG_ENABLE_HF14B_SCAN
+static data_frame_tx_t *cmd_processor_hf14b_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t atqb[14];
+    uint8_t atqb_len = 0;
+    status = nfcb_reader_scan(atqb, &atqb_len);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    // atqblen[1]|atqb[atqblen]
+    uint8_t payload[1 + sizeof(atqb)];
+    payload[0] = atqb_len;
+    memcpy(&payload[1], atqb, atqb_len);
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, 1 + atqb_len, payload);
+}
+
+/**
+ * ST25TB SELECT+UID+block dump, read-only. Rides the same software-BPSK
+ * ISO14443-B physical layer as hf14b_scan above (see st25tb_reader.c).
+ * Registered with before_reader_run for the same reason: it manages its own
+ * SPI/antenna lifecycle.
+ */
+static data_frame_tx_t *cmd_processor_st25tb_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t payload[8 + 2 + 17 * 4]; /* uid[8] | chip_id | known | up to 17 blocks */
+    uint8_t payload_len = 0;
+    status = st25tb_reader_scan(payload, &payload_len);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, payload_len, payload);
+}
+#endif
 
 /*
  * Listen-only capture of a single card->reader frame under an EXTERNAL reader's
@@ -5267,6 +5310,10 @@ static cmd_data_map_t m_data_cmd_map[] = {
 #if defined(PROJECT_CHAMELEON_ULTRA)
 
     {    DATA_CMD_HF14A_SCAN,                   before_hf_reader_run,        cmd_processor_hf14a_scan,                    after_hf_reader_run    },
+#if CONFIG_ENABLE_HF14B_SCAN
+    {    DATA_CMD_HF14B_SCAN,                   before_reader_run,           cmd_processor_hf14b_scan,                    NULL                   },
+    {    DATA_CMD_ST25TB_SCAN,                  before_reader_run,           cmd_processor_st25tb_scan,                   NULL                   },
+#endif
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },
     {    DATA_CMD_MF1_STATIC_NESTED_ACQUIRE,    before_hf_reader_run,        cmd_processor_mf1_static_nested_acquire,     after_hf_reader_run    },
