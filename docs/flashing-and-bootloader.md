@@ -81,6 +81,9 @@ sudo udevadm control --reload && sudo udevadm trigger
 
 The tag must be on the USB device, as above, not only on the tty port.
 
+The rule needs root and is optional: `hw flash` retries up to three times by
+itself when the port drops.
+
 ## Flashing SoftDevice / bootloader
 
 These are outside the UF2 window, so use one of:

@@ -5,6 +5,7 @@ cli_core; this module defines the command classes and registers them on the
 shared `root` tree. `from chameleon_cli_unit import root` still works.
 Step 1 of the split: foundation extracted, commands still here."""
 
+import sys
 from cli_core import *  # noqa: F401,F403 - foundation: bases, groups, helpers, imports
 import cli_core
 from fdxb_country import ISO3166_NUMERIC
@@ -2113,19 +2114,31 @@ class HWFlash(BaseCLIUnit):
             # --no-enter does, just automatic and without the half-upload
             # scare in between.
             if raw and not use_ble and serial_port is None and "serial port lost" in str(e):
-                print()
-                print(color_string((CY, f"Serial port dropped mid-upload ({e}); retrying once...")))
-                transport.close()
-                retry_port = chameleon_dfu.wait_for_dfu_port(timeout=args.wait)
-                if retry_port is None:
-                    print(color_string((CR, "DFU device (1915:521f) not found on retry.")))
-                    return
-                try:
-                    transport = chameleon_dfu.serial_transport(retry_port)
-                    chameleon_dfu.raw_flash_app(transport, raw_data, progress=progress)
-                except chameleon_dfu.DFUError as e2:
+                err = e
+                for attempt in range(1, 4):
                     print()
-                    print(color_string((CR, f"Flash failed: {e2}")))
+                    msg = f"Serial port dropped mid-upload; retry {attempt}/3..."
+                    if sys.platform.startswith("linux") and attempt == 1:
+                        msg += (" (ModemManager can cause this, see "
+                                "docs/flashing-and-bootloader.md)")
+                    print(color_string((CY, msg)))
+                    transport.close()
+                    retry_port = chameleon_dfu.wait_for_dfu_port(timeout=args.wait)
+                    if retry_port is None:
+                        print(color_string((CR, "DFU device (1915:521f) not found on retry.")))
+                        return
+                    try:
+                        transport = chameleon_dfu.serial_transport(retry_port)
+                        chameleon_dfu.raw_flash_app(transport, raw_data, progress=progress)
+                        err = None
+                        break
+                    except chameleon_dfu.DFUError as e2:
+                        err = e2
+                        if "serial port lost" not in str(e2):
+                            break
+                if err is not None:
+                    print()
+                    print(color_string((CR, f"Flash failed: {err}")))
                     return
             else:
                 print()
