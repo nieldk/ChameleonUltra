@@ -116,6 +116,22 @@ void assert_nrf_callback(uint16_t line_num, const uint8_t *p_file_name) {
     app_error_handler(0xDEADBEEF, line_num, p_file_name);
 }
 
+#ifndef DEBUG
+/* Release builds: log the fault before the reset. */
+void app_error_fault_handler(uint32_t id, uint32_t pc, uint32_t info) {
+    __disable_irq();
+    if (id == NRF_FAULT_ID_SDK_ERROR && info) {
+        const error_info_t *e = (const error_info_t *)info;
+        NRF_LOG_ERROR("fault err=0x%x line=%u file=%s", e->err_code, e->line_num,
+                      e->p_file_name ? (const char *)e->p_file_name : "?");
+    } else {
+        NRF_LOG_ERROR("fault id=0x%08x pc=0x%08x info=0x%08x", id, pc, info);
+    }
+    NRF_LOG_FINAL_FLUSH();
+    NVIC_SystemReset();
+}
+#endif
+
 /**@brief Function for initializing the timer module.
  */
 static void app_timers_init(void) {
