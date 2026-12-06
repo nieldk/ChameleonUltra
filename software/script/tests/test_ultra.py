@@ -42,12 +42,12 @@ class TestCLI(unittest.TestCase):
         self.r("rem foo bar", r"[0-9T:\.-]{26}Z.*remark: foo bar")
 
     def test_000_info(self):
-        self.r("hw version", r"Please connect")
+        self.r("hw info", r"Please connect")
         self.r("hw connect", r"Chameleon Ultra connected: v[0-9]+\.[0-9]+")
         self.r("hw chipid", r"Device chip ID: [0-9a-f]{16}")
         self.r("hw address", r"Device address: [0-9a-f]{12}")
         self.r(
-            "hw version", r"Chameleon Ultra, Version: v[0-9]+\.[0-9]+ \(v[0-9\.a-g-]+\)"
+            "hw info", r"firmware\s+v[0-9]+\.[0-9]+ \(v[0-9\.a-g-]+\)"
         )
         self.r("hw battery", r"voltage.*[0-9]+ mV\n.*percentage.*[0-9]+%")
         self.r(

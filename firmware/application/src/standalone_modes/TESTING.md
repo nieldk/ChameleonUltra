@@ -312,7 +312,7 @@ double-check the active mode matches the mode you captured in.
 
 Useful details to include in a bug report:
 
-- Firmware version (`hw version` output)
+- Firmware version (`hw info` output)
 - Hardware variant (Ultra/Lite, hw rev if you know it)
 - Exact CLI command sequence to reproduce
 - What you expected to happen

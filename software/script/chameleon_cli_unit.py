@@ -247,29 +247,14 @@ class HWAddress(DeviceRequiredUnit):
         print(" - Device address: " + self.cmd.get_device_address())
 
 
-@hw.command("version")
-class HWVersion(DeviceRequiredUnit):
-    def args_parser(self) -> ArgumentParserNoExit:
-        parser = ArgumentParserNoExit()
-        parser.description = "Get current device firmware version"
-        return parser
-
-    def on_exec(self, args: argparse.Namespace):
-        fw_version_tuple = self.cmd.get_app_version()
-        fw_version = f"v{fw_version_tuple[0]}.{fw_version_tuple[1]}"
-        git_version = self.cmd.get_git_version()
-        model = ["Ultra", "Lite"][self.cmd.get_device_model()]
-        print(f" - Phreakbyte edition ({model}), Version: {fw_version} ({git_version})")
-
-
-@hw.command("status")
-class HWStatus(DeviceRequiredUnit):
+@hw.command("info")
+class HWInfo(DeviceRequiredUnit):
     # How much remaining battery is considered low?
     BATTERY_LOW_LEVEL = 30
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Show a one-shot summary of connection, firmware and hardware status"
+        parser.description = "Show connection, firmware, bootloader and hardware info"
         return parser
 
     def get_link_speed(self) -> Union[str, None]:
@@ -354,7 +339,7 @@ class HWStatus(DeviceRequiredUnit):
         except chameleon_com.CMDInvalidException:
             lines.append(f"{'heap':<{w}}  {not_supported}")
 
-        for line in _box("Device Status", lines, color=CG, min_width=44):
+        for line in _box("Device Info", lines, color=CG, min_width=44):
             print(line)
 
 @hf_14a.command("config")

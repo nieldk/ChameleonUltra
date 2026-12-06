@@ -7,7 +7,7 @@ or a shallow clone with no tags present.
 There are three separate version values. They are unrelated and reported by
 different commands.
 
-## 1. Application firmware version — `hw version`
+## 1. Application firmware version — `hw info`
 
 Set in `firmware/Makefile.defs`:
 

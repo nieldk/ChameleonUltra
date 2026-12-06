@@ -194,15 +194,6 @@ hw.command("address", "Get device address (used with Bluetooth)", [], async () =
   return [" - Device address: "+bhex(f.data)];
 });
 
-hw.command("version", "Get current device firmware version", [], async () => {
-  need();
-  const fv = okOrThrow(await request(CU.GET_APP_VERSION));
-  const gv = okOrThrow(await request(CU.GET_GIT_VERSION));
-  const mv = okOrThrow(await request(CU.GET_DEVICE_MODEL));
-  const model = ["Ultra","Lite"][mv.data[0]] || ("unknown ("+mv.data[0]+")");
-  return [" - Phreakbyte edition ("+model+"), Version: v"+fv.data[0]+"."+fv.data[1]+" ("+bytesToUtf8(gv.data)+")"];
-});
-
 hw.command("battery", "Get battery information, voltage and level", [], async () => {
   need();
   const f = okOrThrow(await request(CU.GET_BATTERY_INFO));
@@ -251,12 +242,12 @@ hw.command("raw", "Send a raw command (same as this page's Shell tab) -- see `hw
   return lines;
 });
 
-CU.GET_DFU_APP_VERSION = 1046; // only hw status needs this opcode so far
+CU.GET_DFU_APP_VERSION = 1046; // only hw info needs this opcode so far
 
-// Mirrors HWStatus (chameleon_cli_unit.py): one-shot summary of already-ported
+// Mirrors HWInfo (chameleon_cli_unit.py): one-shot summary of already-ported
 // single calls. Link speed/transport name isn't meaningful over this page's
 // Web Bluetooth/Serial transport, so that line is left out.
-hw.command("status", "Show a one-shot summary of connection, firmware and hardware status", [], async () => {
+hw.command("info", "Show connection, firmware, bootloader and hardware info", [], async () => {
   need();
   const model = ["Ultra","Lite"][(okOrThrow(await request(CU.GET_DEVICE_MODEL))).data[0]];
   const t0 = (performance||Date).now();

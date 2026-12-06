@@ -158,7 +158,7 @@ class HWVersion(DeviceRequiredUnit):
         parser.description = ("Show or set the app/bootloader version counters stored in the DFU "
                               "settings page (0xFF000 + backup). These are the versions the "
                               "Secure-DFU bootloader checks for anti-rollback, and the same values "
-                              "'hw status' and 'hw version' report. Set them to restore a known "
+                              "'hw info' reports. Set them to restore a known "
                               "value or to let a signed DFU of a given version through.")
         parser.add_argument("-a", "--app", type=int, help="set stored application version")
         parser.add_argument("-b", "--bl", type=int, help="set stored bootloader version")

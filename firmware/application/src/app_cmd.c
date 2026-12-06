@@ -101,7 +101,7 @@ static data_frame_tx_t *cmd_processor_get_git_version(uint16_t cmd, uint16_t sta
 static data_frame_tx_t *cmd_processor_get_bootloader_version(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     /* Report the settings-page bootloader_version: the counter the Secure-DFU
      * bootloader checks for anti-rollback, and what SET_DFU_SETTINGS_VERSION
-     * changes. Keeps hw status, hw version and the DFU gate on one value. */
+     * changes. Keeps hw info, hw version and the DFU gate on one value. */
     uint32_t app_v = 0, bl_v = 0;
     dfuver_get(&app_v, &bl_v);
     uint32_t payload = U32HTONL(bl_v);

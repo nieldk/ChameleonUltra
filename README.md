@@ -104,13 +104,13 @@ python3 -m pip install -r requirements.txt
 python3 chameleon_cli_main.py
 ```
 
-Connect over USB or BLE from the `hw connect` command. Run `hw version` to see
+Connect over USB or BLE from the `hw connect` command. Run `hw info` to see
 the running firmware and build.
 
 ## Versioning
 
 Device version is derived at build time from `git describe` against `v*.*` tags
-(`firmware/Makefile.defs`). Releases are tagged `vMAJOR.MINOR`, and `hw version`
+(`firmware/Makefile.defs`). Releases are tagged `vMAJOR.MINOR`, and `hw info`
 reports the tag plus the short commit.
 
 ## Commands

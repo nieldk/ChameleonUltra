@@ -1300,9 +1300,9 @@ Set emulation tag type
 - `-s`, `--slot` — Slot Index: [1, 2, 3, 4, 5, 6, 7, 8] Default: active slot (choices: 1, 2, 3, 4, 5, 6, 7, 8)
 - `-t`, `--type` — Tag Type: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS (choices: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS; required)
 
-### `hw status`
+### `hw info`
 
-Show a one-shot summary of connection, firmware and hardware status
+Show connection, firmware, bootloader and hardware info
 
 
 ### `hw u2f`
@@ -1324,15 +1324,10 @@ example:
 
 ### `hw version`
 
-Show or set the app/bootloader version counters stored in the DFU settings page (0xFF000 + backup). These are the versions the Secure-DFU bootloader checks for anti-rollback, and the same values 'hw status' and 'hw version' report. Set them to restore a known value or to let a signed DFU of a given version through.
+Show or set the app/bootloader version counters stored in the DFU settings page (0xFF000 + backup). These are the versions the Secure-DFU bootloader checks for anti-rollback, and the same values 'hw info' reports. Set them to restore a known value or to let a signed DFU of a given version through.
 
 - `-a`, `--app` — set stored application version
 - `-b`, `--bl` — set stored bootloader version
-
-### `hw version`
-
-Get current device firmware version
-
 
 ## `lf`
 

@@ -89,7 +89,7 @@ type_id_SAK_dict = {
 
 # --- shared box-drawing helpers (pure ANSI, no extra dependency) -------------
 # Used by any cli_*.py module that wants to frame a dense info dump instead of
-# a flat key/value list (standalone status, hf 14a, hf des, hw status, ...).
+# a flat key/value list (standalone status, hf 14a, hf des, hw info, ...).
 
 _ANSI_RE = re.compile(r'\x1b\[[0-9;]*m')
 

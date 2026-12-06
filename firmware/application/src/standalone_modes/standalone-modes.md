@@ -402,7 +402,7 @@ continue over the same breakpoint path ,  `step`/`next`/`stepi` work, using
 1-2 FPB slots while stepping. Build-time flag `GDB_GATEWAY_EXEC` (default `1`)
 gates it; set `GDB_GATEWAY_EXEC=0` for a smaller memory/flash-only gateway.
 
-**Transfer speed:** over USB the CDC link is bulk (the `hw status` baud is
+**Transfer speed:** over USB the CDC link is bulk (the `hw info` baud is
 cosmetic), so bulk reads are bounded by RSP round-trips, not line rate. Over
 BLE each round-trip is also capped by the negotiated ATT MTU (typically far
 below `GDB_PACKET_SIZE`), so BLE is noticeably slower for `dump`/`load` ,  fine
