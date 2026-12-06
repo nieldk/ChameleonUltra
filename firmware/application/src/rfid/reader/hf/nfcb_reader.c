@@ -32,6 +32,7 @@
 #include "pskdemod.h"
 #include "nrf.h"
 #include "nrf_gpio.h"
+#include "timeslot.h"
 #include <string.h>
 #define NRF_LOG_MODULE_NAME nfcb
 #include "nrf_log.h"
@@ -319,6 +320,23 @@ void nfcb_close(void) {
  * longest either caller builds. */
 #define NFCB_PCD_FRAME_BYTES 5u
 
+static struct {
+    const uint8_t *frame;
+    size_t length;
+    unsigned samples;
+    bool ran;
+} xfer;
+
+/* Runs inside a SoftDevice timeslot so a BLE event cannot hit the IRQs-off TX. */
+static void xfer_window(void) {
+    prepare_receive();
+    delay_us(FRONTEND_SETTLE_US);
+    if (!spi_ok) return;
+    nfcb_tx(xfer.frame, xfer.length);
+    sample_dma(xfer.samples);
+    xfer.ran = true;
+}
+
 bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
         unsigned iq_samples, size_t expected_bytes, uint8_t *out) {
     uint8_t frame[NFCB_PCD_FRAME_BYTES];
@@ -328,11 +346,15 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
     frame[payload_len] = (uint8_t)crc;
     frame[payload_len + 1] = (uint8_t)(crc >> 8);
     size_t length = payload_len + 2u;
-    prepare_receive();
-    delay_us(FRONTEND_SETTLE_US);
-    if (!spi_ok) return false;
-    nfcb_tx(frame, length);
-    sample_dma(iq_samples);
+    xfer.frame = frame;
+    xfer.length = length;
+    xfer.samples = iq_samples;
+    xfer.ran = false;
+    request_timeslot(iq_samples >= 7000u ? 25000u : 15000u, xfer_window);
+    if (!xfer.ran) {
+        NFCB_LOG("14b: exchange skipped spi_ok=%d", spi_ok);
+        return false;
+    }
     if (!spi_ok) return false;
     unsigned offset;
     bool crc_error = false;
