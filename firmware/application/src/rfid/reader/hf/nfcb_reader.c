@@ -78,6 +78,7 @@ enum {
     RC522_TX_CONSTANT_CARRIER = 0x30,
     RC522_CARRIER_LEVEL = 32u,
     RC522_ASK_SHALLOW = 16u,
+    RC522_ASK_DEEP = 8u,
     SOFTWARE_RX_MODE = 0x14,
     SOFTWARE_RX_SELECT = 0x84,
     SOFTWARE_RX_THRESHOLD = 0x84,
@@ -212,22 +213,28 @@ static void symbol(uint32_t start, unsigned etu, uint8_t value) {
  * ETU boundaries -- bypasses the chip's own Miller/Manchester encoder, which
  * only knows Type A framing. IRQs off for the duration (one REQB/WUPB frame,
  * under a millisecond); see the file header re: BLE coexistence. */
+static uint8_t tx_low = RC522_ASK_SHALLOW;
+
+void nfcb_depth(bool deeper) {
+    tx_low = deeper ? RC522_ASK_DEEP : RC522_ASK_SHALLOW;
+}
+
 static void nfcb_tx(const uint8_t *data, size_t n) {
     write_register(TxSelReg, RC522_TX_CONSTANT_CARRIER);
     write_register(CWGsCfgReg, RC522_CARRIER_LEVEL);
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
     uint32_t start = DWT->CYCCNT + TX_START_MARGIN_CYCLES;
-    symbol(start, 0, RC522_ASK_SHALLOW);
+    symbol(start, 0, tx_low);
     symbol(start, NFCB_TX_SOF_LOW_SYMBOLS, RC522_CARRIER_LEVEL);
     unsigned etu = NFCB_TX_SOF_SYMBOLS;
     for (size_t i = 0; i < n; i++) {
-        symbol(start, etu++, RC522_ASK_SHALLOW);
+        symbol(start, etu++, tx_low);
         for (unsigned b = 0; b < 8; b++)
-            symbol(start, etu++, data[i] & (1u << b) ? RC522_CARRIER_LEVEL : RC522_ASK_SHALLOW);
+            symbol(start, etu++, data[i] & (1u << b) ? RC522_CARRIER_LEVEL : tx_low);
         symbol(start, etu++, RC522_CARRIER_LEVEL);
     }
-    symbol(start, etu, RC522_ASK_SHALLOW);
+    symbol(start, etu, tx_low);
     symbol(start, etu + NFCB_TX_EOF_LOW_SYMBOLS, RC522_CARRIER_LEVEL);
     __set_PRIMASK(mask);
 }
@@ -241,6 +248,7 @@ static void prepare_receive(void) {
 
 bool nfcb_open(void) {
     NFCB_LOG("14b: open");
+    nfcb_depth(false);
     /* Cosine table lives in the shared PSK pool: force a rebuild per scan. */
     hf_iq_prepare();
     hf_iq_cosine[0] = 0;
@@ -374,8 +382,8 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
             if (q < qmin) qmin = q;
             if (q > qmax) qmax = q;
         }
-        NFCB_LOG("14b: rx exp=%u ok=%d crc_err=%d i_pp=%d q_pp=%d", (unsigned)expected_bytes,
-                 ok, crc_error, imax - imin, qmax - qmin);
+        NFCB_LOG("14b: rx exp=%u ok=%d crc_err=%d i_pp=%d q_pp=%d deep=%d", (unsigned)expected_bytes,
+                 ok, crc_error, imax - imin, qmax - qmin, tx_low == RC522_ASK_DEEP);
     }
 #endif
     if (!ok) return false;

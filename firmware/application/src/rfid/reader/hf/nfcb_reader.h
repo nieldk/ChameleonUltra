@@ -29,6 +29,9 @@ uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len);
  * or not. nfcb_spi_ok() tells a caller whether a failed exchange was "no tag"
  * or "lost the SPI bus" after the fact. */
 bool nfcb_open(void);
+/* TX modulation depth for the following exchanges: shallow (default, reset by
+ * nfcb_open) or deeper. ST25TB reads try deeper first. */
+void nfcb_depth(bool deeper);
 void nfcb_close(void);
 bool nfcb_spi_ok(void);
 /* Appends the 2 CRC-B bytes to payload (payload_len + 2 must fit in an

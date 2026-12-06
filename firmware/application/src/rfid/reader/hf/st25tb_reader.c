@@ -23,6 +23,7 @@ enum {
     ST25TB_INITIATE = 0x06,
     ST25TB_SELECT = 0x0e,
     ST25TB_GET_UID = 0x0b,
+    ST25TB_RESET_INVENTORY = 0x0c,
     ST25TB_READ_BLOCK = 0x08,
 };
 
@@ -61,7 +62,17 @@ uint16_t st25tb_reader_scan(uint8_t *out, uint8_t *out_len) {
     uint8_t frame[2], reply[ST25TB_UID_REPLY_BYTES];
     frame[0] = ST25TB_INITIATE;
     frame[1] = 0;
-    if (!nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_CHIP_ID_REPLY_BYTES, reply)) {
+    /* Deeper ASK first, as the original does for reads; on a miss reset the
+     * tag to Inventory and retry shallow. */
+    nfcb_depth(true);
+    bool found = nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_CHIP_ID_REPLY_BYTES, reply);
+    if (!found && nfcb_spi_ok()) {
+        uint8_t reset = ST25TB_RESET_INVENTORY;
+        nfcb_pcd_exchange(&reset, 1, ST25TB_SHORT_IQ_SAMPLES, ST25TB_CHIP_ID_REPLY_BYTES, reply);
+        nfcb_depth(false);
+        found = nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_CHIP_ID_REPLY_BYTES, reply);
+    }
+    if (!found) {
         NFCB_LOG("st25tb: initiate failed");
         uint16_t status = failure_status();
         nfcb_close();
