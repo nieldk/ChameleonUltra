@@ -58,6 +58,29 @@ gitignored). It cannot see what is actually flashed on the device, so the
 first build after cloning, or after deleting that cache file, always says
 "changed".
 
+## Linux: ModemManager and `hw flash`
+
+`hw flash` over the USB DFU port (VID:PID `1915:521f`) can drop the serial
+port early in the upload ("serial port lost ... retrying once"). On Linux a
+likely cause is ModemManager probing the new `ttyACM` port. To check:
+
+```bash
+journalctl -u ModemManager --since "-2min" | grep -i ttyACM
+```
+
+If the DFU port is listed, tell ModemManager to ignore the device:
+
+```
+# /etc/udev/rules.d/77-chameleon-dfu.rules
+ATTRS{idVendor}=="1915", ATTRS{idProduct}=="521f", ENV{ID_MM_DEVICE_IGNORE}="1"
+```
+
+```bash
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+The tag must be on the USB device, as above, not only on the tty port.
+
 ## Flashing SoftDevice / bootloader
 
 These are outside the UF2 window, so use one of:
