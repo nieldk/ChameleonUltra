@@ -33,6 +33,9 @@
 #include "nrf.h"
 #include "nrf_gpio.h"
 #include <string.h>
+#define NRF_LOG_MODULE_NAME nfcb
+#include "nrf_log.h"
+NRF_LOG_MODULE_REGISTER();
 
 #define NFCB_ATQB_BYTES 14u
 /* No buffers of its own: this carves its scratch space out of pskdemod.h's
@@ -236,6 +239,7 @@ static void prepare_receive(void) {
 }
 
 bool nfcb_open(void) {
+    NFCB_LOG("14b: open");
     /* Cosine table lives in the shared PSK pool: force a rebuild per scan. */
     hf_iq_prepare();
     hf_iq_cosine[0] = 0;
@@ -275,6 +279,7 @@ bool nfcb_open(void) {
     write_register(TxControlReg, RC522_FIELD_ON);
     g_is_reader_antenna_on = true;
     bsp_delay_ms(NFCB_FIELD_SETTLE_MS);
+    NFCB_LOG("14b: open done spi_ok=%d", spi_ok);
     return spi_ok;
 }
 
@@ -284,6 +289,7 @@ bool nfcb_spi_ok(void) {
 
 void nfcb_close(void) {
     bool recovered = !spi_ok;
+    NFCB_LOG("14b: close recovered=%d", recovered);
     if (!spi_ok) {
         /* Lost SPI sync mid-capture: only a reader power cycle is trustworthy. */
         nrf_gpio_pin_clear(READER_POWER);
@@ -306,6 +312,7 @@ void nfcb_close(void) {
     if (recovered) NVIC_SystemReset();
     g_is_reader_antenna_on = false;
     pcd_14a_reader_init();
+    NFCB_LOG("14b: close done");
 }
 
 /* payload_len + 2 (CRC-B) must fit; REQB/WUPB's 3-byte payload is the
@@ -329,9 +336,27 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
     if (!spi_ok) return false;
     unsigned offset;
     bool crc_error = false;
-    if (!nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected_bytes,
-            out, &offset, &crc_error))
-        return false;
+    bool ok = nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected_bytes,
+            out, &offset, &crc_error);
+#if NFCB_DEBUG
+    {
+        /* Peak-to-peak I/Q: a tag reply shows as a swing well above idle noise. */
+        const uint8_t *rx = nfcb_samples() + 1;
+        int imin = 7, imax = -8, qmin = 7, qmax = -8;
+        for (unsigned n = 0; n < iq_samples; n++) {
+            unsigned sample = rx[n];
+            int i = (int8_t)sample >> 4;
+            int q = (int)((sample & 15u) ^ 8u) - 8;
+            if (i < imin) imin = i;
+            if (i > imax) imax = i;
+            if (q < qmin) qmin = q;
+            if (q > qmax) qmax = q;
+        }
+        NFCB_LOG("14b: rx exp=%u ok=%d crc_err=%d i_pp=%d q_pp=%d", (unsigned)expected_bytes,
+                 ok, crc_error, imax - imin, qmax - qmin);
+    }
+#endif
+    if (!ok) return false;
     delay_us(SEND_SETTLE_US);
     return true;
 }
@@ -350,6 +375,7 @@ uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len) {
                 out_atqb);
     }
     uint16_t status = !spi_ok ? STATUS_HF_ERR_STAT : found ? STATUS_HF_TAG_OK : STATUS_HF_TAG_NO;
+    NFCB_LOG("14b: scan status=0x%04x found=%d spi_ok=%d", status, found, spi_ok);
     nfcb_close();
     if (status == STATUS_HF_TAG_OK) *out_len = NFCB_ATQB_BYTES;
     return status;

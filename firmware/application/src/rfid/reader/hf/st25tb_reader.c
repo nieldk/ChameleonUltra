@@ -15,6 +15,9 @@
 #include "app_status.h"
 #include <stdbool.h>
 #include <string.h>
+#define NRF_LOG_MODULE_NAME st25tb
+#include "nrf_log.h"
+NRF_LOG_MODULE_REGISTER();
 
 enum {
     ST25TB_INITIATE = 0x06,
@@ -59,6 +62,7 @@ uint16_t st25tb_reader_scan(uint8_t *out, uint8_t *out_len) {
     frame[0] = ST25TB_INITIATE;
     frame[1] = 0;
     if (!nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_CHIP_ID_REPLY_BYTES, reply)) {
+        NFCB_LOG("st25tb: initiate failed");
         uint16_t status = failure_status();
         nfcb_close();
         return status;
@@ -68,12 +72,14 @@ uint16_t st25tb_reader_scan(uint8_t *out, uint8_t *out_len) {
     frame[1] = chip_id;
     if (!nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_CHIP_ID_REPLY_BYTES, reply) ||
             reply[0] != chip_id) {
+        NFCB_LOG("st25tb: select failed chip=0x%02x", chip_id);
         uint16_t status = failure_status();
         nfcb_close();
         return status;
     }
     frame[0] = ST25TB_GET_UID;
     if (!nfcb_pcd_exchange(frame, 1, ST25TB_UID_IQ_SAMPLES, ST25TB_UID_REPLY_BYTES, reply)) {
+        NFCB_LOG("st25tb: get_uid failed");
         uint16_t status = failure_status();
         nfcb_close();
         return status;
@@ -84,6 +90,7 @@ uint16_t st25tb_reader_scan(uint8_t *out, uint8_t *out_len) {
     bool known = uid[0] == ST25TB_UID_FAMILY && uid[1] == ST25TB_UID_MANUFACTURER &&
         (uid[2] == ST25TB_PRODUCT_512_AT || (uid[2] >> 2) == ST25TB_PRODUCT_SRI512);
     memcpy(out, uid, ST25TB_UID_BYTES);
+    NFCB_LOG("st25tb: uid ok chip=0x%02x known=%d", chip_id, known);
     out[ST25TB_UID_BYTES] = chip_id;
     out[ST25TB_UID_BYTES + 1] = known;
     unsigned n = 0;

@@ -3,6 +3,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Stage logging for 14b/ST25TB bring-up; build with -DNFCB_DEBUG=0 to drop
+ * it. Each .c defines its own NRF_LOG_MODULE_NAME before using NFCB_LOG. */
+#ifndef NFCB_DEBUG
+#define NFCB_DEBUG 1
+#endif
+#if NFCB_DEBUG
+#define NFCB_LOG(...) NRF_LOG_INFO(__VA_ARGS__)
+#else
+#define NFCB_LOG(...) do {} while (0)
+#endif
+
 /* REQB/WUPB + ATQB, single blocking exchange. Returns STATUS_HF_TAG_OK with
  * *out_len (always 14, NFCB_ATQB_BYTES) bytes of ATQB in out_atqb, or
  * STATUS_HF_TAG_NO / STATUS_HF_ERR_STAT. Caller must hold DEVICE_MODE_READER
