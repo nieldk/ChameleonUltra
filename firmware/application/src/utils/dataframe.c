@@ -132,7 +132,8 @@ void data_frame_receive(uint8_t *data, uint16_t length) {
             m_data_cmd = U16NTOHS(m_netdata_frame_rx_buf.pre.cmd);
             m_data_status = U16NTOHS(m_netdata_frame_rx_buf.pre.status);
             m_data_len = U16NTOHS(m_netdata_frame_rx_buf.pre.len);
-            NRF_LOG_INFO("Data frame data length %d.", m_data_len);
+            // skip log for empty frames
+            if (m_data_len > 0) NRF_LOG_INFO("Data frame data length %d.", m_data_len);
             // check data length
             if (m_data_len > NETDATA_MAX_DATA_LENGTH) {
                 NRF_LOG_ERROR("Data frame data length larger than max.");
