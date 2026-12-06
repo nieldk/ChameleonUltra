@@ -264,8 +264,10 @@ static void probe_stats(const char *name) {
         if (q < qmin) qmin = q;
         if (q > qmax) qmax = q;
     }
-    NFCB_LOG("14b: probe %s i=%d..%d m10=%d q=%d..%d m10=%d", name, imin, imax,
-             (int)(si * 10 / (int)NFCB_PROBE_SAMPLES), qmin, qmax,
+    /* NRF_LOG takes at most 6 arguments. */
+    NFCB_LOG("14b: probe %s i=%d..%d m10=%d", name, imin, imax,
+             (int)(si * 10 / (int)NFCB_PROBE_SAMPLES));
+    NFCB_LOG("14b: probe %s q=%d..%d m10=%d", name, qmin, qmax,
              (int)(sq * 10 / (int)NFCB_PROBE_SAMPLES));
 }
 
