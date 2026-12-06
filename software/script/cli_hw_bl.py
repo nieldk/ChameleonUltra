@@ -155,20 +155,21 @@ class HWBlInfo(DeviceRequiredUnit):
 class HWVersion(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = ("Show or set the app/bootloader version counters stored in the DFU "
-                              "settings page (0xFF000 + backup). These are the versions the "
-                              "Secure-DFU bootloader checks for anti-rollback, and the same values "
-                              "'hw info' reports. Set them to restore a known "
-                              "value or to let a signed DFU of a given version through.")
+        parser.description = ("Alias for 'hw info'. With -a/-b, set the app/bootloader version "
+                              "counters stored in the DFU settings page (0xFF000 + backup). "
+                              "These are the versions the Secure-DFU bootloader checks for "
+                              "anti-rollback. Set them to restore a known value or to let a "
+                              "signed DFU of a given version through.")
         parser.add_argument("-a", "--app", type=int, help="set stored application version")
         parser.add_argument("-b", "--bl", type=int, help="set stored bootloader version")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         if args.app is None and args.bl is None:
-            app_v, bl_v = self.cmd.get_dfu_settings_version()
-            print(f" - Settings application version : {app_v}")
-            print(f" - Settings bootloader version  : {bl_v}")
+            from chameleon_cli_unit import HWInfo
+            info = HWInfo()
+            info.device_com = self.device_com
+            info.on_exec(args)
             return
         mask = (1 if args.app is not None else 0) | (2 if args.bl is not None else 0)
         app_v, bl_v = self.cmd.set_dfu_settings_version(mask, args.app or 0, args.bl or 0)

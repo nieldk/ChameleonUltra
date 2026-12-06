@@ -1324,7 +1324,7 @@ example:
 
 ### `hw version`
 
-Show or set the app/bootloader version counters stored in the DFU settings page (0xFF000 + backup). These are the versions the Secure-DFU bootloader checks for anti-rollback, and the same values 'hw info' reports. Set them to restore a known value or to let a signed DFU of a given version through.
+Alias for 'hw info'. With -a/-b, set the app/bootloader version counters stored in the DFU settings page (0xFF000 + backup). These are the versions the Secure-DFU bootloader checks for anti-rollback. Set them to restore a known value or to let a signed DFU of a given version through.
 
 - `-a`, `--app` — set stored application version
 - `-b`, `--bl` — set stored bootloader version
