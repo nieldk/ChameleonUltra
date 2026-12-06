@@ -246,6 +246,53 @@ static void prepare_receive(void) {
     write_register(CommandReg, PCD_RECEIVE);
 }
 
+#if NFCB_DEBUG
+#define NFCB_PROBE_SAMPLES 2048u
+
+static void probe_stats(const char *name) {
+    const uint8_t *rx = nfcb_samples() + 1;
+    int imin = 7, imax = -8, qmin = 7, qmax = -8;
+    int32_t si = 0, sq = 0;
+    for (unsigned n = 0; n < NFCB_PROBE_SAMPLES; n++) {
+        unsigned sample = rx[n];
+        int i = (int8_t)sample >> 4;
+        int q = (int)((sample & 15u) ^ 8u) - 8;
+        si += i;
+        sq += q;
+        if (i < imin) imin = i;
+        if (i > imax) imax = i;
+        if (q < qmin) qmin = q;
+        if (q > qmax) qmax = q;
+    }
+    NFCB_LOG("14b: probe %s i=%d..%d m10=%d q=%d..%d m10=%d", name, imin, imax,
+             (int)(si * 10 / (int)NFCB_PROBE_SAMPLES), qmin, qmax,
+             (int)(sq * 10 / (int)NFCB_PROBE_SAMPLES));
+}
+
+static void probe_capture(const char *name) {
+    prepare_receive();
+    delay_us(FRONTEND_SETTLE_US);
+    sample_dma(NFCB_PROBE_SAMPLES);
+    if (spi_ok) probe_stats(name);
+}
+
+/* Receiver sanity check: ADC levels with the carrier on, weaker, and off. If
+ * they do not move, the I/Q readout is not seeing the antenna at all. */
+static void nfcb_probe(void) {
+    NFCB_LOG("14b: regs ver=0x%02x txctl=0x%02x rfcfg=0x%02x cwgs=0x%02x demod=0x%02x rxsel=0x%02x",
+             read_register(VersionReg), read_register(TxControlReg), read_register(RFCfgReg),
+             read_register(CWGsCfgReg), read_register(DemodReg), read_register(RxSelReg));
+    probe_capture("cw32");
+    write_register(CWGsCfgReg, 8);
+    probe_capture("cw8");
+    write_register(CWGsCfgReg, RC522_CARRIER_LEVEL);
+    write_register(TxControlReg, RC522_FIELD_OFF);
+    probe_capture("off");
+    write_register(TxControlReg, RC522_FIELD_ON);
+    bsp_delay_ms(NFCB_FIELD_SETTLE_MS);
+}
+#endif
+
 bool nfcb_open(void) {
     NFCB_LOG("14b: open");
     nfcb_depth(false);
@@ -288,6 +335,9 @@ bool nfcb_open(void) {
     write_register(TxControlReg, RC522_FIELD_ON);
     g_is_reader_antenna_on = true;
     bsp_delay_ms(NFCB_FIELD_SETTLE_MS);
+#if NFCB_DEBUG
+    if (spi_ok) nfcb_probe();
+#endif
     NFCB_LOG("14b: open done spi_ok=%d", spi_ok);
     return spi_ok;
 }
