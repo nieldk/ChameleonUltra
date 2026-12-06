@@ -236,6 +236,9 @@ static void prepare_receive(void) {
 }
 
 bool nfcb_open(void) {
+    /* Cosine table lives in the shared PSK pool: force a rebuild per scan. */
+    hf_iq_prepare();
+    hf_iq_cosine[0] = 0;
     pcd_14a_reader_antenna_off();
     pcd_14a_reader_uninit();
     dma_address = ((TestADCReg << 1) & RC522_SPI_ADDRESS_MASK) | RC522_SPI_READ;
