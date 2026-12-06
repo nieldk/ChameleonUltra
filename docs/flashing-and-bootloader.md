@@ -58,11 +58,14 @@ gitignored). It cannot see what is actually flashed on the device, so the
 first build after cloning, or after deleting that cache file, always says
 "changed".
 
-## Linux: ModemManager and `hw flash`
+## Serial drop during `hw flash` (Linux, Windows)
 
 `hw flash` over the USB DFU port (VID:PID `1915:521f`) can drop the serial
-port early in the upload ("serial port lost ... retrying once"). On Linux a
-likely cause is ModemManager probing the new `ttyACM` port. To check:
+port early in the upload. It happens on Windows and Linux alike, so it is
+not specific to ModemManager. The CLI restarts the upload once by itself and
+that has always been enough; nothing was committed to the device before the
+drop. On Linux, ModemManager probing the new `ttyACM` port is one possible
+cause. To check:
 
 ```bash
 journalctl -u ModemManager --since "-2min" | grep -i ttyACM

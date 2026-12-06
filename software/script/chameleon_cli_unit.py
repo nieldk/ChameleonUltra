@@ -2117,7 +2117,7 @@ class HWFlash(BaseCLIUnit):
                 print()
                 msg = "DFU port reset after enumeration, restarting the upload (normal)."
                 if sys.platform.startswith("linux"):
-                    msg += " ModemManager can cause this; see docs/flashing-and-bootloader.md."
+                    msg += " See docs/flashing-and-bootloader.md."
                 print(color_string((CY, msg)))
                 transport.close()
                 retry_port = chameleon_dfu.wait_for_dfu_port(timeout=args.wait)
