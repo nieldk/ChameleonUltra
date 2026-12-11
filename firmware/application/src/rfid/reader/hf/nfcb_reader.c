@@ -444,17 +444,17 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
 }
 
 uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len) {
-    static const uint8_t cmds[2] = {0x05, 0x08}; /* REQB, WUPB */
+    static const uint8_t params[2] = {0x00, 0x08}; /* REQB, WUPB */
     if (!nfcb_open()) {
         nfcb_close();
         return STATUS_HF_ERR_STAT;
     }
     bool found = false;
-    uint8_t frame[3] = {0, 0, 0}; /* cmd, AFI, PARAM */
+    uint8_t frame[3] = {0x05, 0x00, 0x00}; /* APf, AFI, PARAM */
     for (unsigned i = 0; i < 2 && !found && spi_ok; i++) {
-        frame[0] = cmds[i];
+        frame[2] = params[i];
         found = nfcb_pcd_exchange(frame, sizeof(frame), NFCB_ATQB_IQ_SAMPLES, NFCB_ATQB_BYTES,
-                out_atqb);
+                out_atqb) && out_atqb[0] == 0x50;
     }
     uint16_t status = !spi_ok ? STATUS_HF_ERR_STAT : found ? STATUS_HF_TAG_OK : STATUS_HF_TAG_NO;
     NFCB_LOG("14b: scan status=0x%04x found=%d spi_ok=%d", status, found, spi_ok);
