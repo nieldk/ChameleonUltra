@@ -10,15 +10,8 @@
  * reply in software (the 1 MSa/s sample rate deliberately aliases the
  * subcarrier down to 152.5 kHz).
  *
- * Scope cut from the original on the way in: no ST25TB write/tearoff/repair
- * (see st25tb_reader.c for the read side, which reuses nfcb_pcd_exchange()
- * below), no NFC-V/vicinity, no hardware-DMA-accelerated TX, and -- the one
- * that matters for correctness under BLE -- no SoftDevice radio-timeslot
- * coordination. The IRQ-disabled bit-bang window for one REQB/WUPB frame is
- * under a millisecond; ChameleonUnleashed reserves a timeslot before doing
- * this specifically to make it safe with a live BLE connection, and this
- * port does not. Scan while BLE is connected at your own risk until that's
- * measured; USB/CDC only is the safe case.
+ * Not ported: ST25TB write/tearoff/repair, NFC-V, DMA-accelerated TX.
+ * Each exchange runs in a SoftDevice radio timeslot (BLE coexistence).
  */
 #include "nfcb_reader.h"
 #include "nfcb_decode.h"
@@ -214,8 +207,7 @@ static void symbol(uint32_t start, unsigned etu, uint8_t value) {
 
 /* ASK10% TX by directly toggling the carrier conductance register at exact
  * ETU boundaries -- bypasses the chip's own Miller/Manchester encoder, which
- * only knows Type A framing. IRQs off for the duration (one REQB/WUPB frame,
- * under a millisecond); see the file header re: BLE coexistence. */
+ * only knows Type A framing. IRQs off for the frame; call from a timeslot. */
 static uint8_t tx_low = RC522_ASK_SHALLOW;
 
 void nfcb_depth(bool deeper) {
