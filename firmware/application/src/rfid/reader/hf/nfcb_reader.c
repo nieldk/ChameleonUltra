@@ -439,19 +439,28 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
 }
 
 uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len) {
-    static const uint8_t params[2] = {0x00, 0x08}; /* REQB, WUPB */
+    /* DIAG, do not commit: one frame per modulation depth, 4 rounds. */
+    static const struct { uint8_t low, afi, param; } tx[3] = {
+        {RC522_ASK_SHALLOW, 0x00, 0x00}, /* 05 00 00 */
+        {RC522_ASK_DEEP,    0x00, 0x08}, /* 05 00 08 */
+        {0,                 0x01, 0x00}, /* 05 01 00, near 100% ASK */
+    };
     if (!nfcb_open()) {
         nfcb_close();
         return STATUS_HF_ERR_STAT;
     }
-    bool found = false;
+    bool found = false, skipped = false;
     uint8_t frame[3] = {0x05, 0x00, 0x00}; /* APf, AFI, PARAM */
-    for (unsigned i = 0; i < 2 && !found && spi_ok; i++) {
-        frame[2] = params[i];
+    for (unsigned i = 0; i < 12 && !found && !skipped && spi_ok; i++) {
+        tx_low = tx[i % 3].low;
+        frame[1] = tx[i % 3].afi;
+        frame[2] = tx[i % 3].param;
         found = nfcb_pcd_exchange(frame, sizeof(frame), NFCB_ATQB_IQ_SAMPLES, NFCB_ATQB_BYTES,
                 out_atqb) && out_atqb[0] == 0x50;
+        skipped = !xfer.ran;
     }
-    uint16_t status = !spi_ok ? STATUS_HF_ERR_STAT : found ? STATUS_HF_TAG_OK : STATUS_HF_TAG_NO;
+    nfcb_depth(false);
+    uint16_t status = !spi_ok || skipped ? STATUS_HF_ERR_STAT : found ? STATUS_HF_TAG_OK : STATUS_HF_TAG_NO;
     NFCB_LOG("14b: scan status=0x%04x found=%d spi_ok=%d", status, found, spi_ok);
     nfcb_close();
     if (status == STATUS_HF_TAG_OK) *out_len = NFCB_ATQB_BYTES;
