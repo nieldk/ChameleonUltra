@@ -440,14 +440,17 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
 
 uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len) {
     static const uint8_t params[2] = {0x00, 0x08}; /* REQB, WUPB */
+    /* Weakest first; 0 is near 100% ASK. */
+    static const uint8_t depths[3] = {RC522_ASK_SHALLOW, RC522_ASK_DEEP, 0};
     if (!nfcb_open()) {
         nfcb_close();
         return STATUS_HF_ERR_STAT;
     }
     bool found = false;
     uint8_t frame[3] = {0x05, 0x00, 0x00}; /* APf, AFI, PARAM */
-    for (unsigned i = 0; i < 2 && !found && spi_ok; i++) {
-        frame[2] = params[i];
+    for (unsigned i = 0; i < 6 && !found && spi_ok; i++) {
+        tx_low = depths[i / 2];
+        frame[2] = params[i % 2];
         found = nfcb_pcd_exchange(frame, sizeof(frame), NFCB_ATQB_IQ_SAMPLES, NFCB_ATQB_BYTES,
                 out_atqb) && out_atqb[0] == 0x50;
     }
