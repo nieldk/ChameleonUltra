@@ -341,6 +341,10 @@ bool is_usb_working(void) {
     return g_usb_port_opened;
 }
 
+bool usb_hfclk_active(void) {
+    return tud_mounted() && !tud_suspended();
+}
+
 /* ------------------------------------------------------------------------ */
 /* Profile switch (usb_net and acr122u share this state machine: detach,    */
 /* swap the active config descriptor, reattach; see apply_profile() below)  */

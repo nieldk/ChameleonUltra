@@ -117,6 +117,9 @@ typedef enum {
     TAG_TYPE_HF14A_4 = 3000,
     TAG_TYPE_SEOS,
 
+    // ST25TB / SRx series       4000 (ISO14443-B, bit-banged; see nfc_st25tb.c)
+    TAG_TYPE_ST25TB512_AT = 4000,
+
 } tag_specific_type_t;
 
 #define TAG_SPECIFIC_TYPE_OLD2NEW_LF_VALUES \
@@ -157,7 +160,7 @@ typedef enum {
         TAG_TYPE_DESFIRE_EV1_4K, TAG_TYPE_DESFIRE_EV1_8K,                \
         TAG_TYPE_DESFIRE_EV2_2K, TAG_TYPE_DESFIRE_EV2_4K,                \
         TAG_TYPE_DESFIRE_EV2_8K, TAG_TYPE_DESFIRE_EV3_2K,                \
-        TAG_TYPE_DESFIRE_EV3_4K, TAG_TYPE_DESFIRE_EV3_8K
+        TAG_TYPE_DESFIRE_EV3_4K, TAG_TYPE_DESFIRE_EV3_8K, TAG_TYPE_ST25TB512_AT
 
 typedef struct {
     tag_specific_type_t tag_hf;

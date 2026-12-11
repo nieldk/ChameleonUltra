@@ -241,6 +241,8 @@
 #define DATA_CMD_MFPLUS_WRITE_PERSO             (4050)  // in: addr_hi(1) addr_lo(1) key(16) -- was MFPLUS_SET_KEY
 #define DATA_CMD_MF1_MAGIC_AUTH                 (4051)
 #define DATA_CMD_MFPLUS_COMMIT_PERSO            (4052)  // no payload; SL0 -> SL3
+#define DATA_CMD_ST25TB_SET_EMU_DATA            (4053)  /* 77-byte image -> current slot */
+#define DATA_CMD_ST25TB_GET_EMU_DATA            (4054)  /* current slot -> 77-byte image */
 //
 // ******************************************************************
 

@@ -3249,6 +3249,26 @@ class ChameleonCMD:
         payload = auth + privenc + privmac
         return self.device.send_cmd_sync(Command.SEOS_WRITE_EMU_KEYS, payload)
 
+    ST25TB_IMAGE_SIZE = 77
+
+    @expect_response(Status.SUCCESS)
+    def st25tb_get_emu_data(self):
+        """Read the 77-byte ST25TB image (UID + 16 blocks + system block + chip ID)
+        currently loaded in the active slot. Slot's HF tag type must be ST25TB512_AT."""
+        resp = self.device.send_cmd_sync(Command.ST25TB_GET_EMU_DATA, None)
+        resp.parsed = resp.data
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def st25tb_set_emu_data(self, image: bytes):
+        """Load a 77-byte ST25TB image into the active slot for emulation.
+        image[5:8] must be the fixed 0x33 0x02 0xd0 system-block marker; the
+        firmware rejects anything else. Slot's HF tag type must already be
+        set to ST25TB512_AT (see TagSpecificType.ST25TB512_AT / hw slot type)."""
+        if len(image) != self.ST25TB_IMAGE_SIZE:
+            raise ValueError(f"ST25TB image must be exactly {self.ST25TB_IMAGE_SIZE} bytes, got {len(image)}")
+        return self.device.send_cmd_sync(Command.ST25TB_SET_EMU_DATA, image)
+
     ST25TA_CHUNK = 240
 
     @expect_response(Status.SUCCESS)

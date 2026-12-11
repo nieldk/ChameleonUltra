@@ -803,6 +803,66 @@ def _decode_atqb(atqb):
     return lines
 
 
+def _st25tb_image_from_scan(resp):
+    """Build the 77-byte ST25TB emulation image from an st25tb_scan() result.
+    resp['uid'] is already display/reversed order (see st25tb_reader.c); the
+    firmware wants wire order, so it gets reversed back here. Blocks and
+    chip_id are copied as-is -- the reader does not reorder those."""
+    if not resp["known"] or len(resp["blocks"]) != 17:
+        raise ArgsParserError(
+            "Incomplete scan: need a known product and all 17 blocks "
+            f"(got known={resp['known']}, {len(resp['blocks'])}/17 blocks)"
+        )
+    image = bytearray(77)
+    image[0:8] = resp["uid"][::-1]
+    for i in range(16):
+        image[8 + i * 4:12 + i * 4] = resp["blocks"][i]
+    image[72:76] = resp["blocks"][16]
+    image[76] = resp["chip_id"]
+    return bytes(image)
+
+
+def _st25tb_image_from_dump_text(text):
+    """Parse the text format _print_st25tb()/hf 14b scan prints (e.g. a saved
+    copy of its output) into the same 77-byte image."""
+    uid = chip_id = sys_block = None
+    blocks = {}
+    for line in text.splitlines():
+        line = line.strip()
+        m = re.match(r'(?:ST25TB\s+)?UID\s+([0-9A-Fa-f]{16})$', line)
+        if m:
+            uid = bytes.fromhex(m.group(1))
+            continue
+        m = re.match(r'Chip\s*ID\s+0x([0-9A-Fa-f]{2})$', line, re.IGNORECASE)
+        if m:
+            chip_id = int(m.group(1), 16)
+            continue
+        m = re.match(r'Block\s+(Sys|\d{2})\s+([0-9A-Fa-f]{8})$', line)
+        if m:
+            if m.group(1) == "Sys":
+                sys_block = bytes.fromhex(m.group(2))
+            else:
+                blocks[int(m.group(1))] = bytes.fromhex(m.group(2))
+    missing = []
+    if uid is None:
+        missing.append("UID")
+    if chip_id is None:
+        missing.append("Chip ID")
+    if sys_block is None:
+        missing.append("Block Sys")
+    if len(blocks) != 16:
+        missing.append(f"blocks (found {len(blocks)}/16)")
+    if missing:
+        raise ArgsParserError(f"Dump text incomplete, missing: {', '.join(missing)}")
+    image = bytearray(77)
+    image[0:8] = uid[::-1]
+    for i in range(16):
+        image[8 + i * 4:12 + i * 4] = blocks[i]
+    image[72:76] = sys_block
+    image[76] = chip_id
+    return bytes(image)
+
+
 @hf_14b.command("scan")
 class HF14BScan(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -847,6 +907,42 @@ def _print_st25tb(resp):
         print(f"---------------- {CC}Intertic{C0} ----------------")
         for line in decoded:
             print(line)
+
+
+@hf_14b.command("eload")
+class HF14BELoad(SlotIndexArgsAndGoUnit, ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Load an ST25TB dump into a slot for emulation. Sets the slot's HF "
+            "tag type to ST25TB512_AT, enables HF sensing, and loads the data. "
+            "By default re-scans the card in the field now; use -f to load a "
+            "saved dump (the text 'hf 14b scan' printed) instead, no card needed."
+        )
+        self.add_slot_args(parser)
+        parser.add_argument("-f", "--file", type=argparse.FileType("r"), default=None,
+                             metavar="<dump.txt>",
+                             help="Saved 'hf 14b scan' output to load instead of scanning now")
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        if args.file is not None:
+            with args.file:
+                image = _st25tb_image_from_dump_text(args.file.read())
+        else:
+            resp = self.cmd.st25tb_scan()
+            if resp is None:
+                print(color_string((CR, "No ST25TB tag found in the field.")))
+                return
+            image = _st25tb_image_from_scan(resp)
+
+        self.cmd.set_slot_tag_type(self.slot_num, TagSpecificType.ST25TB512_AT)
+        self.cmd.set_slot_data_default(self.slot_num, TagSpecificType.ST25TB512_AT)
+        self.cmd.set_slot_enable(self.slot_num, TagSenseType.HF, True)
+        self.cmd.st25tb_set_emu_data(image)
+        print(color_string((CG, f"Loaded into slot {self.slot_num}: "
+                                 f"UID {image[0:8][::-1].hex().upper()}, "
+                                 f"chip ID 0x{image[76]:02X}")))
 
 
 @hf_14a.command("info")
@@ -1379,6 +1475,7 @@ class HWSlotList(DeviceRequiredUnit):
                 and enabled[fwslot]["hf"]
                 and hf_tag_type != TagSpecificType.UNDEFINED
                 and hf_unknown is None
+                and hf_tag_type != TagSpecificType.ST25TB512_AT
             ):
                 if current != slot:
                     self.cmd.set_active_slot(slot)
@@ -1647,6 +1744,28 @@ class HWSlotList(DeviceRequiredUnit):
                         lines.append(
                             f'    {"Static responses:":36}{color_string((C0, "none loaded"))}'
                         )
+
+            if (
+                (not args.short)
+                and enabled[fwslot]["hf"]
+                and hf_tag_type == TagSpecificType.ST25TB512_AT
+                and hf_unknown is None
+            ):
+                if current != slot:
+                    self.cmd.set_active_slot(slot)
+                    current = slot
+                try:
+                    image = self.cmd.st25tb_get_emu_data()
+                    lines.append(
+                        f'    {"UID:":36}{color_string((CY, image[0:8][::-1].hex().upper()))}'
+                    )
+                    lines.append(
+                        f'    {"Chip ID:":36}{color_string((CY, f"0x{image[76]:02X}"))}'
+                    )
+                except Exception as e:
+                    lines.append(
+                        f'    {"Data:":36}{color_string((CR, f"none loaded ({e})"))}'
+                    )
 
             # LF
             field_length = maxnamelength + slotnames[fwslot]["lf"]["metalen"] + 1

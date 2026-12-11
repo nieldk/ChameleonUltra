@@ -42,6 +42,10 @@
 #include "nfcb_reader.h"
 #include "st25tb_reader.h"
 #endif
+#if CONFIG_ENABLE_ST25TB_EMULATE
+#include "nfc_st25tb.h"
+#include "st25tb/model.h"
+#endif
 #include "hw_connect.h"
 #include "nrf_gpio.h"
 #include "mf1_crapto1.h"
@@ -2172,6 +2176,23 @@ static data_frame_tx_t *cmd_processor_mfplus_commit_perso(uint16_t cmd, uint16_t
     return data_frame_make(cmd, mfp_status == 0x90 ? STATUS_SUCCESS : STATUS_PAR_ERR, 1, &mfp_status);
 }
 #endif // PROJECT_DESFIRE_EMULATION
+
+#if CONFIG_ENABLE_ST25TB_EMULATE
+static data_frame_tx_t *cmd_processor_st25tb_get_emu_data(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t image[ST25TB_IMAGE_SIZE];
+    if (!nfc_st25tb_get_image(image)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_SUCCESS, sizeof(image), image);
+}
+
+static data_frame_tx_t *cmd_processor_st25tb_set_emu_data(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != ST25TB_IMAGE_SIZE || !nfc_st25tb_set_image(data)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+#endif // CONFIG_ENABLE_ST25TB_EMULATE
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
 // T55xx clone is only available on Chameleon Ultra; the Lite firmware
@@ -5471,6 +5492,10 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_MFPLUS_GET_INFO,                NULL,                      cmd_processor_mfplus_get_info,               NULL                   },
     {    DATA_CMD_MFPLUS_WRITE_PERSO,             NULL,                      cmd_processor_mfplus_write_perso,            NULL                   },
     {    DATA_CMD_MFPLUS_COMMIT_PERSO,            NULL,                      cmd_processor_mfplus_commit_perso,           NULL                   },
+#endif
+#if CONFIG_ENABLE_ST25TB_EMULATE
+    {    DATA_CMD_ST25TB_SET_EMU_DATA,            NULL,                      cmd_processor_st25tb_set_emu_data,           NULL                   },
+    {    DATA_CMD_ST25TB_GET_EMU_DATA,            NULL,                      cmd_processor_st25tb_get_emu_data,           NULL                   },
 #endif
 #if defined(PROJECT_CHAMELEON_ULTRA)
     // cmd_processor_mf1_magic_auth uses RC522 reader functions (auth_key_use_522_hw

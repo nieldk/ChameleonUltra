@@ -94,14 +94,18 @@ static void cdc_acm_user_ev_handler(app_usbd_class_inst_t const *p_inst, app_usb
     }
 }
 
+static volatile bool usb_suspended;
+
 static void usbd_user_ev_handler(app_usbd_event_type_t event) {
     switch (event) {
         case APP_USBD_EVT_DRV_SUSPEND:
             NRF_LOG_INFO("USB SUSPEND");
+            usb_suspended = true;
             break;
 
         case APP_USBD_EVT_DRV_RESUME:
             NRF_LOG_INFO("USB RESUME");
+            usb_suspended = false;
             break;
 
         case APP_USBD_EVT_STARTED:
@@ -191,6 +195,10 @@ int fputc(int ch, FILE *f){
 
 bool is_usb_working(void) {
     return g_usb_port_opened;
+}
+
+bool usb_hfclk_active(void) {
+    return g_usb_connected && !usb_suspended;
 }
 
 void usb_power_events_enable(void) {

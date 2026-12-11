@@ -773,6 +773,19 @@ void advertising_stop(void) {
     sd_ble_gap_adv_stop(m_advertising.adv_handle);
 }
 
+/**
+ * @brief Pause advertising for a bounded radio timeslot (ST25TB emulation).
+ * Returns whether advertising_start(false) is needed to resume it afterward.
+ */
+bool advertising_pause(bool *resume) {
+    *resume = false;
+    if (g_is_ble_connected) return false;
+    ret_code_t ret = sd_ble_gap_adv_stop(m_advertising.adv_handle);
+    *resume = ret == NRF_SUCCESS;
+    /* INVALID_STATE means this valid advertising set was already stopped. */
+    return ret == NRF_SUCCESS || ret == NRF_ERROR_INVALID_STATE;
+}
+
 /**@brief Function for handling Peer Manager events.
  *
  * @param[in] p_evt  Peer Manager event.

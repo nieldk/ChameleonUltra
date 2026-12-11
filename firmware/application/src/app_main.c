@@ -41,6 +41,9 @@ NRF_LOG_MODULE_REGISTER();
 #endif
 #include "syssleep.h"
 #include "tag_emulation.h"
+#if CONFIG_ENABLE_ST25TB_EMULATE
+#include "nfc_st25tb.h"
+#endif
 #include "rfid/nfctag/lf/interactive/lf_ia_hitag2.h"
 #include "usb_main.h"
 #include "rgb_marquee.h"
@@ -1363,6 +1366,10 @@ int main(void) {
         usb_poll();
         // WDT refresh
         bsp_wdt_feed();
+#if CONFIG_ENABLE_ST25TB_EMULATE
+        // ST25TB emulation: bit-banged, not serviced by the NFCT ISR path above.
+        if (!m_is_field_on) nfc_st25tb_service();
+#endif
         // No task to process, system sleep enter.
         // If system idle sometime, we can enter deep sleep state.
         // Some task process done, we can enter cpu sleep state.

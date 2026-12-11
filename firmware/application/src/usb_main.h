@@ -7,6 +7,8 @@
 void usb_cdc_init(void);
 void usb_cdc_write(const void *p_buf, uint16_t length);
 bool is_usb_working(void);
+/* Mounted and not suspended: a longer RF timeslot window is safe. */
+bool usb_hfclk_active(void);
 
 /* Called from main(): enable USB power events once the SoftDevice is up, and
  * service the USB stack from the main loop. */

@@ -42,6 +42,7 @@ STANDALONE_ESB_PRX         ?= 0   # disabled by default (emulate a Unifying rece
 STANDALONE_ZB_TX           ?= 0   # disabled by default (transmit a raw 802.15.4 frame, e.g. a NWK Leave to force re-pair -- experimental)
 LF_IA_DEBUG                ?= 0   # disabled by default (interactive LF engine's trace ring + envelope capture, ~10KB RAM; bring-up only)
 ENABLE_HF14B_SCAN          ?= 1   # enabled by default (hf 14b scan + hf st25tb scan, share one ISO14443-B physical layer); set 0 to free flash when combining GDB_GATEWAY+USB_NET
+ENABLE_ST25TB_EMULATE      ?= 0   # disabled by default (ST25TB tag emulation port; adds ~14KB flash + dedicated DMA RAM on top of ENABLE_HF14B_SCAN -- does not fit alongside STANDALONE_USB_NET/GDB_GATEWAY on this chip; opt in only when you have the flash budget)
 
 CFLAGS += -DCONFIG_STANDALONE_AUTHTRACE=$(STANDALONE_AUTHTRACE)
 CFLAGS += -DCONFIG_STANDALONE_SLOT_CYCLE=$(STANDALONE_SLOT_CYCLE)
@@ -54,6 +55,7 @@ CFLAGS += -DCONFIG_STANDALONE_HF14A_TAP_SNIFF=$(STANDALONE_HF14A_TAP_SNIFF)
 CFLAGS += -DCONFIG_STANDALONE_RELAY=$(STANDALONE_RELAY)
 CFLAGS += -DCONFIG_STANDALONE_GDB_GATEWAY=$(STANDALONE_GDB_GATEWAY)
 CFLAGS += -DCONFIG_ENABLE_HF14B_SCAN=$(ENABLE_HF14B_SCAN)
+CFLAGS += -DCONFIG_ENABLE_ST25TB_EMULATE=$(ENABLE_ST25TB_EMULATE)
 CFLAGS += -DCONFIG_STANDALONE_U2F=$(STANDALONE_U2F)
 CFLAGS += -DCONFIG_STANDALONE_USB_NET=$(STANDALONE_USB_NET)
 CFLAGS += -DCONFIG_STANDALONE_ACR122U=$(STANDALONE_ACR122U)
@@ -537,6 +539,14 @@ ifeq ($(strip $(ENABLE_HF14B_SCAN)),1)
     $(PROJ_DIR)/rfid/reader/hf/nfcb_decode.c \
     $(PROJ_DIR)/rfid/reader/hf/nfcb_reader.c \
     $(PROJ_DIR)/rfid/reader/hf/st25tb_reader.c
+ifeq ($(strip $(ENABLE_ST25TB_EMULATE)),1)
+  SRC_FILES +=\
+    $(PROJ_DIR)/rfid/st25tb/model.c \
+    $(PROJ_DIR)/rfid/st25tb/receiver.c \
+    $(PROJ_DIR)/rfid/nfctag/hf/nfc_st25tb.c \
+    $(PROJ_DIR)/rfid/nfctag/hf/nfc_st25tb_radio.c \
+    $(PROJ_DIR)/utils/rf_timeslot.c
+endif
 endif
 # Append reader module source code to compile list.
   SRC_FILES +=\

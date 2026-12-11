@@ -213,6 +213,8 @@ class Command(enum.IntEnum):
     MFPLUS_WRITE_PERSO = 4050
     MF1_MAGIC_AUTH = 4051
     MFPLUS_COMMIT_PERSO = 4052
+    ST25TB_SET_EMU_DATA = 4053
+    ST25TB_GET_EMU_DATA = 4054
 
     # ISO14443-4 T=CL emulation
     HF14A_4_APDU_RECV = 6000
@@ -494,6 +496,9 @@ class TagSpecificType(enum.IntEnum):
     HF14A_4 = 3000
     SEOS = 3001
 
+    # ST25TB series          4000
+    ST25TB512_AT = 4000
+
     @staticmethod
     def list(exclude_meta=True):
         return [
@@ -611,6 +616,8 @@ class TagSpecificType(enum.IntEnum):
             return "DESFire EV3 8K"
         elif self == TagSpecificType.HF14A_4:
             return "ISO14443-4"
+        elif self == TagSpecificType.ST25TB512_AT:
+            return "ST25TB-512-AT"
         elif self < TagSpecificType.OLD_TAG_TYPES_END:
             return "Old tag type, must be migrated! Upgrade fw!"
         return "Invalid"
