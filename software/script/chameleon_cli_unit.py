@@ -800,10 +800,8 @@ class HF14BScan(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Scan for an ISO14443-B tag (REQB/WUPB -> ATQB). No native "
-            "Type-B receiver on this hardware: the firmware recovers the "
-            "BPSK reply from the RC522's I/Q test ADC in software, over a "
-            "~2ms capture window. Not yet verified against real hardware."
+            "Scan for an ISO14443-B tag (ATQB), then an ST25TB tag (UID and "
+            "block dump of known products). Read-only."
         )
         return parser
 
@@ -812,29 +810,17 @@ class HF14BScan(ReaderRequiredUnit):
         if resp is not None:
             for line in _decode_atqb(resp["atqb"]):
                 print(line)
-        else:
-            print("ISO14443-B Tag no found")
-
-
-@hf_st25tb.command("scan")
-class ST25TBScan(ReaderRequiredUnit):
-    def args_parser(self) -> ArgumentParserNoExit:
-        parser = ArgumentParserNoExit()
-        parser.description = (
-            "Scan for an ST25TB tag: SELECT, UID, then a block dump (0..15 "
-            "and the system block) if the UID matches a known ST25TB "
-            "product. Read-only, same software-BPSK path as `hf 14b scan`. "
-            "Not yet verified against real hardware."
-        )
-        return parser
-
-    def on_exec(self, args: argparse.Namespace):
-        resp = self.cmd.st25tb_scan()
-        if resp is None:
-            print("ST25TB Tag no found")
             return
-        print(f"UID       {resp['uid'].hex().upper()}")
-        print(f"Chip ID   0x{resp['chip_id']:02X}")
+        resp = self.cmd.st25tb_scan()
+        if resp is not None:
+            self._print_st25tb(resp)
+            return
+        print("ISO14443-B / ST25TB Tag no found")
+
+    @staticmethod
+    def _print_st25tb(resp):
+        print(f"ST25TB UID  {resp['uid'].hex().upper()}")
+        print(f"Chip ID     0x{resp['chip_id']:02X}")
         if not resp["known"]:
             print(f"  {CY}unrecognized ST25TB product, no block dump{C0}")
             return
