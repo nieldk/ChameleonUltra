@@ -12,6 +12,7 @@ from fdxb_country import ISO3166_NUMERIC
 from aid_database import lookup_iso_aid
 from canary_cmd import canary_cmd_name
 import hf14a_info
+import intertic_info
 # re-export everything cli_core defined so command bodies resolve names
 globals().update({k: v for k, v in vars(cli_core).items() if not k.startswith('__')})
 
@@ -712,7 +713,12 @@ class HF14AScan(ReaderRequiredUnit):
         return fl
 
     def scan(self, deep=False):
-        resp = self.cmd.hf14a_scan()
+        try:
+            resp = self.cmd.hf14a_scan()
+        except UnexpectedResponseError as e:
+            if str(e) != str(Status.HF_TAG_NO):
+                raise
+            resp = None
         if resp is not None:
             for data_tag in resp:
                 hw = self._get_version(data_tag) if deep and len(resp) == 1 else None
@@ -737,6 +743,7 @@ class HF14AScan(ReaderRequiredUnit):
                         print("Multiple tags detected, skipping deep tests...")
         else:
             print("ISO14443-A Tag no found")
+        return resp is not None
 
     def _hints(self, flags, ats_flags, tag):
         """pm3 'Hint: Try ...' lines, mapped to the commands this CLI has."""
@@ -764,11 +771,12 @@ class HF14AScan(ReaderRequiredUnit):
 class HFSearch(HF14AScan):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Search for a supported HF tag and identify it (PM3-style full identify). The firmware is ISO14443-A only"
+        parser.description = "Search for a supported HF tag and identify it (PM3-style full identify): ISO14443-A, then ISO14443-B and ST25TB"
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        self.scan(deep=True)
+        if not self.scan(deep=True):
+            _scan_14b(self.cmd)
 
 
 _HF14B_MAX_FRAME = {0: 16, 1: 24, 2: 32, 3: 40, 4: 48, 5: 64, 6: 96, 7: 128, 8: 256}
@@ -806,30 +814,39 @@ class HF14BScan(ReaderRequiredUnit):
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        resp = self.cmd.hf14b_scan()
-        if resp is not None:
-            for line in _decode_atqb(resp["atqb"]):
-                print(line)
-            return
-        resp = self.cmd.st25tb_scan()
-        if resp is not None:
-            self._print_st25tb(resp)
-            return
-        print("ISO14443-B / ST25TB Tag no found")
+        _scan_14b(self.cmd)
 
-    @staticmethod
-    def _print_st25tb(resp):
-        print(f"ST25TB UID  {resp['uid'].hex().upper()}")
-        print(f"Chip ID     0x{resp['chip_id']:02X}")
-        if not resp["known"]:
-            print(f"  {CY}unrecognized ST25TB product, no block dump{C0}")
-            return
-        blocks = resp["blocks"]
-        for i, block in enumerate(blocks):
-            label = "Sys " if i == len(blocks) - 1 and len(blocks) == 17 else f"{i:02d}  "
-            print(f"Block {label}{block.hex().upper()}")
-        if len(blocks) < 17:
-            print(f"  {CR}stopped after {len(blocks)} of 17 blocks{C0}")
+
+def _scan_14b(cmd):
+    resp = cmd.hf14b_scan()
+    if resp is not None:
+        for line in _decode_atqb(resp["atqb"]):
+            print(line)
+        return
+    resp = cmd.st25tb_scan()
+    if resp is not None:
+        _print_st25tb(resp)
+        return
+    print("ISO14443-B / ST25TB Tag no found")
+
+
+def _print_st25tb(resp):
+    print(f"ST25TB UID  {resp['uid'].hex().upper()}")
+    print(f"Chip ID     0x{resp['chip_id']:02X}")
+    if not resp["known"]:
+        print(f"  {CY}unrecognized ST25TB product, no block dump{C0}")
+        return
+    blocks = resp["blocks"]
+    for i, block in enumerate(blocks):
+        label = "Sys " if i == len(blocks) - 1 and len(blocks) == 17 else f"{i:02d}  "
+        print(f"Block {label}{block.hex().upper()}")
+    if len(blocks) < 17:
+        print(f"  {CR}stopped after {len(blocks)} of 17 blocks{C0}")
+    decoded = intertic_info.decode(blocks)
+    if decoded:
+        print(f"---------------- {CC}Intertic{C0} ----------------")
+        for line in decoded:
+            print(line)
 
 
 @hf_14a.command("info")

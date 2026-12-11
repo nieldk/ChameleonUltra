@@ -144,25 +144,24 @@ def print_help(self):
 
 
 def print_mem_dump(bindata, blocksize):
-
     hexadecimal_len = blocksize * 3 + 1
     ascii_len = blocksize + 1
-    print(f"[=] ----+{hexadecimal_len*'-'}+{ascii_len*'-'}")
-    print(f"[=] blk | data{(hexadecimal_len-5)*' '}| ascii")
-    print(f"[=] ----+{hexadecimal_len*'-'}+{ascii_len*'-'}")
+    print(f"[=] ----+-----+{hexadecimal_len * '-'}+{ascii_len * '-'}")
+    print(f"[=] sec | blk | data{(hexadecimal_len - 5) * ' '}| ascii")
+    print(f"[=] ----+-----+{hexadecimal_len * '-'}+{ascii_len * '-'}")
 
     blocks = [bindata[i : i + blocksize] for i in range(0, len(bindata), blocksize)]
-    blk_index = 1
-    for b in blocks:
+    for blk, b in enumerate(blocks):
+        # MFC 4K: sectors 32..39 have 16 blocks
+        if blk < 128:
+            sector, offset = divmod(blk, 4)
+        else:
+            sector, offset = divmod(blk - 128, 16)
+            sector += 32
+        sec_str = f"{sector:2}" if offset == 0 else "  "
         hexstr = " ".join(b.hex()[i : i + 2] for i in range(0, len(b.hex()), 2))
-        asciistr = "".join(
-            [
-                chr(b[i]) if (b[i] > 31 and b[i] < 127) else "."
-                for i in range(0, len(b), 1)
-            ]
-        )
-        print(f"[=] {blk_index:3} | {hexstr.upper()} | {asciistr} ")
-        blk_index += 1
+        asciistr = "".join(chr(c) if 31 < c < 127 else "." for c in b)
+        print(f"[=]  {sec_str} | {blk:3} | {hexstr.upper()} | {asciistr} ")
 
 
 def print_key_table(key_map):

@@ -2225,6 +2225,25 @@ class HFMFWRBL(MF1AuthArgsUnit):
             print(f" - {color_string((CR, 'Write fail.'))}")
 
 
+def _view_keys(data, sectors):
+    """Per-sector (A, B) from a binary .key file or text 'A:B' lines."""
+    if len(data) == sectors * 12:
+        return [(data[i : i + 6], data[i + 6 : i + 12]) for i in range(0, len(data), 12)]
+    try:
+        keys = [
+            tuple(bytes.fromhex(h) for h in line.split(":"))
+            for line in data.decode("ascii").split()
+        ]
+    except ValueError:
+        keys = []
+    if len(keys) != sectors or any([len(k) for k in pair] != [6, 6] for pair in keys):
+        raise ArgsParserError(
+            f"Invalid key file. Expected {sectors * 12} bytes (.key) "
+            f"or {sectors} 'keyA:keyB' lines"
+        )
+    return keys
+
+
 @hf_mf.command("view")
 class HFMFView(MF1AuthArgsUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -2270,8 +2289,8 @@ class HFMFView(MF1AuthArgsUnit):
             "-k",
             "--key-file",
             required=False,
-            type=argparse.FileType("r"),
-            help="File containing keys of tag to write (exported with fchk --export)",
+            type=argparse.FileType("rb"),
+            help="Keys of the tag: .key file (fchk --export-key, autopwn) or 'keyA:keyB' lines",
         )
         parser.set_defaults(maxSectors=16)
         return parser
@@ -2283,33 +2302,24 @@ class HFMFView(MF1AuthArgsUnit):
             data = args.dump_file.read()
         elif args.key_file is not None:
             print("Reading tag memory")
-            # read keys from file
-            keys = list()
-            for line in args.key_file.readlines():
-                a, b = [bytes.fromhex(h) for h in line[:-1].split(":")]
-                keys.append((a, b))
-            if len(keys) != args.maxSectors:
-                raise ArgsParserError(
-                    f"Invalid key file. Found {len(keys)}, expected {args.maxSectors}"
+            keys = _view_keys(args.key_file.read(), args.maxSectors)
+            for sector, (key_a, key_b) in enumerate(keys):
+                # MFC 4K: sectors 32..39 have 16 blocks
+                first, count = (
+                    (sector * 4, 4) if sector < 32 else (128 + (sector - 32) * 16, 16)
                 )
-            # iterate over blocks
-            for blk in range(0, args.maxSectors * 4):
-                resp = None
-                try:
-                    # first try with key B
-                    resp = self.cmd.mf1_read_one_block(
-                        blk, MfcKeyType.B, keys[blk // 4][1]
-                    )
-                except UnexpectedResponseError:
-                    # ignore read errors at this stage as we want to try key A
-                    pass
-                if not resp:
-                    # try with key A if B was unsuccessful
-                    # this will raise an exception if key A fails too
-                    resp = self.cmd.mf1_read_one_block(
-                        blk, MfcKeyType.A, keys[blk // 4][0]
-                    )
-                data.extend(resp)
+                for blk in range(first, first + count):
+                    resp = None
+                    for key_type, key in ((MfcKeyType.B, key_b), (MfcKeyType.A, key_a)):
+                        try:
+                            resp = self.cmd.mf1_read_one_block(blk, key_type, key)
+                            break
+                        except UnexpectedResponseError:
+                            pass
+                    if resp is None:
+                        print(f" {CR}[!]{C0}  Block {blk} unreadable, filling with zeros")
+                        resp = bytes(16)
+                    data.extend(resp)
         else:
             raise ArgsParserError(
                 "Missing args. Specify --dump-file (-d) or --key-file (-k)"
