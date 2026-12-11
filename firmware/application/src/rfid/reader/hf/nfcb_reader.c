@@ -352,19 +352,13 @@ void nfcb_close(void) {
     if (spi_ok) write_register(TxControlReg, RC522_FIELD_OFF);
     NRF_SPIM0->ENABLE = 0;
     NRF_SPI0->ENABLE = 0;
-    /* Soft reset leaves 14A broken: power cycle the reader. */
-    nrf_gpio_cfg_default(HF_SPI_SELECT);
-    nrf_gpio_cfg_default(HF_SPI_SCK);
-    nrf_gpio_cfg_default(HF_SPI_MOSI);
-    nrf_gpio_pin_clear(READER_POWER);
-    bsp_delay_ms(10);
-    nrf_gpio_pin_set(READER_POWER);
-    bsp_delay_ms(10);
-    /* Lost SPI sync mid-capture: reset the MCU too. */
+    /* Lost SPI sync mid-capture: reset the MCU. */
     if (recovered) NVIC_SystemReset();
     g_is_reader_antenna_on = false;
     pcd_14a_reader_init();
-    pcd_14a_reader_reset();
+    /* 14A needs a full reader mode re-entry (hw mode -e, -r). */
+    tag_mode_enter();
+    reader_mode_enter();
     NFCB_LOG("14b: close done");
 }
 
