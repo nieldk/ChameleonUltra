@@ -100,13 +100,13 @@ class ChameleonCom:
                     # usb_net mode: the CU is always 192.168.16.1; optional port (default 18888)
                     p = port[7:] or '18888'
                     if not p.isdigit():
-                        sys.exit(color_string(CR, 'Usage: usbnet[:port]'))
+                        sys.exit(color_string((CR, 'Usage: usbnet[:port]')))
                     port = f'tcp:192.168.16.1:{p}'
                 # open serial port
                 if port.startswith('tcp:'):
                     host, _, port = port[4:].partition(':')
                     if not host or not port:
-                        sys.exit(color_string(CR, 'Usage: tcp:127.0.0.1:4321'))
+                        sys.exit(color_string((CR, 'Usage: tcp:127.0.0.1:4321')))
                     self.transport = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                     print('Connecting to', host, int(port))
                     self.transport.connect((host, int(port)))
@@ -114,9 +114,9 @@ class ChameleonCom:
                 elif port == 'ble' or port.startswith('ble:'):
                     try:
                         from chameleon_ble import BLESerialShim
-                    except ImportError:
+                    except ImportError as e:
                         sys.exit(color_string(
-                            CR, "BLE needs the 'bleak' package: pip install bleak"))
+                            (CR, f"BLE import failed: {e}\nInstall: \"{sys.executable}\" -m pip install bleak")))
                     target = port[4:] if port.startswith('ble:') else ''
                     shim = BLESerialShim()
                     print('Connecting over BLE', f'({target})' if target else '(scanning for Chameleon)')
@@ -126,7 +126,7 @@ class ChameleonCom:
                 else:
                     if ANDROID:
                         sys.exit(color_string(
-                            CR, 'COM port is not supported on Android, make a USB-serial to TCP communication bridge'))
+                            (CR, 'COM port is not supported on Android, make a USB-serial to TCP communication bridge')))
                     self.transport = serial.Serial(port=port, baudrate=115200)
                     self.transport_type = TransportType.SERIAL
             except Exception as e:
@@ -229,7 +229,7 @@ class ChameleonCom:
                 except socket.timeout:
                     continue
                 except OSError:
-                    print(color_string(CR, 'socket closed'))
+                    print(color_string((CR, 'socket closed')))
                     self.transport = None
                     break
 
