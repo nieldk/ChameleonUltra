@@ -344,10 +344,13 @@ bool nfcb_spi_ok(void) {
 }
 
 void nfcb_close(void) {
-    bool recovered = !spi_ok;
-    NFCB_LOG("14b: close recovered=%d", recovered);
+    bool needed_recovery = !spi_ok;
+    NFCB_LOG("14b: close needed_recovery=%d", needed_recovery);
     if (!spi_ok) {
-        /* Lost SPI sync mid-capture: only a reader power cycle is trustworthy. */
+        /* Lost SPI sync mid-capture: power-cycle the reader IC and let the
+         * reinit below re-prove the bus. spi_ok is re-armed here so that
+         * proof is real -- the writes/wait_reset() that follow set it back
+         * to false themselves if the chip still isn't answering. */
         nrf_gpio_pin_clear(READER_POWER);
         bsp_delay_ms(10);
         nrf_gpio_pin_set(READER_POWER);
@@ -365,7 +368,10 @@ void nfcb_close(void) {
     nrf_gpio_pin_set(HF_SPI_SELECT);
     NRF_SPIM0->ENABLE = 0;
     NRF_SPI0->ENABLE = 0;
-    if (recovered) NVIC_SystemReset();
+    /* Only escalate to a full reboot if recovery itself failed to bring the
+     * bus back -- a single transient timeout during capture (which the
+     * power cycle above already handles) must not take the whole MCU down. */
+    if (needed_recovery && !spi_ok) NVIC_SystemReset();
     g_is_reader_antenna_on = false;
     pcd_14a_reader_init();
     NFCB_LOG("14b: close done");
