@@ -4,7 +4,7 @@
 > [Legal / responsible use](../README.md#legal--responsible-use) in the
 > top-level README.
 
-Complete reference for the Phreakbyte edition ChameleonUltra client (`chameleon_cli_main.py`), auto-generated from the live CLI parser: 55 command groups, 256 commands.
+Complete reference for the Phreakbyte edition ChameleonUltra client (`chameleon_cli_main.py`), auto-generated from the live CLI parser: 61 command groups, 275 commands.
 
 Notation: `<...>` are values you supply. Each option lists its flags, help, allowed `choices`, whether it is `required`, and its `default`. Run any command with `-h` in the client for the same information live.
 
@@ -31,6 +31,26 @@ Clear screen
 ## `data`
 
 Data analysis and visualization commands
+
+### `data esb-analyze`
+
+Analyse a saved ESB/Unifying capture offline (no device needed)
+
+- `file` — raw promisc blob, or payload hex lines with --hex (required)
+- `--hex` — treat <file> as payload hex, one frame per line (# comments ok)
+- `--pairing` — derive the Unifying AES link key from captured pairing frames
+- `--key` — 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
+
+### `data esb-build`
+
+Build encrypted Unifying keyboard frames for a string (offline)
+
+- `--key` — 16-byte device key (hex), e.g. from esb-analyze --pairing (required)
+- `--text` — text to type (required)
+- `--layout` — keyboard layout (default us) (choices: us, dk; default: us)
+- `--counter` — start AES counter (decimal or 0x..); default 0
+- `-f`, `--file` — write frame hex to file instead of stdout
 
 ### `data hexsamples`
 
@@ -186,6 +206,22 @@ Capture ISO14443A reader frames while CU acts as a tag. Place CU near a reader �
 - `--timeout` — Listen duration in milliseconds (default: 5000, max: 30000, firmware blocks for full duration) (default: 5000)
 - `--tap` — Passive tap: CU stays silent while a REAL card answers the reader. Captures reader->card on NFCT and card->reader via the RC522. Place CU, card, and reader in the same field.
 - `-o`, `--trace` — Write capture as a Proxmark3 .trace file
+
+### `hf 14b`
+
+ISO14443-b commands
+
+#### `hf 14b eload`
+
+Load an ST25TB dump into a slot for emulation. Sets the slot's HF tag type to ST25TB512_AT, enables HF sensing, and loads the data. By default re-scans the card in the field now; use -f to load a saved dump (the text 'hf 14b scan' printed) instead, no card needed.
+
+- `-s`, `--slot` — Slot Index: [1, 2, 3, 4, 5, 6, 7, 8] Default: active slot (choices: 1, 2, 3, 4, 5, 6, 7, 8)
+- `-f`, `--file` — Saved 'hf 14b scan' output to load instead of scanning now
+
+#### `hf 14b scan`
+
+Scan for an ISO14443-B tag (ATQB), then an ST25TB tag (UID and block dump of known products). Read-only.
+
 
 ### `hf des`
 
@@ -379,7 +415,7 @@ MIFARE Classic commands
 
 #### `hf mf autopwn`
 
-MIFARE Classic auto recovery (PM3-style): detect PRNG, check known keys, then escalate darkside -> nested -> hardnested -> staticnested, propagating each recovered key. Flags follow Proxmark3: -f is the key dictionary, -o is the output suffix (hf-mf-<uid>-dump[-suffix].json). -s/--slot additionally loads the card into an emulation slot.
+MIFARE Classic auto recovery (PM3-style): detect PRNG, check known keys, then escalate darkside -> nested -> hardnested -> staticnested, propagating each recovered key. Keys and a dump are saved automatically as hf-mf-<uid>-key.(dic|key) and hf-mf-<uid>-dump.json; -o adds a suffix, --base sets the name, --no-save disables it. -f is the key dictionary, -s/--slot also loads the card into a slot.
 
 - `-k`, `--key` — Known key (12 hex)
 - `-f`, `--file`, `--dict`, `--dic` — Filename of key dictionary to try first (PM3 -f).
@@ -389,6 +425,8 @@ MIFARE Classic auto recovery (PM3-style): detect PRNG, check known keys, then es
 - `--slow` — Slower acquisition for non-standard cards (PM3 -s/--slow).
 - `--keyfile` — Resume: seed known keys from a Proxmark3 .key (A||B per sector) or .dic file, so already-recovered sectors are skipped.
 - `--no-dump` — Recover keys only; skip the card dump.
+- `--base` — Output base filename, default hf-mf-<uid>. Files are <base>-key.(dic|key) and <base>-dump.json.
+- `--no-save` — Do not write any key/dump files.
 
 #### `hf mf cgetblk`
 
@@ -436,6 +474,9 @@ Dump a gen1a magic card via the backdoor (no keys needed)
 
 Mifare Classic darkside recover key
 
+- `-o`, `--output` — Append the found key to <base>-key[-suffix].dic
+- `--base` — Output base filename, default hf-mf-<uid>
+- `--no-save` — Do not append the key to a dictionary file
 
 #### `hf mf dump`
 
@@ -622,6 +663,9 @@ Mifare Classic hardnested recover key
 - `--keep-nonce-file` — Keep the generated nonce file (nonces.bin)
 - `--max-runs` — Maximum acquisition runs per attempt before giving up (default: 200) (default: 200)
 - `--max-attempts` — Maximum acquisition attempts if MSB sum is invalid (default: 3) (default: 3)
+- `-o`, `--output` — Append the found key to <base>-key[-suffix].dic
+- `--base` — Output base filename, default hf-mf-<uid>
+- `--no-save` — Do not append the key to a dictionary file
 
 #### `hf mf nested`
 
@@ -634,6 +678,9 @@ Mifare Classic nested recover key
 - `--tblk`, `--target-block` — Target key block number (required)
 - `--ta`, `--tA` — Target A key (default)
 - `--tb`, `--tB` — Target B key
+- `-o`, `--output` — Append the found key to <base>-key[-suffix].dic
+- `--base` — Output base filename, default hf-mf-<uid>
+- `--no-save` — Do not append the key to a dictionary file
 
 #### `hf mf rdbl`
 
@@ -651,6 +698,12 @@ Mifare Classic static encrypted recover key via backdoor
 - `--key`, `-k` — Backdoor key (as hex[12] format), currently known: A396EFA4E24F (default), A31667A8CEC1, 518B3354E760. See https://eprint.iacr.org/2024/1275 (default: A396EFA4E24F)
 - `--sectors`, `-s` — Sector count (default: 16)
 - `--starting-sector` — Start recovery from this sector
+- `-o`, `--output` — Save keys + dump PM3-style: hf-mf-<uid>-key[-suffix].(dic|key) and hf-mf-<uid>-dump[-suffix].json. Bare -o uses no suffix
+- `--slot` — Load the recovered dump into this emulation slot
+- `--bin` — Also write the raw .bin dump
+- `--no-dump` — Recover keys only, do not read/dump the card
+- `--base` — Output base filename, default hf-mf-<uid>
+- `--no-save` — Do not write any key/dump files
 
 #### `hf mf sim`
 
@@ -687,7 +740,7 @@ Display content from tag memory or dump file
 - `--2k` — MIFARE Classic/Plus 2k (default: 16)
 - `--4k` — MIFARE Classic 4k / S70 (default: 16)
 - `-d`, `--dump-file` — Dump file to read
-- `-k`, `--key-file` — File containing keys of tag to write (exported with fchk --export)
+- `-k`, `--key-file` — Keys of the tag: .key file (fchk --export-key, autopwn) or 'keyA:keyB' lines
 
 #### `hf mf wrbl`
 
@@ -888,6 +941,11 @@ MIFARE Ultralight / NTAG write one page
 - `-p`, `--page` — The index of the page to write to. (required)
 - `-d`, `--data` — Your page data, as a 4 byte (8 character) hex string. (required)
 
+### `hf search`
+
+Search for a supported HF tag and identify it (PM3-style full identify): ISO14443-A, then ISO14443-B and ST25TB
+
+
 ### `hf seos`
 
 SEOS commands
@@ -1056,6 +1114,11 @@ Flash a DFU firmware package (.zip) over Secure DFU, or an application .hex/.bin
 Get device heap memory usage
 
 
+### `hw info`
+
+Show connection, firmware, bootloader and hardware info
+
+
 ### `hw log`
 
 Persistent debug log (kept in flash, readable as LOG.TXT in UF2 mode)
@@ -1147,7 +1210,7 @@ Get or change device mode: tag reader or tag emulator
 
 Send raw command
 
-- `-c`, `--command` — Command: ADC_GENERIC_READ, BL_INFO, BL_STAGE_BEGIN, BL_STAGE_COMMIT, BL_STAGE_COMMIT_RAW, BL_STAGE_DATA, CHANGE_DEVICE_MODE, DELETE_ALL_BLE_BONDS, DELETE_SLOT_SENSE_TYPE, DELETE_SLOT_TAG_NICK, DESFIRE_FACTORY_BLANK, DESFIRE_GET_CREDENTIAL, DESFIRE_GET_INFO, DESFIRE_GET_STATS, DESFIRE_READER_AUTH_ISO7816, DESFIRE_READER_GET_VERSION, DESFIRE_SET_CREDENTIAL, EM410X_ELECTRA_WRITE_TO_T55XX, EM410X_GET_EMU_ID, EM410X_SCAN, EM410X_SET_EMU_ID, EM410X_WRITE_TO_T55XX, EM4X05_READSNIFF, EM4X05_SCAN, ENTER_BOOTLOADER, FDS_LIST, FDS_READ, FDXB_GET_EMU_ID, FDXB_SCAN, FDXB_SET_EMU_ID, FDXB_WRITE_TO_T55XX, GET_ACTIVE_SLOT, GET_ALL_SLOT_NICKS, GET_ANIMATION_MODE, GET_APP_VERSION, GET_BATTERY_INFO, GET_BATTERY_INFO_EX, GET_BLE_NAME, GET_BLE_PAIRING_ENABLE, GET_BLE_PAIRING_KEY, GET_BOOTLOADER_VERSION, GET_BUTTON_PRESS_CONFIG, GET_DEVICE_ADDRESS, GET_DEVICE_CAPABILITIES, GET_DEVICE_CHIP_ID, GET_DEVICE_MODE, GET_DEVICE_MODEL, GET_DEVICE_SETTINGS, GET_DFU_APP_VERSION, GET_DFU_SETTINGS_VERSION, GET_ENABLED_SLOTS, GET_FREE_MEMORY, GET_GIT_VERSION, GET_LF_XTAL_TRIM, GET_LONG_BUTTON_PRESS_CONFIG, GET_SLEEP_TIMEOUT, GET_SLOT_INFO, GET_SLOT_TAG_NICK, HF14A_4_APDU_RECV, HF14A_4_APDU_SEND, HF14A_4_EMV_SCAN, HF14A_4_READER_APDU, HF14A_4_SET_ANTI_COLL, HF14A_4_STATIC_RESP, HF14A_4_STATIC_RESP_DUMP, HF14A_4_STATIC_RESP_INFO, HF14A_AUTH_TRACE, HF14A_GET_ANTI_COLL_DATA, HF14A_GET_CONFIG, HF14A_RAW, HF14A_SCAN, HF14A_SCAN_KEEP, HF14A_SET_ANTI_COLL_DATA, HF14A_SET_CONFIG, HF14A_SNIFF, HIDPROX_GET_EMU_ID, HIDPROX_SCAN, HIDPROX_SET_EMU_ID, HIDPROX_WRITE_TO_T55XX, HITAG2_CLEAR_NONCES, HITAG2_GET_EMU_ID, HITAG2_GET_NONCES, HITAG2_SET_EMU_ID, IDTECK_GET_EMU_ID, IDTECK_SET_EMU_ID, IDTECK_WRITE_TO_T55XX, INDALA_GET_EMU_ID, INDALA_SCAN, INDALA_SET_EMU_ID, INDALA_WRITE_TO_T55XX, IOPROX_COMPOSE_ID, IOPROX_DECODE_RAW, IOPROX_GET_EMU_ID, IOPROX_SCAN, IOPROX_SET_EMU_ID, IOPROX_WRITE_TO_T55XX, JABLOTRON_GET_EMU_ID, JABLOTRON_SCAN, JABLOTRON_SET_EMU_ID, JABLOTRON_WRITE_TO_T55XX, LF_HITAG2_CRACK, LF_HITAG2_CRYPTO_READ, LF_HITAG2_GEN_NONCES, LF_HITAG2_RAW_CAPTURE, LF_HITAG2_READ, LF_IA_ENV_ARM, LF_IA_ENV_READ, LF_IA_TRACE_CLEAR, LF_IA_TRACE_READ, LF_IA_TUNING, LF_SEARCH, LF_SNIFF, LF_T55XX_READ, LF_T55XX_WRITE, LF_XTAL_READ, LF_XTAL_START, LF_XTAL_STOP, LOGIC_ARM, LOGIC_READ, LOGIC_SPI_READ, LOGIC_STOP, LOG_CLEAR, LOG_GET_STATUS, LOG_READ, LOG_SET_LEVEL, MF0_NTAG_GET_COUNTER_DATA, MF0_NTAG_GET_DETECTION_COUNT, MF0_NTAG_GET_DETECTION_ENABLE, MF0_NTAG_GET_DETECTION_LOG, MF0_NTAG_GET_EMULATOR_CONFIG, MF0_NTAG_GET_PAGE_COUNT, MF0_NTAG_GET_SIGNATURE_DATA, MF0_NTAG_GET_UID_MAGIC_MODE, MF0_NTAG_GET_VERSION_DATA, MF0_NTAG_GET_WRITE_MODE, MF0_NTAG_READ_EMU_PAGE_DATA, MF0_NTAG_RESET_AUTH_CNT, MF0_NTAG_SET_COUNTER_DATA, MF0_NTAG_SET_DETECTION_ENABLE, MF0_NTAG_SET_SIGNATURE_DATA, MF0_NTAG_SET_UID_MAGIC_MODE, MF0_NTAG_SET_VERSION_DATA, MF0_NTAG_SET_WRITE_MODE, MF0_NTAG_WRITE_EMU_PAGE_DATA, MF0_ULC_AUTH, MF0_ULC_READ, MF0_ULC_SET_KEY, MF0_ULC_WRITE, MF1_AUTH_ONE_KEY_BLOCK, MF1_CHECK_KEYS_OF_SECTORS, MF1_CHECK_KEYS_ON_BLOCK, MF1_DARKSIDE_ACQUIRE, MF1_DETECT_NT_DIST, MF1_DETECT_PRNG, MF1_DETECT_SUPPORT, MF1_ENC_NESTED_ACQUIRE, MF1_GET_BLOCK_ANTI_COLL_MODE, MF1_GET_DETECTION_COUNT, MF1_GET_DETECTION_ENABLE, MF1_GET_DETECTION_LOG, MF1_GET_EMULATOR_CONFIG, MF1_GET_FIELD_OFF_DO_RESET, MF1_GET_GEN1A_MODE, MF1_GET_GEN2_MODE, MF1_GET_PRNG_TYPE, MF1_GET_WRITE_MODE, MF1_HARDNESTED_ACQUIRE, MF1_MAGIC_AUTH, MF1_MANIPULATE_VALUE_BLOCK, MF1_NESTED_ACQUIRE, MF1_READ_EMU_BLOCK_DATA, MF1_READ_ONE_BLOCK, MF1_SET_BLOCK_ANTI_COLL_MODE, MF1_SET_DETECTION_ENABLE, MF1_SET_FIELD_OFF_DO_RESET, MF1_SET_GEN1A_MODE, MF1_SET_GEN2_MODE, MF1_SET_PRNG_TYPE, MF1_SET_WRITE_MODE, MF1_STATIC_NESTED_ACQUIRE, MF1_WRITE_EMU_BLOCK_DATA, MF1_WRITE_ONE_BLOCK, MFPLUS_COMMIT_PERSO, MFPLUS_GET_INFO, MFPLUS_WRITE_PERSO, PAC_GET_EMU_ID, PAC_SCAN, PAC_SET_EMU_ID, PAC_WRITE_TO_T55XX, PYRAMID_SCAN, RESET_DEVICE, RESET_SETTINGS, SAVE_SETTINGS, SEOS_READ_EMU_DATA, SEOS_WRITE_EMU_DATA, SEOS_WRITE_EMU_KEYS, SET_ACTIVE_SLOT, SET_ANIMATION_MODE, SET_BLE_NAME, SET_BLE_PAIRING_ENABLE, SET_BLE_PAIRING_KEY, SET_BUTTON_PRESS_CONFIG, SET_DFU_SETTINGS_VERSION, SET_LF_XTAL_TRIM, SET_LONG_BUTTON_PRESS_CONFIG, SET_SLEEP_TIMEOUT, SET_SLOT_DATA_DEFAULT, SET_SLOT_ENABLE, SET_SLOT_TAG_NICK, SET_SLOT_TAG_TYPE, SLOT_DATA_CONFIG_SAVE, ST25TA_GET_INFO, ST25TA_READ_NDEF, ST25TA_SET_CONFIG, ST25TA_WRITE_NDEF, STANDALONE_CANARY_EVENT, STANDALONE_CLEAR_RESULT, STANDALONE_CLEAR_RESULT_FOR, STANDALONE_DISARM, STANDALONE_GET_AVAILABLE, STANDALONE_GET_CONFIG, STANDALONE_GET_MODE, STANDALONE_GET_RESULT, STANDALONE_GET_RESULT_FOR, STANDALONE_GET_SIZES, STANDALONE_GET_STATUS, STANDALONE_RELAY_DIAG, STANDALONE_SET_CONFIG, STANDALONE_SET_MODE, STANDALONE_TRIGGER, U2F_SET_ATTESTATION, UPDATE_BL, VIKING_GET_EMU_ID, VIKING_SCAN, VIKING_SET_EMU_ID, VIKING_WRITE_TO_T55XX, WIPE_FDS (choices: ADC_GENERIC_READ, BL_INFO, BL_STAGE_BEGIN, BL_STAGE_COMMIT, BL_STAGE_COMMIT_RAW, BL_STAGE_DATA, CHANGE_DEVICE_MODE, DELETE_ALL_BLE_BONDS, DELETE_SLOT_SENSE_TYPE, DELETE_SLOT_TAG_NICK, DESFIRE_FACTORY_BLANK, DESFIRE_GET_CREDENTIAL, DESFIRE_GET_INFO, DESFIRE_GET_STATS, DESFIRE_READER_AUTH_ISO7816, DESFIRE_READER_GET_VERSION, DESFIRE_SET_CREDENTIAL, EM410X_ELECTRA_WRITE_TO_T55XX, EM410X_GET_EMU_ID, EM410X_SCAN, EM410X_SET_EMU_ID, EM410X_WRITE_TO_T55XX, EM4X05_READSNIFF, EM4X05_SCAN, ENTER_BOOTLOADER, FDS_LIST, FDS_READ, FDXB_GET_EMU_ID, FDXB_SCAN, FDXB_SET_EMU_ID, FDXB_WRITE_TO_T55XX, GET_ACTIVE_SLOT, GET_ALL_SLOT_NICKS, GET_ANIMATION_MODE, GET_APP_VERSION, GET_BATTERY_INFO, GET_BATTERY_INFO_EX, GET_BLE_NAME, GET_BLE_PAIRING_ENABLE, GET_BLE_PAIRING_KEY, GET_BOOTLOADER_VERSION, GET_BUTTON_PRESS_CONFIG, GET_DEVICE_ADDRESS, GET_DEVICE_CAPABILITIES, GET_DEVICE_CHIP_ID, GET_DEVICE_MODE, GET_DEVICE_MODEL, GET_DEVICE_SETTINGS, GET_DFU_APP_VERSION, GET_DFU_SETTINGS_VERSION, GET_ENABLED_SLOTS, GET_FREE_MEMORY, GET_GIT_VERSION, GET_LF_XTAL_TRIM, GET_LONG_BUTTON_PRESS_CONFIG, GET_SLEEP_TIMEOUT, GET_SLOT_INFO, GET_SLOT_TAG_NICK, HF14A_4_APDU_RECV, HF14A_4_APDU_SEND, HF14A_4_EMV_SCAN, HF14A_4_READER_APDU, HF14A_4_SET_ANTI_COLL, HF14A_4_STATIC_RESP, HF14A_4_STATIC_RESP_DUMP, HF14A_4_STATIC_RESP_INFO, HF14A_AUTH_TRACE, HF14A_GET_ANTI_COLL_DATA, HF14A_GET_CONFIG, HF14A_RAW, HF14A_SCAN, HF14A_SCAN_KEEP, HF14A_SET_ANTI_COLL_DATA, HF14A_SET_CONFIG, HF14A_SNIFF, HIDPROX_GET_EMU_ID, HIDPROX_SCAN, HIDPROX_SET_EMU_ID, HIDPROX_WRITE_TO_T55XX, HITAG2_CLEAR_NONCES, HITAG2_GET_EMU_ID, HITAG2_GET_NONCES, HITAG2_SET_EMU_ID, IDTECK_GET_EMU_ID, IDTECK_SET_EMU_ID, IDTECK_WRITE_TO_T55XX, INDALA_GET_EMU_ID, INDALA_SCAN, INDALA_SET_EMU_ID, INDALA_WRITE_TO_T55XX, IOPROX_COMPOSE_ID, IOPROX_DECODE_RAW, IOPROX_GET_EMU_ID, IOPROX_SCAN, IOPROX_SET_EMU_ID, IOPROX_WRITE_TO_T55XX, JABLOTRON_GET_EMU_ID, JABLOTRON_SCAN, JABLOTRON_SET_EMU_ID, JABLOTRON_WRITE_TO_T55XX, LF_HITAG2_CRACK, LF_HITAG2_CRYPTO_READ, LF_HITAG2_GEN_NONCES, LF_HITAG2_RAW_CAPTURE, LF_HITAG2_READ, LF_IA_ENV_ARM, LF_IA_ENV_READ, LF_IA_TRACE_CLEAR, LF_IA_TRACE_READ, LF_IA_TUNING, LF_SEARCH, LF_SNIFF, LF_T55XX_READ, LF_T55XX_WRITE, LF_XTAL_READ, LF_XTAL_START, LF_XTAL_STOP, LOGIC_ARM, LOGIC_READ, LOGIC_SPI_READ, LOGIC_STOP, LOG_CLEAR, LOG_GET_STATUS, LOG_READ, LOG_SET_LEVEL, MF0_NTAG_GET_COUNTER_DATA, MF0_NTAG_GET_DETECTION_COUNT, MF0_NTAG_GET_DETECTION_ENABLE, MF0_NTAG_GET_DETECTION_LOG, MF0_NTAG_GET_EMULATOR_CONFIG, MF0_NTAG_GET_PAGE_COUNT, MF0_NTAG_GET_SIGNATURE_DATA, MF0_NTAG_GET_UID_MAGIC_MODE, MF0_NTAG_GET_VERSION_DATA, MF0_NTAG_GET_WRITE_MODE, MF0_NTAG_READ_EMU_PAGE_DATA, MF0_NTAG_RESET_AUTH_CNT, MF0_NTAG_SET_COUNTER_DATA, MF0_NTAG_SET_DETECTION_ENABLE, MF0_NTAG_SET_SIGNATURE_DATA, MF0_NTAG_SET_UID_MAGIC_MODE, MF0_NTAG_SET_VERSION_DATA, MF0_NTAG_SET_WRITE_MODE, MF0_NTAG_WRITE_EMU_PAGE_DATA, MF0_ULC_AUTH, MF0_ULC_READ, MF0_ULC_SET_KEY, MF0_ULC_WRITE, MF1_AUTH_ONE_KEY_BLOCK, MF1_CHECK_KEYS_OF_SECTORS, MF1_CHECK_KEYS_ON_BLOCK, MF1_DARKSIDE_ACQUIRE, MF1_DETECT_NT_DIST, MF1_DETECT_PRNG, MF1_DETECT_SUPPORT, MF1_ENC_NESTED_ACQUIRE, MF1_GET_BLOCK_ANTI_COLL_MODE, MF1_GET_DETECTION_COUNT, MF1_GET_DETECTION_ENABLE, MF1_GET_DETECTION_LOG, MF1_GET_EMULATOR_CONFIG, MF1_GET_FIELD_OFF_DO_RESET, MF1_GET_GEN1A_MODE, MF1_GET_GEN2_MODE, MF1_GET_PRNG_TYPE, MF1_GET_WRITE_MODE, MF1_HARDNESTED_ACQUIRE, MF1_MAGIC_AUTH, MF1_MANIPULATE_VALUE_BLOCK, MF1_NESTED_ACQUIRE, MF1_READ_EMU_BLOCK_DATA, MF1_READ_ONE_BLOCK, MF1_SET_BLOCK_ANTI_COLL_MODE, MF1_SET_DETECTION_ENABLE, MF1_SET_FIELD_OFF_DO_RESET, MF1_SET_GEN1A_MODE, MF1_SET_GEN2_MODE, MF1_SET_PRNG_TYPE, MF1_SET_WRITE_MODE, MF1_STATIC_NESTED_ACQUIRE, MF1_WRITE_EMU_BLOCK_DATA, MF1_WRITE_ONE_BLOCK, MFPLUS_COMMIT_PERSO, MFPLUS_GET_INFO, MFPLUS_WRITE_PERSO, PAC_GET_EMU_ID, PAC_SCAN, PAC_SET_EMU_ID, PAC_WRITE_TO_T55XX, PYRAMID_SCAN, RESET_DEVICE, RESET_SETTINGS, SAVE_SETTINGS, SEOS_READ_EMU_DATA, SEOS_WRITE_EMU_DATA, SEOS_WRITE_EMU_KEYS, SET_ACTIVE_SLOT, SET_ANIMATION_MODE, SET_BLE_NAME, SET_BLE_PAIRING_ENABLE, SET_BLE_PAIRING_KEY, SET_BUTTON_PRESS_CONFIG, SET_DFU_SETTINGS_VERSION, SET_LF_XTAL_TRIM, SET_LONG_BUTTON_PRESS_CONFIG, SET_SLEEP_TIMEOUT, SET_SLOT_DATA_DEFAULT, SET_SLOT_ENABLE, SET_SLOT_TAG_NICK, SET_SLOT_TAG_TYPE, SLOT_DATA_CONFIG_SAVE, ST25TA_GET_INFO, ST25TA_READ_NDEF, ST25TA_SET_CONFIG, ST25TA_WRITE_NDEF, STANDALONE_CANARY_EVENT, STANDALONE_CLEAR_RESULT, STANDALONE_CLEAR_RESULT_FOR, STANDALONE_DISARM, STANDALONE_GET_AVAILABLE, STANDALONE_GET_CONFIG, STANDALONE_GET_MODE, STANDALONE_GET_RESULT, STANDALONE_GET_RESULT_FOR, STANDALONE_GET_SIZES, STANDALONE_GET_STATUS, STANDALONE_RELAY_DIAG, STANDALONE_SET_CONFIG, STANDALONE_SET_MODE, STANDALONE_TRIGGER, U2F_SET_ATTESTATION, UPDATE_BL, VIKING_GET_EMU_ID, VIKING_SCAN, VIKING_SET_EMU_ID, VIKING_WRITE_TO_T55XX, WIPE_FDS)
+- `-c`, `--command` — Command: ADC_GENERIC_READ, BL_INFO, BL_STAGE_BEGIN, BL_STAGE_COMMIT, BL_STAGE_COMMIT_RAW, BL_STAGE_DATA, CHANGE_DEVICE_MODE, DELETE_ALL_BLE_BONDS, DELETE_SLOT_SENSE_TYPE, DELETE_SLOT_TAG_NICK, DESFIRE_FACTORY_BLANK, DESFIRE_GET_CREDENTIAL, DESFIRE_GET_INFO, DESFIRE_GET_STATS, DESFIRE_READER_AUTH_ISO7816, DESFIRE_READER_GET_VERSION, DESFIRE_SET_CREDENTIAL, EM410X_ELECTRA_WRITE_TO_T55XX, EM410X_GET_EMU_ID, EM410X_SCAN, EM410X_SET_EMU_ID, EM410X_WRITE_TO_T55XX, EM4X05_READSNIFF, EM4X05_SCAN, ENTER_BOOTLOADER, FDS_LIST, FDS_READ, FDXB_GET_EMU_ID, FDXB_SCAN, FDXB_SET_EMU_ID, FDXB_WRITE_TO_T55XX, GET_ACTIVE_SLOT, GET_ALL_SLOT_NICKS, GET_ANIMATION_MODE, GET_APP_VERSION, GET_BATTERY_INFO, GET_BATTERY_INFO_EX, GET_BLE_NAME, GET_BLE_PAIRING_ENABLE, GET_BLE_PAIRING_KEY, GET_BOOTLOADER_VERSION, GET_BUTTON_PRESS_CONFIG, GET_DEVICE_ADDRESS, GET_DEVICE_CAPABILITIES, GET_DEVICE_CHIP_ID, GET_DEVICE_MODE, GET_DEVICE_MODEL, GET_DEVICE_SETTINGS, GET_DFU_APP_VERSION, GET_DFU_SETTINGS_VERSION, GET_ENABLED_SLOTS, GET_FREE_MEMORY, GET_GIT_VERSION, GET_LF_XTAL_TRIM, GET_LONG_BUTTON_PRESS_CONFIG, GET_SLEEP_TIMEOUT, GET_SLOT_INFO, GET_SLOT_TAG_NICK, HF14A_4_APDU_RECV, HF14A_4_APDU_SEND, HF14A_4_EMV_SCAN, HF14A_4_READER_APDU, HF14A_4_SET_ANTI_COLL, HF14A_4_STATIC_RESP, HF14A_4_STATIC_RESP_DUMP, HF14A_4_STATIC_RESP_INFO, HF14A_AUTH_TRACE, HF14A_GET_ANTI_COLL_DATA, HF14A_GET_CONFIG, HF14A_RAW, HF14A_SCAN, HF14A_SCAN_KEEP, HF14A_SET_ANTI_COLL_DATA, HF14A_SET_CONFIG, HF14A_SNIFF, HF14B_SCAN, HIDPROX_GET_EMU_ID, HIDPROX_SCAN, HIDPROX_SET_EMU_ID, HIDPROX_WRITE_TO_T55XX, HITAG2_CLEAR_NONCES, HITAG2_GET_EMU_ID, HITAG2_GET_NONCES, HITAG2_SET_EMU_ID, IDTECK_GET_EMU_ID, IDTECK_SET_EMU_ID, IDTECK_WRITE_TO_T55XX, INDALA_GET_EMU_ID, INDALA_SCAN, INDALA_SET_EMU_ID, INDALA_WRITE_TO_T55XX, IOPROX_COMPOSE_ID, IOPROX_DECODE_RAW, IOPROX_GET_EMU_ID, IOPROX_SCAN, IOPROX_SET_EMU_ID, IOPROX_WRITE_TO_T55XX, JABLOTRON_GET_EMU_ID, JABLOTRON_SCAN, JABLOTRON_SET_EMU_ID, JABLOTRON_WRITE_TO_T55XX, LF_HITAG2_CRACK, LF_HITAG2_CRYPTO_READ, LF_HITAG2_GEN_NONCES, LF_HITAG2_RAW_CAPTURE, LF_HITAG2_READ, LF_IA_ENV_ARM, LF_IA_ENV_READ, LF_IA_TRACE_CLEAR, LF_IA_TRACE_READ, LF_IA_TUNING, LF_SEARCH, LF_SNIFF, LF_T55XX_READ, LF_T55XX_WRITE, LF_XTAL_READ, LF_XTAL_START, LF_XTAL_STOP, LOGIC_ARM, LOGIC_READ, LOGIC_SPI_READ, LOGIC_STOP, LOG_CLEAR, LOG_GET_STATUS, LOG_READ, LOG_SET_LEVEL, MF0_NTAG_GET_COUNTER_DATA, MF0_NTAG_GET_DETECTION_COUNT, MF0_NTAG_GET_DETECTION_ENABLE, MF0_NTAG_GET_DETECTION_LOG, MF0_NTAG_GET_EMULATOR_CONFIG, MF0_NTAG_GET_PAGE_COUNT, MF0_NTAG_GET_SIGNATURE_DATA, MF0_NTAG_GET_UID_MAGIC_MODE, MF0_NTAG_GET_VERSION_DATA, MF0_NTAG_GET_WRITE_MODE, MF0_NTAG_READ_EMU_PAGE_DATA, MF0_NTAG_RESET_AUTH_CNT, MF0_NTAG_SET_COUNTER_DATA, MF0_NTAG_SET_DETECTION_ENABLE, MF0_NTAG_SET_SIGNATURE_DATA, MF0_NTAG_SET_UID_MAGIC_MODE, MF0_NTAG_SET_VERSION_DATA, MF0_NTAG_SET_WRITE_MODE, MF0_NTAG_WRITE_EMU_PAGE_DATA, MF0_ULC_AUTH, MF0_ULC_READ, MF0_ULC_SET_KEY, MF0_ULC_WRITE, MF1_AUTH_ONE_KEY_BLOCK, MF1_CHECK_KEYS_OF_SECTORS, MF1_CHECK_KEYS_ON_BLOCK, MF1_DARKSIDE_ACQUIRE, MF1_DETECT_NT_DIST, MF1_DETECT_PRNG, MF1_DETECT_SUPPORT, MF1_ENC_NESTED_ACQUIRE, MF1_GET_BLOCK_ANTI_COLL_MODE, MF1_GET_DETECTION_COUNT, MF1_GET_DETECTION_ENABLE, MF1_GET_DETECTION_LOG, MF1_GET_EMULATOR_CONFIG, MF1_GET_FIELD_OFF_DO_RESET, MF1_GET_GEN1A_MODE, MF1_GET_GEN2_MODE, MF1_GET_PRNG_TYPE, MF1_GET_WRITE_MODE, MF1_HARDNESTED_ACQUIRE, MF1_MAGIC_AUTH, MF1_MANIPULATE_VALUE_BLOCK, MF1_NESTED_ACQUIRE, MF1_READ_EMU_BLOCK_DATA, MF1_READ_ONE_BLOCK, MF1_SET_BLOCK_ANTI_COLL_MODE, MF1_SET_DETECTION_ENABLE, MF1_SET_FIELD_OFF_DO_RESET, MF1_SET_GEN1A_MODE, MF1_SET_GEN2_MODE, MF1_SET_PRNG_TYPE, MF1_SET_WRITE_MODE, MF1_STATIC_NESTED_ACQUIRE, MF1_WRITE_EMU_BLOCK_DATA, MF1_WRITE_ONE_BLOCK, MFPLUS_COMMIT_PERSO, MFPLUS_GET_INFO, MFPLUS_WRITE_PERSO, PAC_GET_EMU_ID, PAC_SCAN, PAC_SET_EMU_ID, PAC_WRITE_TO_T55XX, PYRAMID_SCAN, RESET_DEVICE, RESET_SETTINGS, SAVE_SETTINGS, SEOS_READ_EMU_DATA, SEOS_WRITE_EMU_DATA, SEOS_WRITE_EMU_KEYS, SET_ACTIVE_SLOT, SET_ANIMATION_MODE, SET_BLE_NAME, SET_BLE_PAIRING_ENABLE, SET_BLE_PAIRING_KEY, SET_BUTTON_PRESS_CONFIG, SET_DFU_SETTINGS_VERSION, SET_LF_XTAL_TRIM, SET_LONG_BUTTON_PRESS_CONFIG, SET_SLEEP_TIMEOUT, SET_SLOT_DATA_DEFAULT, SET_SLOT_ENABLE, SET_SLOT_TAG_NICK, SET_SLOT_TAG_TYPE, SLOT_DATA_CONFIG_SAVE, ST25TA_GET_INFO, ST25TA_READ_NDEF, ST25TA_SET_CONFIG, ST25TA_WRITE_NDEF, ST25TB_GET_EMU_DATA, ST25TB_SCAN, ST25TB_SET_EMU_DATA, STANDALONE_CANARY_EVENT, STANDALONE_CLEAR_RESULT, STANDALONE_CLEAR_RESULT_FOR, STANDALONE_DISARM, STANDALONE_ESB_INJECT_LOAD, STANDALONE_GET_AVAILABLE, STANDALONE_GET_CONFIG, STANDALONE_GET_MODE, STANDALONE_GET_RESULT, STANDALONE_GET_RESULT_FOR, STANDALONE_GET_SIZES, STANDALONE_GET_STATUS, STANDALONE_RELAY_DIAG, STANDALONE_SET_CONFIG, STANDALONE_SET_MODE, STANDALONE_TRIGGER, U2F_SET_ATTESTATION, UPDATE_BL, VIKING_GET_EMU_ID, VIKING_SCAN, VIKING_SET_EMU_ID, VIKING_WRITE_TO_T55XX, WIPE_FDS (choices: ADC_GENERIC_READ, BL_INFO, BL_STAGE_BEGIN, BL_STAGE_COMMIT, BL_STAGE_COMMIT_RAW, BL_STAGE_DATA, CHANGE_DEVICE_MODE, DELETE_ALL_BLE_BONDS, DELETE_SLOT_SENSE_TYPE, DELETE_SLOT_TAG_NICK, DESFIRE_FACTORY_BLANK, DESFIRE_GET_CREDENTIAL, DESFIRE_GET_INFO, DESFIRE_GET_STATS, DESFIRE_READER_AUTH_ISO7816, DESFIRE_READER_GET_VERSION, DESFIRE_SET_CREDENTIAL, EM410X_ELECTRA_WRITE_TO_T55XX, EM410X_GET_EMU_ID, EM410X_SCAN, EM410X_SET_EMU_ID, EM410X_WRITE_TO_T55XX, EM4X05_READSNIFF, EM4X05_SCAN, ENTER_BOOTLOADER, FDS_LIST, FDS_READ, FDXB_GET_EMU_ID, FDXB_SCAN, FDXB_SET_EMU_ID, FDXB_WRITE_TO_T55XX, GET_ACTIVE_SLOT, GET_ALL_SLOT_NICKS, GET_ANIMATION_MODE, GET_APP_VERSION, GET_BATTERY_INFO, GET_BATTERY_INFO_EX, GET_BLE_NAME, GET_BLE_PAIRING_ENABLE, GET_BLE_PAIRING_KEY, GET_BOOTLOADER_VERSION, GET_BUTTON_PRESS_CONFIG, GET_DEVICE_ADDRESS, GET_DEVICE_CAPABILITIES, GET_DEVICE_CHIP_ID, GET_DEVICE_MODE, GET_DEVICE_MODEL, GET_DEVICE_SETTINGS, GET_DFU_APP_VERSION, GET_DFU_SETTINGS_VERSION, GET_ENABLED_SLOTS, GET_FREE_MEMORY, GET_GIT_VERSION, GET_LF_XTAL_TRIM, GET_LONG_BUTTON_PRESS_CONFIG, GET_SLEEP_TIMEOUT, GET_SLOT_INFO, GET_SLOT_TAG_NICK, HF14A_4_APDU_RECV, HF14A_4_APDU_SEND, HF14A_4_EMV_SCAN, HF14A_4_READER_APDU, HF14A_4_SET_ANTI_COLL, HF14A_4_STATIC_RESP, HF14A_4_STATIC_RESP_DUMP, HF14A_4_STATIC_RESP_INFO, HF14A_AUTH_TRACE, HF14A_GET_ANTI_COLL_DATA, HF14A_GET_CONFIG, HF14A_RAW, HF14A_SCAN, HF14A_SCAN_KEEP, HF14A_SET_ANTI_COLL_DATA, HF14A_SET_CONFIG, HF14A_SNIFF, HF14B_SCAN, HIDPROX_GET_EMU_ID, HIDPROX_SCAN, HIDPROX_SET_EMU_ID, HIDPROX_WRITE_TO_T55XX, HITAG2_CLEAR_NONCES, HITAG2_GET_EMU_ID, HITAG2_GET_NONCES, HITAG2_SET_EMU_ID, IDTECK_GET_EMU_ID, IDTECK_SET_EMU_ID, IDTECK_WRITE_TO_T55XX, INDALA_GET_EMU_ID, INDALA_SCAN, INDALA_SET_EMU_ID, INDALA_WRITE_TO_T55XX, IOPROX_COMPOSE_ID, IOPROX_DECODE_RAW, IOPROX_GET_EMU_ID, IOPROX_SCAN, IOPROX_SET_EMU_ID, IOPROX_WRITE_TO_T55XX, JABLOTRON_GET_EMU_ID, JABLOTRON_SCAN, JABLOTRON_SET_EMU_ID, JABLOTRON_WRITE_TO_T55XX, LF_HITAG2_CRACK, LF_HITAG2_CRYPTO_READ, LF_HITAG2_GEN_NONCES, LF_HITAG2_RAW_CAPTURE, LF_HITAG2_READ, LF_IA_ENV_ARM, LF_IA_ENV_READ, LF_IA_TRACE_CLEAR, LF_IA_TRACE_READ, LF_IA_TUNING, LF_SEARCH, LF_SNIFF, LF_T55XX_READ, LF_T55XX_WRITE, LF_XTAL_READ, LF_XTAL_START, LF_XTAL_STOP, LOGIC_ARM, LOGIC_READ, LOGIC_SPI_READ, LOGIC_STOP, LOG_CLEAR, LOG_GET_STATUS, LOG_READ, LOG_SET_LEVEL, MF0_NTAG_GET_COUNTER_DATA, MF0_NTAG_GET_DETECTION_COUNT, MF0_NTAG_GET_DETECTION_ENABLE, MF0_NTAG_GET_DETECTION_LOG, MF0_NTAG_GET_EMULATOR_CONFIG, MF0_NTAG_GET_PAGE_COUNT, MF0_NTAG_GET_SIGNATURE_DATA, MF0_NTAG_GET_UID_MAGIC_MODE, MF0_NTAG_GET_VERSION_DATA, MF0_NTAG_GET_WRITE_MODE, MF0_NTAG_READ_EMU_PAGE_DATA, MF0_NTAG_RESET_AUTH_CNT, MF0_NTAG_SET_COUNTER_DATA, MF0_NTAG_SET_DETECTION_ENABLE, MF0_NTAG_SET_SIGNATURE_DATA, MF0_NTAG_SET_UID_MAGIC_MODE, MF0_NTAG_SET_VERSION_DATA, MF0_NTAG_SET_WRITE_MODE, MF0_NTAG_WRITE_EMU_PAGE_DATA, MF0_ULC_AUTH, MF0_ULC_READ, MF0_ULC_SET_KEY, MF0_ULC_WRITE, MF1_AUTH_ONE_KEY_BLOCK, MF1_CHECK_KEYS_OF_SECTORS, MF1_CHECK_KEYS_ON_BLOCK, MF1_DARKSIDE_ACQUIRE, MF1_DETECT_NT_DIST, MF1_DETECT_PRNG, MF1_DETECT_SUPPORT, MF1_ENC_NESTED_ACQUIRE, MF1_GET_BLOCK_ANTI_COLL_MODE, MF1_GET_DETECTION_COUNT, MF1_GET_DETECTION_ENABLE, MF1_GET_DETECTION_LOG, MF1_GET_EMULATOR_CONFIG, MF1_GET_FIELD_OFF_DO_RESET, MF1_GET_GEN1A_MODE, MF1_GET_GEN2_MODE, MF1_GET_PRNG_TYPE, MF1_GET_WRITE_MODE, MF1_HARDNESTED_ACQUIRE, MF1_MAGIC_AUTH, MF1_MANIPULATE_VALUE_BLOCK, MF1_NESTED_ACQUIRE, MF1_READ_EMU_BLOCK_DATA, MF1_READ_ONE_BLOCK, MF1_SET_BLOCK_ANTI_COLL_MODE, MF1_SET_DETECTION_ENABLE, MF1_SET_FIELD_OFF_DO_RESET, MF1_SET_GEN1A_MODE, MF1_SET_GEN2_MODE, MF1_SET_PRNG_TYPE, MF1_SET_WRITE_MODE, MF1_STATIC_NESTED_ACQUIRE, MF1_WRITE_EMU_BLOCK_DATA, MF1_WRITE_ONE_BLOCK, MFPLUS_COMMIT_PERSO, MFPLUS_GET_INFO, MFPLUS_WRITE_PERSO, PAC_GET_EMU_ID, PAC_SCAN, PAC_SET_EMU_ID, PAC_WRITE_TO_T55XX, PYRAMID_SCAN, RESET_DEVICE, RESET_SETTINGS, SAVE_SETTINGS, SEOS_READ_EMU_DATA, SEOS_WRITE_EMU_DATA, SEOS_WRITE_EMU_KEYS, SET_ACTIVE_SLOT, SET_ANIMATION_MODE, SET_BLE_NAME, SET_BLE_PAIRING_ENABLE, SET_BLE_PAIRING_KEY, SET_BUTTON_PRESS_CONFIG, SET_DFU_SETTINGS_VERSION, SET_LF_XTAL_TRIM, SET_LONG_BUTTON_PRESS_CONFIG, SET_SLEEP_TIMEOUT, SET_SLOT_DATA_DEFAULT, SET_SLOT_ENABLE, SET_SLOT_TAG_NICK, SET_SLOT_TAG_TYPE, SLOT_DATA_CONFIG_SAVE, ST25TA_GET_INFO, ST25TA_READ_NDEF, ST25TA_SET_CONFIG, ST25TA_WRITE_NDEF, ST25TB_GET_EMU_DATA, ST25TB_SCAN, ST25TB_SET_EMU_DATA, STANDALONE_CANARY_EVENT, STANDALONE_CLEAR_RESULT, STANDALONE_CLEAR_RESULT_FOR, STANDALONE_DISARM, STANDALONE_ESB_INJECT_LOAD, STANDALONE_GET_AVAILABLE, STANDALONE_GET_CONFIG, STANDALONE_GET_MODE, STANDALONE_GET_RESULT, STANDALONE_GET_RESULT_FOR, STANDALONE_GET_SIZES, STANDALONE_GET_STATUS, STANDALONE_RELAY_DIAG, STANDALONE_SET_CONFIG, STANDALONE_SET_MODE, STANDALONE_TRIGGER, U2F_SET_ATTESTATION, UPDATE_BL, VIKING_GET_EMU_ID, VIKING_SCAN, VIKING_SET_EMU_ID, VIKING_WRITE_TO_T55XX, WIPE_FDS)
 - `-n`, `--num_command` — Numeric command ID: <dec>
 - `-d`, `--data` — Data to send (default: )
 - `-t`, `--timeout` — Timeout in seconds (default: 3)
@@ -1258,7 +1321,7 @@ Enable tag slot
 Set emulation tag data to default
 
 - `-s`, `--slot` — Slot Index: [1, 2, 3, 4, 5, 6, 7, 8] Default: active slot (choices: 1, 2, 3, 4, 5, 6, 7, 8)
-- `-t`, `--type` — Tag Type: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS (choices: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS; required)
+- `-t`, `--type` — Tag Type: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS, ST25TB512_AT (choices: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS, ST25TB512_AT; required)
 
 #### `hw slot list`
 
@@ -1298,12 +1361,7 @@ Store slots config & data to device flash
 Set emulation tag type
 
 - `-s`, `--slot` — Slot Index: [1, 2, 3, 4, 5, 6, 7, 8] Default: active slot (choices: 1, 2, 3, 4, 5, 6, 7, 8)
-- `-t`, `--type` — Tag Type: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS (choices: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS; required)
-
-### `hw info`
-
-Show connection, firmware, bootloader and hardware info
-
+- `-t`, `--type` — Tag Type: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS, ST25TB512_AT (choices: EM410X, EM410X_16, EM410X_32, EM410X_64, EM410X_ELECTRA, FDXB, PAC, Viking, Jablotron, HIDProx, ioProx, Pyramid, IDTECK, Indala, HITAG2, MIFARE_Mini, MIFARE_1024, MIFARE_2048, MIFARE_4096, MIFARE_PLUS_S2K, MIFARE_PLUS_S4K, MIFARE_PLUS_S2K_SL3, MIFARE_PLUS_S4K_SL3, NTAG_213, NTAG_215, NTAG_216, MF0ICU1, MF0ICU2, MF0UL11, MF0UL21, NTAG_210, NTAG_212, DESFIRE_EV1_2K, DESFIRE_EV1_4K, DESFIRE_EV1_8K, DESFIRE_EV2_2K, DESFIRE_EV2_4K, DESFIRE_EV2_8K, DESFIRE_EV3_2K, DESFIRE_EV3_4K, DESFIRE_EV3_8K, ST25TA, HF14A_4, SEOS, ST25TB512_AT; required)
 
 ### `hw u2f`
 
@@ -1969,6 +2027,28 @@ Timestamped comment
 
 Host-less standalone modes
 
+### `standalone acr122u`
+
+Result data for the acr122u mode
+
+#### `standalone acr122u clear-result`
+
+Clear acr122u result buffer
+
+
+#### `standalone acr122u get-result`
+
+Read acr122u result buffer
+
+- `-f`, `--file` — write output to file instead of stdout
+- `--raw` — dump raw bytes (no parsing)
+- `--json` — emit parsed sessions as JSON
+- `--dump` — dump every frame in each session
+- `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
+
 ### `standalone authtrace`
 
 Result data for the authtrace mode
@@ -1987,6 +2067,9 @@ Read authtrace result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone autoclone`
 
@@ -2006,6 +2089,9 @@ Read autoclone result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone clear-result`
 
@@ -2034,10 +2120,12 @@ Read or write mode-specific config
 - `--channel` — [zigbee] 802.15.4 channel 11-26, or 0 to hop over all (default 11); [esb] MHz offset from 2400, 0-100, or 255 to hop over the whole range (default 5)
 - `--channels` — [zigbee] hop only over these channels, e.g. "15,20,25" or "15,20-23" (11-26) -- instead of --channel 0's full 11-26 sweep
 - `--dwell` — [zigbee/esb] hop dwell per channel in ms (50-60000, default 500)
-- `--address` — [esb] 10-hex-char known address, prefix byte first (e.g. a paired Logitech Unifying receiver's address)
+- `--address` — [esb] 10-hex-char known address, base-first as a capture shows it (e.g. a paired Logitech Unifying receiver's address)
 - `--bitrate` — [esb] PHY bitrate (default 2m) (choices: 1m, 2m)
 - `--prefix-lo` — [esb-promisc] low end of the device-ID guess range (0-255, default 0)
 - `--prefix-hi` — [esb-promisc] high end of the device-ID guess range, inclusive (0-255, default 7)
+- `--hop` — [esb-promisc] sweep the Unifying channel set instead of one fixed channel (choices: on, off)
+- `--strict` — [esb-promisc] only log Unifying frames with a valid vendor checksum (choices: on, off)
 - `--start` — [spectrum] sweep start MHz (2400-2483, default 2400)
 - `--end` — [spectrum] sweep end MHz, inclusive (2400-2483, default 2483)
 - `--repeat` — [spectrum] ED samples per point, peak-hold (1-32, default 1); raises the odds of catching an intermittent/bursty emitter at the cost of a slower sweep
@@ -2060,6 +2148,9 @@ Read dict-check result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone disarm`
 
@@ -2084,6 +2175,9 @@ Read emul-trace result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone esb`
 
@@ -2103,6 +2197,85 @@ Read esb result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
+
+### `standalone esb-enum`
+
+Enumerate a Unifying dongle by pinging prefixes (ACK = device)
+
+- `--base` — 4-byte dongle base address (8 hex chars) (required)
+- `--prefix-lo` — first prefix to probe (default 0x00)
+- `--prefix-hi` — last prefix to probe, inclusive (default 0xFF) (default: 255)
+- `--bitrate` — PHY bitrate (default 2m) (choices: 1m, 2m; default: 2m)
+- `--timeout` — seconds to wait for the sweep (default 60) (default: 60)
+
+### `standalone esb-enum`
+
+Result data for the esb-enum mode
+
+#### `standalone esb-enum clear-result`
+
+Clear esb-enum result buffer
+
+
+#### `standalone esb-enum get-result`
+
+Read esb-enum result buffer
+
+- `-f`, `--file` — write output to file instead of stdout
+- `--raw` — dump raw bytes (no parsing)
+- `--json` — emit parsed sessions as JSON
+- `--dump` — dump every frame in each session
+- `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
+
+### `standalone esb-inject`
+
+Build and inject Unifying keystrokes for a string
+
+- `--addr` — target 10-hex-char address, base-first as a capture shows it (required)
+- `--key` — 16-byte device key (hex) (required)
+- `--text` — text to type (required)
+- `--layout` — keyboard layout (default us) (choices: us, dk; default: us)
+- `--counter` — start AES counter (at/ahead of the receiver; default 0)
+- `--bitrate` — PHY bitrate (default 2m) (choices: 1m, 2m; default: 2m)
+- `--gap` — per-frame gap in ms (default 8) (default: 8)
+- `--repeat` — whole-job repeats (default 1) (default: 1)
+
+### `standalone esb-inject`
+
+Result data for the esb-inject mode
+
+#### `standalone esb-inject clear-result`
+
+Clear esb-inject result buffer
+
+
+#### `standalone esb-inject get-result`
+
+Read esb-inject result buffer
+
+- `-f`, `--file` — write output to file instead of stdout
+- `--raw` — dump raw bytes (no parsing)
+- `--json` — emit parsed sessions as JSON
+- `--dump` — dump every frame in each session
+- `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
+
+### `standalone esb-pair`
+
+Transmit a Unifying pairing handshake (key-recovery test source)
+
+- `--device-addr` — assigned device RF address, 10 hex chars (default random)
+- `--name` — device name (default CU-TEST) (default: CU-TEST)
+- `--repeat` — retransmit the handshake N times so capture catches it (default 5) (default: 5)
+- `--bitrate` — PHY bitrate (default 2m) (choices: 1m, 2m; default: 2m)
 
 ### `standalone esb-promisc`
 
@@ -2122,6 +2295,42 @@ Read esb-promisc result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
+
+### `standalone esb-prx`
+
+Emulate a Unifying receiver: RX + decrypt keystrokes (test peer)
+
+- `--addr` — address to listen on, 10 hex chars base-first (required)
+- `--key` — 16-byte device key (hex), shared with the injector (required)
+- `--channel` — fixed channel 0..100 (default 5); esb-inject sweeps, so any works (default: 5)
+- `--hop` — hop the Unifying channel set instead of a fixed channel (choices: on, off; default: off)
+- `--ack` — ACK received frames like a real receiver (needed to answer esb-enum) (choices: on, off; default: on)
+- `--bitrate` — PHY bitrate (default 2m) (choices: 1m, 2m; default: 2m)
+
+### `standalone esb-prx`
+
+Result data for the esb-prx mode
+
+#### `standalone esb-prx clear-result`
+
+Clear esb-prx result buffer
+
+
+#### `standalone esb-prx get-result`
+
+Read esb-prx result buffer
+
+- `-f`, `--file` — write output to file instead of stdout
+- `--raw` — dump raw bytes (no parsing)
+- `--json` — emit parsed sessions as JSON
+- `--dump` — dump every frame in each session
+- `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone gdb-gateway`
 
@@ -2141,6 +2350,9 @@ Read gdb-gateway result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone get-result`
 
@@ -2151,6 +2363,9 @@ Read standalone result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone hf14a-tap-sniff`
 
@@ -2170,6 +2385,9 @@ Read hf14a-tap-sniff result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone ls`
 
@@ -2199,6 +2417,9 @@ Read nfc-canary result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone read-replay`
 
@@ -2218,6 +2439,9 @@ Read read-replay result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone relay`
 
@@ -2237,6 +2461,9 @@ Read relay result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone set-mode`
 
@@ -2265,6 +2492,9 @@ Read slot-cycle result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone spectrum`
 
@@ -2284,6 +2514,9 @@ Read spectrum result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 #### `standalone spectrum plot`
 
@@ -2331,6 +2564,9 @@ Read u2f result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone usb-net`
 
@@ -2350,6 +2586,46 @@ Read usb-net result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
+
+### `standalone zb-leave`
+
+Transmit a NWK-secured Leave to force a Zigbee device to re-pair
+
+- `--key` — 16-byte network key (hex) (required)
+- `--target` — target device short address (4 hex chars) (required)
+- `--channel` — Zigbee channel 11..26 (required)
+- `--dst-pan` — PAN id (4 hex chars) (required)
+- `--src-ieee` — spoofed source (coordinator) IEEE, 16 hex chars (required)
+- `--src` — spoofed source short address (default 0000 = coordinator) (default: 0000)
+- `--counter` — NWK frame counter, ahead of the target (default 1) (default: 1)
+- `--key-seq` — network key sequence (default 0)
+- `--repeat` — retransmit N times (default 3) (default: 3)
+- `--no-rejoin` — leave without the rejoin flag
+
+### `standalone zb-tx`
+
+Result data for the zb-tx mode
+
+#### `standalone zb-tx clear-result`
+
+Clear zb-tx result buffer
+
+
+#### `standalone zb-tx get-result`
+
+Read zb-tx result buffer
+
+- `-f`, `--file` — write output to file instead of stdout
+- `--raw` — dump raw bytes (no parsing)
+- `--json` — emit parsed sessions as JSON
+- `--dump` — dump every frame in each session
+- `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 ### `standalone zigbee`
 
@@ -2383,20 +2659,24 @@ Read zigbee result buffer
 - `--json` — emit parsed sessions as JSON
 - `--dump` — dump every frame in each session
 - `--pm3` — write each session as a Proxmark3 .trace (<prefix>-NN.trace)
+- `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
+- `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
+- `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
 
 #### `standalone zigbee hunt`
 
-Scan all channels (11-26) for activity -- rx frame counts and energy-detect peaks -- rank them, and optionally lock the mode onto the result. --lock locks a single channel (--rank N picks the Nth busiest, default 1 = busiest); --lock-top N instead hops only over the N busiest channels (less dwell time per channel than a single lock, but covers more than one).
+Scan all channels (11-26) for activity -- rx frame counts and energy-detect peaks -- rank them, and optionally lock the mode onto the result. --lock locks a single channel (--rank N picks the Nth busiest, default 1 = busiest); --lock-top N instead hops only over the N busiest channels (less dwell time per channel than a single lock, but covers more than one). --lock-top acts on its own; it does not need --lock.
 
 Requires zigbee already armed and hopping: `standalone config zigbee --channel 0` (or --channels) then `standalone trigger`.
 
 - `-t`, `--time` — scan duration in seconds (default 120) (default: 120)
 - `--lock` — after scanning, reconfigure the armed mode onto the ranked channel(s)
 - `--rank` — with --lock, lock onto the Nth busiest channel (default 1 = busiest) (default: 1)
-- `--lock-top` — with --lock, hop only over the N busiest channels instead of locking a single one
+- `--lock-top` — hop only over the N busiest channels instead of locking a single one (acts on its own, no --lock needed)
 
 #### `standalone zigbee scan`
 
 Passively list Zigbee networks seen in beacons and traffic, per channel. Arm the mode with channel 0 (hop) to cover 11-26: `standalone config zigbee --channel 0`.
 
 - `-t`, `--time` — capture duration in seconds (default 30) (default: 30)
+
