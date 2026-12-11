@@ -85,6 +85,8 @@ enum {
     SOFTWARE_DEMOD = 0x4d,
     SOFTWARE_RF_GAIN = 0x48,
     SOFTWARE_N_CONDUCTANCE = 0x88,
+    NFC_A_TX_AUTO = 0x40,
+    NFC_A_MODE = 0x3d,
 };
 
 static uint8_t dma_address;
@@ -124,7 +126,10 @@ static uint8_t spi_transfer(uint8_t value) {
             return 0;
         }
     }
-    return NRF_SPI0->RXD;
+    uint8_t rx = NRF_SPI0->RXD;
+    /* rc522.c expects READY cleared. */
+    NRF_SPI0->EVENTS_READY = 0;
+    return rx;
 }
 
 static void write_register(uint8_t reg, uint8_t value) {
@@ -349,16 +354,28 @@ bool nfcb_spi_ok(void) {
 void nfcb_close(void) {
     bool recovered = !spi_ok;
     NFCB_LOG("14b: close recovered=%d", recovered);
-    if (spi_ok) write_register(TxControlReg, RC522_FIELD_OFF);
+    if (!spi_ok) {
+        /* Lost SPI sync mid-capture: only a reader power cycle is trustworthy. */
+        nrf_gpio_pin_clear(READER_POWER);
+        bsp_delay_ms(10);
+        nrf_gpio_pin_set(READER_POWER);
+        bsp_delay_ms(10);
+        spi_ok = true;
+    }
+    write_register(CommandReg, PCD_IDLE);
+    write_register(TxControlReg, RC522_FIELD_OFF);
+    write_register(CommandReg, PCD_RESET);
+    wait_reset();
+    write_register(TxControlReg, RC522_FIELD_OFF);
+    write_register(TModeReg, 0);
+    write_register(TxAutoReg, NFC_A_TX_AUTO);
+    write_register(ModeReg, NFC_A_MODE);
+    nrf_gpio_pin_set(HF_SPI_SELECT);
     NRF_SPIM0->ENABLE = 0;
     NRF_SPI0->ENABLE = 0;
-    /* Lost SPI sync mid-capture: reset the MCU. */
     if (recovered) NVIC_SystemReset();
     g_is_reader_antenna_on = false;
     pcd_14a_reader_init();
-    /* 14A needs a full reader mode re-entry (hw mode -e, -r). */
-    tag_mode_enter();
-    reader_mode_enter();
     NFCB_LOG("14b: close done");
 }
 
