@@ -684,9 +684,17 @@ static void stb_window(void) {
             break;
         }
         if (!replied) {
-            if (stb_probe_field()) {
-                break;
-            }
+            /* Field just arrived after being absent/unknown: stay in this
+             * window and resume capture below, same as every other restart
+             * trigger. Ending the window here instead would hand control
+             * back to nfc_st25tb_radio_poll(), which picks window_us from
+             * BLE/USB state only -- never a longer slot because field just
+             * showed up -- so all this bought was a fresh rf_timeslot_run()
+             * request on the next poll, with SPIM3 capture dark for however
+             * long that grant takes. That gap is wide enough to miss the
+             * first frame (typically INITIATE) sent right after the reader
+             * raises its field. */
+            stb_probe_field();
             if (dropped && !stb_absence_pending) {
                 field_readable = false;
             }
