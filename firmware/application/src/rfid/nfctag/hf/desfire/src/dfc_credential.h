@@ -149,10 +149,12 @@ typedef struct {
     DfcFilePoolSize data_offset;
     DfcFilePoolSize data_len;
     uint16_t access_rights;
+    uint16_t additional_access_rights[DFC_MAX_ADDITIONAL_ACCESS_RIGHTS];
     uint16_t iso_file_id;
     uint8_t number;
     uint8_t type;
     uint8_t comm_settings;
+    uint8_t additional_access_rights_count;
     bool has_iso_file_id;
     // True when data_len covers the whole declared size, or every record.
     bool contents_complete;
@@ -185,7 +187,7 @@ _Static_assert(sizeof(DfcDataFileState) <= sizeof(DfcFileState), "data state mus
 _Static_assert(sizeof(DfcFileState) == 48, "transaction MAC state must bound file state");
 #endif
 #if DFC_BUILD_ROLE == DFC_ROLE_TARGET && SIZE_MAX == UINT32_MAX && DFC_ENABLE_TRANSACTION_MAC
-_Static_assert(sizeof(DfcFile) == 64, "target file layout must stay compact");
+_Static_assert(sizeof(DfcFile) == 80, "target file layout must stay compact");
 #endif
 
 #if DFC_ENABLE_SDM
@@ -244,13 +246,16 @@ typedef struct {
     uint8_t key_settings_1;
     uint8_t key_settings_2;
     uint8_t auth_command;
-    // v6 policy. If absent, supported commands are inferred from key type and generation.
+    // Command-mask policy. If absent, commands are inferred from key type and generation.
     bool has_auth_commands;
     uint8_t auth_commands;
     bool has_preferred_auth_command;
     uint8_t preferred_auth_command;
     bool has_sm_disable;
     uint8_t sm_disable;
+    // Allow application deletion with AppMasterKey authentication regardless
+    // of the PICC-level delete setting.
+    bool delete_with_app_master;
     uint8_t key_versions[DFC_MAX_KEYS];
 #if DFC_ENABLE_KEY_SETS
     uint8_t num_key_sets;
@@ -281,6 +286,11 @@ typedef struct {
     DfcGeneration generation;
     // User memory in octets, the capacity the emulated card advertises.
     uint32_t storage;
+    // Highest modeled nonvolatile allocation. Deletes do not lower this value;
+    // FormatPICC resets it so GetFreeMemory remains stable across reloads.
+    uint32_t nonvolatile_memory_high_water;
+    // Captured card families differ on whether EV2 NonFirst starts at counter zero.
+    bool ev2_nonfirst_resets_command_counter;
     // The UID itself lives on DfcCredential; this records where it came from.
     DfcUidProvenance uid_provenance;
     // Optional seven-octet GetVersion response overrides.
@@ -412,7 +422,7 @@ bool dfc_credential_init_factory(DfcCredential* credential);
 // Returns false, leaving the credential unchanged, if randomness is unavailable.
 bool dfc_credential_init_blank(DfcCredential* dfc_credential);
 
-// The singular command fields are retained for existing C callers. A v6 mask
+// The singular command fields are retained for existing C callers. A v6+ mask
 // takes precedence whenever its corresponding has_auth_commands flag is set.
 uint8_t dfc_credential_default_auth_commands(uint8_t key_settings_2, DfcGeneration generation);
 uint8_t dfc_credential_possible_auth_commands(uint8_t key_settings_2, DfcGeneration generation);
@@ -451,6 +461,15 @@ DfcApplication* dfc_credential_create_application_desfire_order(
     const uint8_t aid[3],
     uint8_t key_settings_1,
     uint8_t key_settings_2);
+DfcApplication* dfc_credential_replace_application_desfire_order(
+    DfcCredential* credential,
+    size_t app_index,
+    const uint8_t aid[3],
+    uint8_t key_settings_1,
+    uint8_t key_settings_2,
+    bool has_key_sets,
+    size_t key_set_count,
+    size_t max_key_size);
 bool dfc_credential_delete_application_at(DfcCredential* credential, size_t app_index);
 void dfc_credential_format_picc(DfcCredential* credential);
 

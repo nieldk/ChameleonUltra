@@ -18,9 +18,11 @@ void dfc_profile_default(DfcProfile* profile) {
     profile->max_apps = DFC_MAX_APPS;
     profile->max_files = DFC_MAX_FILES;
     profile->max_keys_per_app = DFC_MAX_KEYS;
-    profile->max_storage = DFC_ENABLE_STORAGE_8K ? DfcStorage8KByteCount :
-                           DFC_ENABLE_STORAGE_4K ? DfcStorage4KByteCount :
-                                                   DfcStorage2KByteCount;
+    profile->max_storage = DFC_ENABLE_STORAGE_32K ? DfcStorage32KByteCount :
+                           DFC_ENABLE_STORAGE_16K ? DfcStorage16KByteCount :
+                           DFC_ENABLE_STORAGE_8K  ? DfcStorage8KByteCount :
+                           DFC_ENABLE_STORAGE_4K  ? DfcStorage4KByteCount :
+                                                    DfcStorage2KByteCount;
     profile->supports_picc_files = false;
     profile->supported_generations = (DFC_ENABLE_GENERATION_EV1 ? DFC_PROFILE_GEN_EV1 : 0) |
                                      (DFC_ENABLE_GENERATION_EV2 ? DFC_PROFILE_GEN_EV2 : 0) |
@@ -85,7 +87,9 @@ DfcDerStatus dfc_profile_check(
 
     if((credential->card.storage == DfcStorage2KByteCount && !DFC_ENABLE_STORAGE_2K) ||
        (credential->card.storage == DfcStorage4KByteCount && !DFC_ENABLE_STORAGE_4K) ||
-       (credential->card.storage == DfcStorage8KByteCount && !DFC_ENABLE_STORAGE_8K)) {
+       (credential->card.storage == DfcStorage8KByteCount && !DFC_ENABLE_STORAGE_8K) ||
+       (credential->card.storage == DfcStorage16KByteCount && !DFC_ENABLE_STORAGE_16K) ||
+       (credential->card.storage == DfcStorage32KByteCount && !DFC_ENABLE_STORAGE_32K)) {
         say(reason, reason_cap, "storage %u not enabled", credential->card.storage);
         return DfcDerUnsupported;
     }

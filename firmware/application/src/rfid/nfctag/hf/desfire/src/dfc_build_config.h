@@ -42,6 +42,12 @@
 #ifndef DFC_ENABLE_STORAGE_8K
 #define DFC_ENABLE_STORAGE_8K DFC_PROFILE_INCLUDES_FULL_EV1
 #endif
+#ifndef DFC_ENABLE_STORAGE_16K
+#define DFC_ENABLE_STORAGE_16K DFC_PROFILE_INCLUDES_EV2
+#endif
+#ifndef DFC_ENABLE_STORAGE_32K
+#define DFC_ENABLE_STORAGE_32K DFC_PROFILE_INCLUDES_EV2
+#endif
 
 #ifndef DFC_ENABLE_AUTH_D40
 #define DFC_ENABLE_AUTH_D40 1
@@ -82,7 +88,7 @@
 #define DFC_ENABLE_SDM (DFC_BUILD_PROFILE == DFC_PROFILE_FULL_EV3)
 #endif
 #ifndef DFC_ENABLE_PROXIMITY_CHECK
-#define DFC_ENABLE_PROXIMITY_CHECK DFC_PROFILE_INCLUDES_EV3
+#define DFC_ENABLE_PROXIMITY_CHECK (DFC_PROFILE_INCLUDES_EV2 || DFC_PROFILE_INCLUDES_EV3)
 #endif
 #ifndef DFC_ENABLE_VIRTUAL_CARD
 #define DFC_ENABLE_VIRTUAL_CARD DFC_PROFILE_INCLUDES_EV2
@@ -186,8 +192,8 @@
 #if DFC_ENABLE_SDM && !DFC_ENABLE_GENERATION_EV3
 #error "Secure dynamic messaging requires EV3 generation support"
 #endif
-#if DFC_ENABLE_PROXIMITY_CHECK && !DFC_ENABLE_GENERATION_EV3
-#error "Proximity check requires EV3 generation support"
+#if DFC_ENABLE_PROXIMITY_CHECK && !DFC_ENABLE_GENERATION_EV2 && !DFC_ENABLE_GENERATION_EV3
+#error "Proximity check requires EV2 or EV3 generation support"
 #endif
 #if DFC_ENABLE_TRANSACTION_TIMER && !DFC_ENABLE_GENERATION_EV3
 #error "Transaction timer requires EV3 generation support"
@@ -212,6 +218,8 @@ enum {
     DfcStorage2KByteCount = 2048,
     DfcStorage4KByteCount = 4096,
     DfcStorage8KByteCount = 8192,
+    DfcStorage16KByteCount = 16384,
+    DfcStorage32KByteCount = 32768,
 };
 
 typedef struct {
@@ -221,6 +229,8 @@ typedef struct {
     unsigned int storage_2k                  : 1;
     unsigned int storage_4k                  : 1;
     unsigned int storage_8k                  : 1;
+    unsigned int storage_16k                 : 1;
+    unsigned int storage_32k                 : 1;
     unsigned int ev2_secure_messaging        : 1;
     unsigned int iso7816                     : 1;
     unsigned int transaction_mac             : 1;
@@ -250,6 +260,8 @@ static inline DfcBuildCapabilities dfc_build_capabilities(void) {
         .storage_2k = DFC_ENABLE_STORAGE_2K,
         .storage_4k = DFC_ENABLE_STORAGE_4K,
         .storage_8k = DFC_ENABLE_STORAGE_8K,
+        .storage_16k = DFC_ENABLE_STORAGE_16K,
+        .storage_32k = DFC_ENABLE_STORAGE_32K,
         .ev2_secure_messaging = DFC_ENABLE_EV2_SECURE_MESSAGING,
         .iso7816 = DFC_ENABLE_ISO7816,
         .transaction_mac = DFC_ENABLE_TRANSACTION_MAC,

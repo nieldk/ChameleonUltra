@@ -16,10 +16,12 @@ enum {
     TransactionValueHeaderLength = 6,
     TransactionClearRecordHeaderLength = 2,
     TransactionReaderIdHeaderLength = 1 + DFC_TRANSACTION_READER_ID_LENGTH,
+    TransactionAuthenticatedReaderIdLength =
+        1 + DFC_TRANSACTION_READER_ID_LENGTH + DFC_TRANSACTION_READER_ID_LENGTH,
 };
 
 typedef struct {
-    uint8_t header[TransactionReaderIdHeaderLength];
+    uint8_t header[TransactionAuthenticatedReaderIdLength];
     size_t header_length;
     const uint8_t* data;
     size_t data_length;
@@ -121,8 +123,8 @@ bool dfc_transaction_mac_input_can_add_reader_id(
     return input_has_capacity(
         input_capacity,
         input_length,
-        TransactionReaderIdHeaderLength,
-        authenticated ? DFC_TRANSACTION_READER_ID_LENGTH : 0);
+        authenticated ? TransactionAuthenticatedReaderIdLength : TransactionReaderIdHeaderLength,
+        0);
 }
 
 static void write_uint24_le(uint8_t output[3], uint32_t value) {
@@ -206,11 +208,15 @@ static bool entry_reader_id(
     if(!entry || !current_reader_id) return false;
     *entry = (TransactionMacEntry){
         .header = {DFC_CMD_COMMIT_READER_ID},
-        .header_length = TransactionReaderIdHeaderLength,
-        .data = encrypted_previous_reader_id,
-        .data_length = encrypted_previous_reader_id ? DFC_TRANSACTION_READER_ID_LENGTH : 0,
+        .header_length = encrypted_previous_reader_id ? TransactionAuthenticatedReaderIdLength :
+                                                        TransactionReaderIdHeaderLength,
     };
     memcpy(entry->header + 1, current_reader_id, DFC_TRANSACTION_READER_ID_LENGTH);
+    if(encrypted_previous_reader_id)
+        memcpy(
+            entry->header + TransactionReaderIdHeaderLength,
+            encrypted_previous_reader_id,
+            DFC_TRANSACTION_READER_ID_LENGTH);
     return true;
 }
 
@@ -338,7 +344,7 @@ static bool accumulator_add_segments(
 static bool accumulator_add_entry(
     DfcTransactionMacAccumulator* accumulator,
     const TransactionMacEntry* entry) {
-    uint8_t padded_header[2 * DFC_AES_KEY_LENGTH] = {0};
+    uint8_t padded_header[3 * DFC_AES_KEY_LENGTH] = {0};
     static const uint8_t zero_padding[DFC_AES_KEY_LENGTH] = {0};
     size_t padded_header_length;
     size_t padded_data_length;
@@ -383,7 +389,11 @@ bool dfc_transaction_mac_accumulator_add_zero_data(
     uint8_t padded_header[DFC_AES_KEY_LENGTH] = {0};
     memcpy(padded_header, entry.header, entry.header_length);
     size_t padded_data_length;
-    if(!padded_length(data_length, &padded_data_length)) return false;
+    if(!padded_length(data_length, &padded_data_length)) {
+        dfc_secure_wipe(&entry, sizeof(entry));
+        dfc_secure_wipe(padded_header, sizeof(padded_header));
+        return false;
+    }
     DfcCryptoSegment segment = {.data = padded_header, .length = sizeof(padded_header)};
     bool ok = accumulator_add_segments_and_zeroes(accumulator, &segment, 1, padded_data_length);
     dfc_secure_wipe(&entry, sizeof(entry));

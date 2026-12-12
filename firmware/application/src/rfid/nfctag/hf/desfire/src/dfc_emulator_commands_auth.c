@@ -10,6 +10,14 @@
 #define emulator_num_keys            dfc_emulator_num_keys
 #define d40_receive_plain            dfc_emulator_d40_receive_plain
 
+static bool authentication_family_disabled(DfcEmulator* emulator, uint8_t cipher) {
+    uint8_t disabled = dfc_emulator_effective_sm_disable(emulator);
+    if(cipher == DFC_CMD_AUTHENTICATE_LEGACY) return (disabled & DFC_SM_DISABLE_D40) != 0;
+    if(cipher == DFC_CMD_AUTHENTICATE_ISO || cipher == DFC_CMD_AUTHENTICATE_AES)
+        return (disabled & DFC_SM_DISABLE_EV1) != 0;
+    return false;
+}
+
 static void
     reject_authentication_start(DfcEmulator* emulator, DfcByteBuf* tx_buffer, uint8_t status) {
     dfc_emulator_clear_active_authentication(emulator);
@@ -64,13 +72,15 @@ bool dfc_emulator_command_authenticate_ev2_start(
         reject_authentication_start(emulator, tx_buffer, DFC_STATUS_ILLEGAL_COMMAND_CODE);
         return true;
     }
+    // Accept a longer PCDcap2 when LenCap is consistent. Only LenCap bytes are
+    // interpreted, so reject a message that is too short, not one that is longer.
     if((non_first && apdu_len != 2) || (!non_first && apdu_len < 3) ||
-       (!non_first && apdu_len != (size_t)3 + apdu[2])) {
+       (!non_first && apdu_len < (size_t)3 + apdu[2])) {
         reject_authentication_start(emulator, tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return true;
     }
     if(non_first && !emulator->ev2_session_active) {
-        reject_authentication_start(emulator, tx_buffer, DFC_STATUS_AUTHENTICATION_ERR);
+        reject_authentication_start(emulator, tx_buffer, DFC_STATUS_PERMISSION_DENIED);
         return true;
     }
     uint8_t key_no = apdu[1];
@@ -80,11 +90,24 @@ bool dfc_emulator_command_authenticate_ev2_start(
         return true;
     }
 #endif
-    if(!dfc_emulator_command_is_available_authentication_key(emulator, key_no) ||
-       !emulator_accepts_auth_cipher(
-           emulator,
-           non_first ? DFC_CMD_AUTHENTICATE_EV2_NON_FIRST : DFC_CMD_AUTHENTICATE_EV2_FIRST)) {
+    if(!dfc_emulator_command_is_available_authentication_key(emulator, key_no)) {
         reject_authentication_start(emulator, tx_buffer, DFC_STATUS_NO_SUCH_KEY);
+        return true;
+    }
+    bool accepts_cipher = emulator_accepts_auth_cipher(
+        emulator, non_first ? DFC_CMD_AUTHENTICATE_EV2_NON_FIRST : DFC_CMD_AUTHENTICATE_EV2_FIRST);
+    if((key_no & 0x80u) != 0) {
+        DfcApplication* auth_app = dfc_emulator_authentication_app(emulator, key_no);
+        uint8_t required = non_first ? DFC_AUTH_COMMAND_EV2_NON_FIRST : DFC_AUTH_COMMAND_EV2_FIRST;
+        accepts_cipher =
+            auth_app &&
+            (dfc_credential_app_auth_commands(emulator->credential, auth_app) & required) != 0;
+    }
+    if(!accepts_cipher) {
+        // The key exists but is not an AES key: wrong key type for EV2
+        // authentication is AUTHENTICATION_ERROR, distinct from NO_SUCH_KEY for
+        // a key number that does not exist. The native path does the same.
+        reject_authentication_start(emulator, tx_buffer, DFC_STATUS_AUTHENTICATION_ERR);
         return true;
     }
 
@@ -188,7 +211,7 @@ void dfc_emulator_command_authenticate_ev2_continuation(
     }
     if(apdu_len != 1 + DFC_EV2_AUTHENTICATION_RESPONSE_LENGTH) {
         fail_pending_ev2_authentication(emulator);
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_AUTHENTICATION_ERR);
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return;
     }
     Ev2ContinuationSecrets secrets;
@@ -288,7 +311,11 @@ void dfc_emulator_command_authenticate_ev2_continuation(
             sizeof(emulator->ev2_reader_capabilities));
     }
     emulator->ev2_session_active = true;
-    emulator->ev2_command_counter = 0;
+    // Captured EV3 families disagree here. The credential records the measured
+    // card behavior explicitly rather than inferring it from storage capacity.
+    if(!emulator->ev2_authentication_non_first ||
+       emulator->credential->card.ev2_nonfirst_resets_command_counter)
+        emulator->ev2_command_counter = 0;
     dfc_emulator_commit_auth_family(emulator, DfcEmulatorAuthFamilyEv2);
     dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_OK);
     dfc_bytebuf_append_bytes(tx_buffer, secrets.response, response_len);
@@ -380,17 +407,32 @@ void dfc_emulator_command_authenticate_step1(
     }
 #endif
 
-    if(key_no >= emulator_num_keys(emulator)) {
+    if(!dfc_emulator_command_is_available_authentication_key(emulator, key_no)) {
         DFC_LOG_W(TAG, "Authenticate: key_no %u beyond the key count", key_no);
         reject_authentication_start(emulator, tx_buffer, DFC_STATUS_NO_SUCH_KEY);
         return;
     }
-    if(!emulator_accepts_auth_cipher(emulator, cipher)) {
+    bool accepts_cipher = emulator_accepts_auth_cipher(emulator, cipher);
+    if((key_no & 0x80u) != 0) {
+        DfcApplication* auth_app = dfc_emulator_authentication_app(emulator, key_no);
+        uint8_t required = cipher == DFC_CMD_AUTHENTICATE_LEGACY ? DFC_AUTH_COMMAND_D40 :
+                           cipher == DFC_CMD_AUTHENTICATE_ISO    ? DFC_AUTH_COMMAND_ISO_NATIVE :
+                           cipher == DFC_CMD_AUTHENTICATE_AES    ? DFC_AUTH_COMMAND_AES :
+                                                                   0;
+        accepts_cipher =
+            auth_app && required != 0 &&
+            (dfc_credential_app_auth_commands(emulator->credential, auth_app) & required) != 0;
+    }
+    if(!accepts_cipher) {
         // A handshake the key type does not answer is an authentication failure,
         // not a missing key: the two statuses say different things and the key
         // number here is perfectly valid.
         DFC_LOG_W(TAG, "Authenticate: cipher %02X not this key type's", cipher);
-        reject_authentication_start(emulator, tx_buffer, DFC_STATUS_AUTHENTICATION_ERR);
+        reject_authentication_start(
+            emulator,
+            tx_buffer,
+            authentication_family_disabled(emulator, cipher) ? DFC_STATUS_PERMISSION_DENIED :
+                                                               DFC_STATUS_AUTHENTICATION_ERR);
         return;
     }
 

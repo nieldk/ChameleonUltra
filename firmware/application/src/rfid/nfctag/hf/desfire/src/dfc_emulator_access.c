@@ -17,25 +17,25 @@ bool dfc_emulator_access_nibble_allows(const DfcEmulator* emulator, uint8_t nibb
 }
 
 static bool file_access_nibbles(
-    const DfcFile* file,
+    uint16_t access_rights,
     DfcFileAccess access,
     uint8_t* primary,
     uint8_t* alternate) {
     *alternate = DFC_ACCESS_DENY;
     switch(access) {
     case DfcFileAccessRead:
-        *primary = dfc_access_nibble(file->access_rights, 12);
-        *alternate = dfc_access_nibble(file->access_rights, 4);
+        *primary = dfc_access_nibble(access_rights, 12);
+        *alternate = dfc_access_nibble(access_rights, 4);
         break;
     case DfcFileAccessWrite:
-        *primary = dfc_access_nibble(file->access_rights, 8);
-        *alternate = dfc_access_nibble(file->access_rights, 4);
+        *primary = dfc_access_nibble(access_rights, 8);
+        *alternate = dfc_access_nibble(access_rights, 4);
         break;
     case DfcFileAccessReadWrite:
-        *primary = dfc_access_nibble(file->access_rights, 4);
+        *primary = dfc_access_nibble(access_rights, 4);
         break;
     case DfcFileAccessChange:
-        *primary = dfc_access_nibble(file->access_rights, 0);
+        *primary = dfc_access_nibble(access_rights, 0);
         break;
     default:
         return false;
@@ -49,10 +49,27 @@ bool dfc_emulator_file_access_allowed(
     DfcFileAccess access) {
     uint8_t primary;
     uint8_t alternate;
-    if(!file_access_nibbles(file, access, &primary, &alternate)) return false;
-
-    return dfc_emulator_access_nibble_allows(emulator, primary) ||
-           dfc_emulator_access_nibble_allows(emulator, alternate);
+    uint8_t key_prefix = emulator->selected_secondary_application &&
+                                 file->app_index == emulator->selected_secondary_app_index ?
+                             0x80u :
+                             0;
+    if(!file_access_nibbles(file->access_rights, access, &primary, &alternate)) return false;
+    if(dfc_emulator_access_nibble_allows(
+           emulator, primary < DFC_ACCESS_FREE ? (uint8_t)(primary | key_prefix) : primary) ||
+       dfc_emulator_access_nibble_allows(
+           emulator, alternate < DFC_ACCESS_FREE ? (uint8_t)(alternate | key_prefix) : alternate))
+        return true;
+    for(size_t i = 0; i < file->additional_access_rights_count; i++) {
+        if(!file_access_nibbles(file->additional_access_rights[i], access, &primary, &alternate))
+            return false;
+        if(dfc_emulator_access_nibble_allows(
+               emulator, primary < DFC_ACCESS_FREE ? (uint8_t)(primary | key_prefix) : primary) ||
+           dfc_emulator_access_nibble_allows(
+               emulator,
+               alternate < DFC_ACCESS_FREE ? (uint8_t)(alternate | key_prefix) : alternate))
+            return true;
+    }
+    return false;
 }
 
 uint8_t dfc_emulator_file_effective_comm_settings_for_rights(
@@ -69,20 +86,27 @@ uint8_t dfc_emulator_file_effective_comm_settings_for_rights(
 #endif
         ;
     if(!authenticated) return configured_comm;
-    const uint8_t nibbles[3] = {
-        read ? dfc_access_nibble(file->access_rights, 12) : DFC_ACCESS_DENY,
-        write ? dfc_access_nibble(file->access_rights, 8) : DFC_ACCESS_DENY,
-        rw ? dfc_access_nibble(file->access_rights, 4) : DFC_ACCESS_DENY,
-    };
     bool free_access = false;
     bool authenticated_access = false;
-    for(size_t i = 0; i < 3; i++) {
-        if(nibbles[i] == DFC_ACCESS_FREE)
-            free_access = true;
-        else if(
-            nibbles[i] < DFC_ACCESS_FREE &&
-            dfc_emulator_is_authenticated_with_key(emulator, nibbles[i]))
-            authenticated_access = true;
+    uint8_t key_prefix = emulator->selected_secondary_application &&
+                                 file->app_index == emulator->selected_secondary_app_index ?
+                             0x80u :
+                             0;
+    for(size_t set = 0; set <= file->additional_access_rights_count; set++) {
+        uint16_t rights = set == 0 ? file->access_rights : file->additional_access_rights[set - 1];
+        const uint8_t nibbles[3] = {
+            read ? dfc_access_nibble(rights, 12) : DFC_ACCESS_DENY,
+            write ? dfc_access_nibble(rights, 8) : DFC_ACCESS_DENY,
+            rw ? dfc_access_nibble(rights, 4) : DFC_ACCESS_DENY,
+        };
+        for(size_t i = 0; i < 3; i++) {
+            if(nibbles[i] == DFC_ACCESS_FREE)
+                free_access = true;
+            else if(
+                nibbles[i] < DFC_ACCESS_FREE && dfc_emulator_is_authenticated_with_key(
+                                                    emulator, (uint8_t)(nibbles[i] | key_prefix)))
+                authenticated_access = true;
+        }
     }
     return free_access && !authenticated_access ? DFC_COMM_PLAIN : configured_comm;
 }
@@ -90,8 +114,25 @@ uint8_t dfc_emulator_file_effective_comm_settings_for_rights(
 bool dfc_emulator_file_access_is_free(const DfcFile* file, DfcFileAccess access) {
     uint8_t primary;
     uint8_t alternate;
-    if(!file_access_nibbles(file, access, &primary, &alternate)) return false;
-    return primary == DFC_ACCESS_FREE || alternate == DFC_ACCESS_FREE;
+    if(!file_access_nibbles(file->access_rights, access, &primary, &alternate)) return false;
+    if(primary == DFC_ACCESS_FREE || alternate == DFC_ACCESS_FREE) return true;
+    for(size_t i = 0; i < file->additional_access_rights_count; i++) {
+        if(!file_access_nibbles(file->additional_access_rights[i], access, &primary, &alternate))
+            return false;
+        if(primary == DFC_ACCESS_FREE || alternate == DFC_ACCESS_FREE) return true;
+    }
+    return false;
+}
+
+bool dfc_emulator_file_access_can_authenticate(const DfcFile* file, DfcFileAccess access) {
+    uint8_t primary;
+    uint8_t alternate;
+    for(size_t set = 0; set <= file->additional_access_rights_count; set++) {
+        uint16_t rights = set == 0 ? file->access_rights : file->additional_access_rights[set - 1];
+        if(!file_access_nibbles(rights, access, &primary, &alternate)) return false;
+        if(primary < DFC_ACCESS_FREE || alternate < DFC_ACCESS_FREE) return true;
+    }
+    return false;
 }
 
 uint8_t dfc_emulator_file_effective_comm_settings(
@@ -111,13 +152,23 @@ uint8_t dfc_emulator_file_effective_comm_settings(
     if(!authenticated) return configured_comm;
     uint8_t primary;
     uint8_t alternate;
-    if(!file_access_nibbles(file, access, &primary, &alternate)) return configured_comm;
-
-    bool free_access = primary == DFC_ACCESS_FREE || alternate == DFC_ACCESS_FREE;
-    bool authenticated_access =
-        (primary < DFC_ACCESS_FREE && dfc_emulator_is_authenticated_with_key(emulator, primary)) ||
-        (alternate < DFC_ACCESS_FREE &&
-         dfc_emulator_is_authenticated_with_key(emulator, alternate));
+    bool free_access = false;
+    bool authenticated_access = false;
+    uint8_t key_prefix = emulator->selected_secondary_application &&
+                                 file->app_index == emulator->selected_secondary_app_index ?
+                             0x80u :
+                             0;
+    for(size_t set = 0; set <= file->additional_access_rights_count; set++) {
+        uint16_t rights = set == 0 ? file->access_rights : file->additional_access_rights[set - 1];
+        if(!file_access_nibbles(rights, access, &primary, &alternate)) return configured_comm;
+        free_access = free_access || primary == DFC_ACCESS_FREE || alternate == DFC_ACCESS_FREE;
+        authenticated_access =
+            authenticated_access ||
+            (primary < DFC_ACCESS_FREE &&
+             dfc_emulator_is_authenticated_with_key(emulator, (uint8_t)(primary | key_prefix))) ||
+            (alternate < DFC_ACCESS_FREE &&
+             dfc_emulator_is_authenticated_with_key(emulator, (uint8_t)(alternate | key_prefix)));
+    }
     return free_access && !authenticated_access ? DFC_COMM_PLAIN : configured_comm;
 }
 

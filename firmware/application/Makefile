@@ -660,10 +660,19 @@ endif
 # Ceiling is the _Static_assert in nfc_desfire.c: slot record must fit one
 # 8192B FDS page (8136B after record overhead). x86-64 host build at these
 # limits (size_t is 8B here, 4B on the real target, so this over-estimates):
-# EV3 credential 2716B (dfc-core 2.0.0, down from 4488B on v2 Unreleased --
-# tagged-union file state and pooled key-set metadata both shrank it further),
-# record ~2772B, ~5364B spare. Re-check on an ARM build once a toolchain is
-# available.
+# EV3 credential 2860B (dfc-core 2.1.0, up from 2716B on 2.0.0 -- DfcFile grew
+# 64->80B for additional access-right sets, DfcCard and DfcApplication each
+# gained a few scalar fields), record ~2916B, ~5220B spare. Re-check on an ARM
+# build once a toolchain is available.
+#
+# dfc-core 2.1.0's credential format version advanced to 7 (readers still
+# accept 4 through 7, writers now emit 7) and DfcFile's layout changed size,
+# which changes sizeof(DfcCredential) and so the persisted slot record layout:
+# existing saved DESFire slots will not match on first boot after this update
+# and nfc_desfire.c's own size check (cred_size == sizeof(DfcCredential))
+# resets them to defaults rather than misreading them. Not data corruption,
+# but it is data loss -- flag it before this ships somewhere people rely on
+# saved slots surviving an update.
 CFLAGS += -DDFC_KEY_POOL_SIZE=448
 CFLAGS += -DDFC_MAX_APPS=4 -DDFC_MAX_KEYS=14 -DDFC_MAX_FILES=8
 CFLAGS += -DDFC_FILE_POOL_SIZE=1024 -DDFC_MAX_FILE_DATA=1024

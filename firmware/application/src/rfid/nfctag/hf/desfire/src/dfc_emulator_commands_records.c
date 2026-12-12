@@ -13,8 +13,7 @@ void dfc_emulator_command_write_record(
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return;
     }
-    DfcFile* file = dfc_credential_find_file_in_app(
-        emulator->credential, emulator->selected_app_index, apdu[1]);
+    DfcFile* file = dfc_emulator_find_selected_file(emulator, apdu[1], NULL);
     if(!file ||
        (file->type != DFC_FILE_TYPE_LINEAR_RECORD && file->type != DFC_FILE_TYPE_CYCLIC_RECORD)) {
         dfc_bytebuf_append_byte(
@@ -35,6 +34,10 @@ void dfc_emulator_command_write_record(
 
     uint32_t offset = read_uint24_le(apdu + 2);
     uint32_t write_len = read_uint24_le(apdu + 5);
+    if(write_len == 0) {
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PARAMETER_ERROR);
+        return;
+    }
     uint8_t comm = dfc_emulator_file_effective_comm_settings(
         emulator, file, DfcFileAccessWrite, file->comm_settings);
     const uint8_t* record_data = NULL;
@@ -167,8 +170,7 @@ void dfc_emulator_command_update_record(
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return;
     }
-    DfcFile* file = dfc_credential_find_file_in_app(
-        emulator->credential, emulator->selected_app_index, apdu[1]);
+    DfcFile* file = dfc_emulator_find_selected_file(emulator, apdu[1], NULL);
     if(!file ||
        (file->type != DFC_FILE_TYPE_LINEAR_RECORD && file->type != DFC_FILE_TYPE_CYCLIC_RECORD)) {
         dfc_bytebuf_append_byte(
@@ -280,8 +282,7 @@ void dfc_emulator_command_clear_record_file(
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return;
     }
-    DfcFile* file = dfc_credential_find_file_in_app(
-        emulator->credential, emulator->selected_app_index, apdu[1]);
+    DfcFile* file = dfc_emulator_find_selected_file(emulator, apdu[1], NULL);
     if(!file ||
        (file->type != DFC_FILE_TYPE_LINEAR_RECORD && file->type != DFC_FILE_TYPE_CYCLIC_RECORD)) {
         dfc_bytebuf_append_byte(
@@ -312,11 +313,6 @@ void dfc_emulator_command_clear_record_file(
     if(!dfc_emulator_command_transaction_snapshot_begin(emulator) ||
        !dfc_emulator_transaction_snapshot_capture_file(emulator, file_index)) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_OUT_OF_EEPROM);
-        return;
-    }
-    if(dfc_emulator_command_transaction_record_operation(emulator, file) !=
-       RecordTransactionNone) {
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PERMISSION_DENIED);
         return;
     }
 #if DFC_ENABLE_TRANSACTION_MAC

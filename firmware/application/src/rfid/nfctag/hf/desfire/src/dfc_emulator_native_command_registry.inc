@@ -72,12 +72,12 @@ DFC_NATIVE_COMMAND(DFC_CMD_GET_CARD_UID)
         handle_get_card_uid(emulator, tx_buffer);
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_SELECT_APPLICATION)
-        if(buffer_len != 4) {
+        if(buffer_len != 4 && buffer_len != 7) {
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
             return true;
         }
 
-        dfc_emulator_command_select_application(emulator, buffer, tx_buffer, dfc);
+        dfc_emulator_command_select_application(emulator, buffer, buffer_len, tx_buffer, dfc);
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_GET_KEY_SETTINGS)
         if(buffer_len < 1 ||
@@ -154,8 +154,15 @@ DFC_NATIVE_COMMAND(DFC_CMD_CREATE_APPLICATION)
         dfc_emulator_command_create_application(emulator, buffer, buffer_len, tx_buffer);
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_DELETE_APPLICATION)
-        if(buffer_len < 4) return false;
-        dfc_emulator_command_delete_application(emulator, buffer, tx_buffer);
+        if(buffer_len != 4
+#if DFC_ENABLE_DELEGATED_APPLICATIONS
+           && buffer_len != 4 + DFC_WIRE_MAC_LENGTH
+#endif
+        ) {
+            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
+            return true;
+        }
+        dfc_emulator_command_delete_application(emulator, buffer, buffer_len, tx_buffer);
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_FORMAT_PICC)
         dfc_emulator_command_format_picc(emulator, buffer_len, tx_buffer);
@@ -214,7 +221,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_CREATE_BACKUP_DATA_FILE)
         return true;
 #endif
 DFC_NATIVE_COMMAND(DFC_CMD_CREATE_VALUE_FILE)
-        if(buffer_len < 18) {
+        if(buffer_len != 18) {
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
             return true;
         }
@@ -271,18 +278,29 @@ DFC_NATIVE_COMMAND(DFC_CMD_DEBIT)
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_COMMIT_TRANSACTION)
         if(!require_selected_application(emulator, tx_buffer)) return true;
-        // The option byte is optional; 00 (no transaction MAC returned) is as
-        // valid as 01 (measured: CommitTransaction with option 00 answers 0C).
-        if(buffer_len > 2 || (buffer_len == 2 && buffer[1] != 0 &&
-                              buffer[1] != DFC_TRANSACTION_COMMIT_RETURN_MAC_OPTION)) {
+        // EV2 and EV3 accept one option byte whose low bit requests a transaction
+        // MAC. EV1 rejects any payload, and reserved option bits are invalid.
+        if(buffer_len > 2) {
             dfc_emulator_command_clear_selected_app_pending_values(emulator);
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
             return true;
         }
-        dfc_emulator_command_commit_transaction(
-            emulator,
-            buffer_len == 2 && buffer[1] == DFC_TRANSACTION_COMMIT_RETURN_MAC_OPTION,
-            tx_buffer);
+        bool commit_return_mac = false;
+        if(buffer_len == 2) {
+            if(emulator->credential->card.generation >= DfcGenerationEv2) {
+                if((buffer[1] & (uint8_t)~DFC_TRANSACTION_COMMIT_RETURN_MAC_OPTION) != 0) {
+                    dfc_emulator_command_clear_selected_app_pending_values(emulator);
+                    dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PARAMETER_ERROR);
+                    return true;
+                }
+                commit_return_mac = (buffer[1] & DFC_TRANSACTION_COMMIT_RETURN_MAC_OPTION) != 0;
+            } else {
+                dfc_emulator_command_clear_selected_app_pending_values(emulator);
+                dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
+                return true;
+            }
+        }
+        dfc_emulator_command_commit_transaction(emulator, commit_return_mac, tx_buffer);
         return true;
 #if DFC_ENABLE_TRANSACTION_MAC
 DFC_NATIVE_COMMAND(DFC_CMD_CREATE_TRANSACTION_MAC_FILE)
@@ -357,15 +375,6 @@ DFC_NATIVE_COMMAND(DFC_CMD_ADDITIONAL_FRAME)
             emulator->awaiting_step2) {
             dfc_emulator_command_authenticate_step2(emulator, buffer, buffer_len, tx_buffer, dfc);
         } else if(emulator->get_version_frame != 0) {
-            if(dfc_emulator_native_authentication_active(emulator)) {
-                if(!dfc_secure_messaging_update_ev1_command(
-                       emulator->secure_messaging, cmd, buffer + 1, buffer_len - 1)) {
-                    dfc_emulator_command_clear_pending_chain(emulator);
-                    dfc_emulator_reset_session(emulator);
-                    dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_INTEGRITY_ERROR);
-                    return true;
-                }
-            }
             if(buffer_len != 1) {
                 dfc_emulator_command_clear_pending_chain(emulator);
                 dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);

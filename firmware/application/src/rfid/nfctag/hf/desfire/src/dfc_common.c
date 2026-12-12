@@ -116,7 +116,8 @@ uint16_t dfc_crc16_iso14443_extend(uint16_t crc, const uint8_t* data, size_t len
     for(size_t i = 0; i < length; i++) {
         uint8_t byte = data[i] ^ (crc & 0xFF);
         byte ^= byte << 4;
-        crc = (crc >> 8) ^ ((uint16_t)byte << 8) ^ ((uint16_t)byte << 3) ^ ((uint16_t)byte >> 4);
+        crc = (uint16_t)((crc >> 8) ^ ((uint16_t)byte << 8) ^ ((uint16_t)byte << 3) ^
+                         ((uint16_t)byte >> 4));
     }
     return crc;
 }

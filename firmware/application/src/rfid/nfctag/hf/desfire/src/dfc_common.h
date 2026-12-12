@@ -13,21 +13,23 @@
 #include "dfc_crypto.h"
 
 // DESFire native command bytes used by this app
-#define DFC_CMD_AUTHENTICATE_LEGACY          0x0A
-#define DFC_CMD_AUTHENTICATE_ISO             0x1A
-#define DFC_CMD_AUTHENTICATE_AES             0xAA
-#define DFC_CMD_AUTHENTICATE_EV2_FIRST       0x71
-#define DFC_CMD_AUTHENTICATE_EV2_NON_FIRST   0x77
-#define DFC_AUTH_COMMAND_D40                 (1u << 0)
-#define DFC_AUTH_COMMAND_ISO_NATIVE          (1u << 1)
-#define DFC_AUTH_COMMAND_AES                 (1u << 2)
-#define DFC_AUTH_COMMAND_EV2_FIRST           (1u << 3)
-#define DFC_AUTH_COMMAND_EV2_NON_FIRST       (1u << 4)
-#define DFC_AUTH_COMMAND_ISO7816             (1u << 5)
-#define DFC_AUTH_COMMAND_ALL                 ((1u << 6) - 1u)
-#define DFC_SM_DISABLE_D40                   (1u << 0)
-#define DFC_SM_DISABLE_EV1                   (1u << 1)
-#define DFC_SM_DISABLE_EV2_CHAINED_WRITE     (1u << 2)
+#define DFC_CMD_AUTHENTICATE_LEGACY        0x0A
+#define DFC_CMD_AUTHENTICATE_ISO           0x1A
+#define DFC_CMD_AUTHENTICATE_AES           0xAA
+#define DFC_CMD_AUTHENTICATE_EV2_FIRST     0x71
+#define DFC_CMD_AUTHENTICATE_EV2_NON_FIRST 0x77
+#define DFC_AUTH_COMMAND_D40               (1u << 0)
+#define DFC_AUTH_COMMAND_ISO_NATIVE        (1u << 1)
+#define DFC_AUTH_COMMAND_AES               (1u << 2)
+#define DFC_AUTH_COMMAND_EV2_FIRST         (1u << 3)
+#define DFC_AUTH_COMMAND_EV2_NON_FIRST     (1u << 4)
+#define DFC_AUTH_COMMAND_ISO7816           (1u << 5)
+#define DFC_AUTH_COMMAND_ALL               ((1u << 6) - 1u)
+#define DFC_SM_DISABLE_D40                 (1u << 0)
+#define DFC_SM_DISABLE_EV1                 (1u << 1)
+#define DFC_SM_DISABLE_EV2_CHAINED_WRITE   (1u << 2)
+#define DFC_SM_DISABLE_VALID_MASK \
+    (DFC_SM_DISABLE_D40 | DFC_SM_DISABLE_EV1 | DFC_SM_DISABLE_EV2_CHAINED_WRITE)
 #define DFC_CMD_ADDITIONAL_FRAME             0xAF
 #define DFC_CMD_CHANGE_KEY_SETTINGS          0x54
 #define DFC_CMD_GET_VERSION                  0x60
@@ -157,23 +159,30 @@ extern const uint8_t DFC_ISO_AID[7];
 
 #define DFC_STATUS_OK                     0x00
 #define DFC_STATUS_NO_CHANGES             0x0C
-#define DFC_STATUS_PROXIMITY_KEY_DISABLED 0x0B
+#define DFC_STATUS_UNEXPECTED_COMMAND     0x0B
+#define DFC_STATUS_PROXIMITY_KEY_DISABLED DFC_STATUS_UNEXPECTED_COMMAND
 #define DFC_STATUS_OUT_OF_EEPROM          0x0E
 #define DFC_STATUS_ILLEGAL_COMMAND_CODE   0x1C // command code not supported/recognized
 #define DFC_STATUS_INTEGRITY_ERROR        0x1E
 #define DFC_STATUS_NO_SUCH_KEY            0x40
 #define DFC_STATUS_LENGTH_ERROR           0x7E
-#define DFC_STATUS_SPECIAL_SUCCESS        0x90
-#define DFC_STATUS_PERMISSION_DENIED      0x9D
-#define DFC_STATUS_PARAMETER_ERROR        0x9E
-#define DFC_STATUS_APPLICATION_NOT_FOUND  0xA0
-#define DFC_STATUS_AUTHENTICATION_ERR     0xAE
-#define DFC_STATUS_BOUNDARY_ERROR         0xBE
-#define DFC_STATUS_COMMAND_ABORTED        0xCA
-#define DFC_STATUS_COUNT_ERROR            0xCE
-#define DFC_STATUS_DUPLICATE_ERROR        0xDE
-#define DFC_STATUS_MEMORY_ERROR           0xEE
-#define DFC_STATUS_FILE_NOT_FOUND         0xF0
+
+// Proximity Check / Originality Check response codes. Some share a byte value
+// with a general status code but are distinct in the PC namespace.
+#define DFC_PC_STATUS_ERR_CMD_INVALID    0x0B // ErrCmdInvalid: command not valid in state
+#define DFC_PC_STATUS_ERR_FORMAT         0x0C // ErrFormat: command format incorrect
+#define DFC_PC_STATUS_ERR_OVERFLOW       0x07 // ErrCmdOverflow: too many commands/bytes
+#define DFC_STATUS_SPECIAL_SUCCESS       0x90
+#define DFC_STATUS_PERMISSION_DENIED     0x9D
+#define DFC_STATUS_PARAMETER_ERROR       0x9E
+#define DFC_STATUS_APPLICATION_NOT_FOUND 0xA0
+#define DFC_STATUS_AUTHENTICATION_ERR    0xAE
+#define DFC_STATUS_BOUNDARY_ERROR        0xBE
+#define DFC_STATUS_COMMAND_ABORTED       0xCA
+#define DFC_STATUS_COUNT_ERROR           0xCE
+#define DFC_STATUS_DUPLICATE_ERROR       0xDE
+#define DFC_STATUS_MEMORY_ERROR          0xEE
+#define DFC_STATUS_FILE_NOT_FOUND        0xF0
 
 #define DFC_CHANGE_KEY_EV2_HEADER_LENGTH               3
 #define DFC_CHANGE_KEY_EV2_AES_SHORT_CRYPTOGRAM_LENGTH 24
@@ -243,19 +252,22 @@ static inline void dfc_write_uint32_le(uint8_t output[4], uint32_t value) {
 #define DFC_ACCESS_DENY 0x0F
 
 // EV1 capacity limits
-#define DFC_EV1_MAX_APPLICATIONS     28
-#define DFC_EV1_MAX_FILES_PER_APP    32
-#define DFC_EV1_MAX_FILE_NUMBER      0x1F
-#define DFC_EV1_MAX_KEYS_PER_APP     14
-#define DFC_MAX_KEY_SETS             16
-#define DFC_ADDITIONAL_KEY_SET_COUNT (DFC_MAX_KEY_SETS - 1)
-#define DFC_EV1_PICC_STORAGE_BYTES   (8 * 1024)
+#define DFC_EV1_MAX_APPLICATIONS  28
+#define DFC_EV1_MAX_FILES_PER_APP 32
+#define DFC_EV1_MAX_FILE_NUMBER   0x1F
+#define DFC_EV1_MAX_KEYS_PER_APP  14
+#ifndef DFC_MAX_KEY_SETS
+#define DFC_MAX_KEY_SETS 16
+#endif
+#define DFC_ADDITIONAL_KEY_SET_COUNT     (DFC_MAX_KEY_SETS - 1)
+#define DFC_MAX_ADDITIONAL_ACCESS_RIGHTS 7
+#define DFC_EV1_PICC_STORAGE_BYTES       (8 * 1024)
 // Octets one answer frame carries, whether the command came wrapped or native.
 // Under secure messaging a frame carries the whole cipher blocks that fit.
-#define DFC_EV1_MAX_FRAME_PAYLOAD    59
-#define DFC_EV3_MAX_RESPONSE_PAYLOAD 58
-#define DFC_EV3_ISO_FIDS_PER_FRAME   27
-#define DFC_ISO_FID_SIZE             2
+#define DFC_EV1_MAX_FRAME_PAYLOAD        59
+#define DFC_EV3_MAX_RESPONSE_PAYLOAD     58
+#define DFC_EV3_ISO_FIDS_PER_FRAME       27
+#define DFC_ISO_FID_SIZE                 2
 
 // Key Settings 2 crypto-suite bits (upper nibble) and ISO FID enable (bit 5)
 #define DFC_KEY_TYPE_DES_2K3DES   0x00
@@ -269,6 +281,9 @@ static inline void dfc_write_uint32_le(uint8_t output[4], uint32_t value) {
 
 // Extended application and key-set fields.
 #define DFC_EXTENDED_SETTINGS_KEY_SETS                 0x01
+#define DFC_EXTENDED_SETTINGS_APPLICATION_CAPABILITIES 0x04
+// KeySettings3 Bit4: application deletion with AppMasterKey always enabled.
+#define DFC_EXTENDED_SETTINGS_DELETE_APP_MASTER        0x10
 #define DFC_KEY_SET_NUMBER_MASK                        0x0F
 #define DFC_KEY_SET_SECOND_APPLICATION_MASK            0x80
 #define DFC_KEY_SET_RETRIEVAL_MASK                     0x80
@@ -469,7 +484,7 @@ bool dfc_aes_wire_mac(
 #define DFC_ISO7816_SW_CONDITIONS_NOT_SATISFIED_LO  0x85
 #define DFC_ISO7816_SW_WRONG_LENGTH_HI              0x67
 #define DFC_ISO7816_SW_WRONG_LENGTH_LO              0x00
-#define DFC_FORMAT_VERSION                          6
+#define DFC_FORMAT_VERSION                          7
 #define DFC_MIN_READ_FORMAT_VERSION                 4
 #define DFC_PROXIMITY_RANDOM_LENGTH                 8
 #define DFC_PROXIMITY_PUBLISHED_TIME_LENGTH         2
@@ -491,6 +506,8 @@ bool dfc_aes_wire_mac(
 #define DFC_EV2_DERIVATION_LENGTH_HIGH              0x00
 #define DFC_EV2_DERIVATION_LENGTH_LOW               0x80
 #define DFC_CONFIGURATION_APPLICATION_CAPABILITIES  0x05
+#define DFC_CONFIGURATION_USER_ATS                  0x02
+#define DFC_CONFIGURATION_SECURE_MESSAGING          0x04
 #define DFC_CONFIGURATION_CARD_OR_APPLICATION       0x00
 #define DFC_CONFIGURATION_DISABLE_FORMAT            0x01
 #define DFC_CONFIGURATION_RANDOM_ID                 0x02

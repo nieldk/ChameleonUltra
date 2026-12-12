@@ -71,17 +71,27 @@ void dfc_emulator_command_proximity_check(
     const uint8_t* buffer,
     size_t buffer_len,
     DfcByteBuf* tx_buffer) {
-    if(!emulator->proximity_active) {
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_ILLEGAL_COMMAND_CODE);
+    if(buffer_len < 2) {
+        proximity_abort(emulator, tx_buffer, DFC_STATUS_NO_CHANGES);
         return;
     }
-    if(buffer_len < 2) {
-        proximity_abort(emulator, tx_buffer, DFC_STATUS_LENGTH_ERROR);
+    if(!emulator->proximity_active) {
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PROXIMITY_KEY_DISABLED);
         return;
     }
 
+    // Captured cards distinguish a zero-length round, an oversized round, and
+    // a frame whose payload does not match its declared length.
     size_t round_len = buffer[1];
-    if(round_len == 0 || round_len > DFC_PROXIMITY_RANDOM_LENGTH || buffer_len != round_len + 2 ||
+    if(round_len == 0) {
+        proximity_abort(emulator, tx_buffer, DFC_STATUS_NO_CHANGES);
+        return;
+    }
+    if(round_len > DFC_PROXIMITY_RANDOM_LENGTH) {
+        proximity_abort(emulator, tx_buffer, DFC_STATUS_LENGTH_ERROR);
+        return;
+    }
+    if(buffer_len != round_len + 2 ||
        emulator->proximity_offset + round_len > DFC_PROXIMITY_RANDOM_LENGTH ||
        emulator->proximity_transcript_len + round_len * 2 >
            sizeof(emulator->proximity_transcript)) {
@@ -100,6 +110,8 @@ void dfc_emulator_command_proximity_check(
     emulator->proximity_transcript_len += round_len;
     emulator->proximity_offset += round_len;
 
+    // Keep the internal success status so secure messaging and native APDU wrapping
+    // see the normal response shape. The raw ISO-DEP transport strips it on output.
     dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_SPECIAL_SUCCESS);
     dfc_bytebuf_append_bytes(tx_buffer, response, round_len);
 }
@@ -109,45 +121,53 @@ void dfc_emulator_command_verify_proximity_check(
     const uint8_t* buffer,
     size_t buffer_len,
     DfcByteBuf* tx_buffer) {
-    if(!emulator->credential->picc_has_proximity_key) {
+    if(buffer_len != 1 + DFC_WIRE_MAC_LENGTH) {
+        proximity_abort(emulator, tx_buffer, DFC_STATUS_NO_CHANGES);
+        return;
+    }
+    if(!emulator->credential->picc_has_proximity_key || !emulator->proximity_active) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PROXIMITY_KEY_DISABLED);
         return;
     }
-    if(!emulator->proximity_active) {
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_ILLEGAL_COMMAND_CODE);
+    // A malformed verification frame retires the proximity exchange.
+    if(emulator->proximity_offset != DFC_PROXIMITY_RANDOM_LENGTH) {
+        proximity_abort(emulator, tx_buffer, DFC_STATUS_NO_CHANGES);
         return;
     }
-    if(emulator->proximity_offset != DFC_PROXIMITY_RANDOM_LENGTH ||
-       buffer_len != 1 + DFC_WIRE_MAC_LENGTH) {
-        proximity_abort(emulator, tx_buffer, DFC_STATUS_LENGTH_ERROR);
-        return;
+
+    // EV1 AES and EV2 authentication sessions supply their session MAC key.
+    // Other modes retain the configured proximity-key behavior.
+    const uint8_t* pc_key = emulator->credential->picc_proximity_key;
+    // An active EV1 AES session supplies the proximity response key. D40 and
+    // ISO sessions keep the configured proximity key.
+    if(dfc_emulator_native_authentication_active(emulator) &&
+       emulator->secure_messaging->cipher == DFC_CMD_AUTHENTICATE_AES) {
+        pc_key = emulator->secure_messaging->session_key;
     }
+#if DFC_ENABLE_EV2_SECURE_MESSAGING
+    if(emulator->ev2_session_active) pc_key = emulator->ev2_session_mac_key; // EV2 wins
+#endif
 
     uint8_t expected[DFC_WIRE_MAC_LENGTH] = {0};
-    if(!proximity_wire_mac(
-           emulator->credential->picc_proximity_key,
-           DFC_CMD_VERIFY_PROXIMITY_CHECK,
-           emulator,
-           expected)) {
+    if(!proximity_wire_mac(pc_key, DFC_CMD_VERIFY_PROXIMITY_CHECK, emulator, expected)) {
         proximity_abort(emulator, tx_buffer, DFC_STATUS_INTEGRITY_ERROR);
         goto cleanup;
     }
-    if(!dfc_ct_equal(expected, buffer + 1, sizeof(expected))) {
-        proximity_abort(emulator, tx_buffer, DFC_STATUS_INTEGRITY_ERROR);
-        goto cleanup;
-    }
+    bool verified = !emulator->proximity_failed &&
+                    dfc_ct_equal(expected, buffer + 1, sizeof(expected));
 
     uint8_t response[DFC_WIRE_MAC_LENGTH] = {0};
-    if(!proximity_wire_mac(
-           emulator->credential->picc_proximity_key,
-           DFC_STATUS_SPECIAL_SUCCESS,
-           emulator,
-           response)) {
-        proximity_abort(emulator, tx_buffer, DFC_STATUS_INTEGRITY_ERROR);
+    bool response_ready =
+        verified ? proximity_wire_mac(pc_key, DFC_STATUS_SPECIAL_SUCCESS, emulator, response) :
+                   dfc_random_fill(response, sizeof(response));
+    if(!response_ready) {
+        if(verified || !dfc_random_failure_is_retryable())
+            proximity_abort(emulator, tx_buffer, DFC_STATUS_INTEGRITY_ERROR);
         goto cleanup_response;
     }
+    if(!verified) emulator->proximity_failed = true;
     emulator->proximity_active = false;
-    emulator->proximity_verified = true;
+    emulator->proximity_verified = verified;
     emulator->proximity_offset = 0;
     emulator->proximity_transcript_len = 0;
     dfc_secure_wipe(emulator->proximity_random, sizeof(emulator->proximity_random));

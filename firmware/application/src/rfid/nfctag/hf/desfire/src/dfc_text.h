@@ -60,6 +60,18 @@ DfcTextStatus
 // without writing it.
 DfcTextStatus dfc_text_write(const DfcCredential* credential, char* out, size_t cap, size_t* len);
 
+// A sink for streamed text: it receives successive chunks of the document in order
+// and returns false to abort (for example on a storage error).
+typedef bool (*DfcTextSink)(void* context, const char* data, size_t len);
+
+// Write the canonical text of `credential` by handing successive chunks to `sink`,
+// without ever holding the whole document in memory (the streaming form of
+// dfc_text_write; both emit byte-for-byte the same text). Returns DfcTextOk when the
+// whole text was accepted, DfcTextMalformed when the model is not representable, and
+// DfcTextCapacity when the sink aborted.
+DfcTextStatus
+    dfc_text_write_stream(const DfcCredential* credential, DfcTextSink sink, void* context);
+
 // True when `content` opens with the identifier octet of the binary encoding.
 // Text never does, because a .dfc document starts with a key.
 bool dfc_credential_content_is_binary(const uint8_t* content, size_t len);

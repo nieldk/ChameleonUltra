@@ -484,7 +484,6 @@ static bool opt_bool(P* p, const char* key, bool* out) {
     return true;
 }
 
-#if DFC_ENABLE_SDM
 // Reads an optional decimal value. Sets *present to false when the key is absent.
 static bool
     opt_uint(P* p, const char* key, uint32_t lo, uint32_t hi, uint32_t* out, bool* present) {
@@ -507,7 +506,6 @@ static bool
     *present = true;
     return true;
 }
-#endif
 
 // A bare enumeration token, matched case-sensitively (rule 6).
 static bool
@@ -823,6 +821,42 @@ static bool parse_files(P* p, const char* parent, size_t owner) {
         if(!req_hex(p, key, rights, 2)) return false;
         f->access_rights = (uint16_t)((rights[0] << 8) | rights[1]);
 
+        if((f->comm_settings & DFC_FILE_OPTION_ADDITIONAL_RIGHTS) != 0) {
+            if(p->format_version < 7) {
+                return fail(
+                    p,
+                    0,
+                    "%s Communication Settings: additional access rights require format 7",
+                    prefix);
+            }
+            snprintf(key, sizeof(key), "%s Additional Access Rights Count", prefix);
+            uint32_t additional_count = 0;
+            bool has_additional_count = false;
+            if(!opt_uint(
+                   p,
+                   key,
+                   0,
+                   DFC_MAX_ADDITIONAL_ACCESS_RIGHTS,
+                   &additional_count,
+                   &has_additional_count)) {
+                return false;
+            }
+            if(has_additional_count) {
+                f->additional_access_rights_count = (uint8_t)additional_count;
+                for(size_t rights_index = 0; rights_index < additional_count; rights_index++) {
+                    snprintf(
+                        key,
+                        sizeof(key),
+                        "%s Additional Access Rights %02X",
+                        prefix,
+                        (unsigned)rights_index);
+                    if(!req_hex(p, key, rights, 2)) return false;
+                    f->additional_access_rights[rights_index] =
+                        (uint16_t)((rights[0] << 8) | rights[1]);
+                }
+            }
+        }
+
         snprintf(key, sizeof(key), "%s ISO File ID", prefix);
         if(!opt_iso_file_id(p, key, &f->has_iso_file_id, &f->iso_file_id)) return false;
 
@@ -1023,7 +1057,7 @@ static bool parse_applications(P* p) {
         Line probe;
         // The key-set block replaces the ordinary key list.
         if(lookup(p, selector, &probe, false)) {
-            app->key_len = dfc_credential_key_length(app->key_settings_2);
+            app->key_len = (uint8_t)dfc_credential_key_length(app->key_settings_2);
             if(!parse_key_sets(p, prefix, app)) return false;
         } else {
             if(p->failed) return false;
@@ -1042,6 +1076,10 @@ static bool parse_applications(P* p) {
             if(!opt_hex(p, key, &app->sm_disable, 1, 1, &sm_len, &app->has_sm_disable)) {
                 return false;
             }
+        }
+        if(p->format_version >= 7) {
+            snprintf(key, sizeof(key), "%s Delete With AppMaster", prefix);
+            if(!opt_bool(p, key, &app->delete_with_app_master)) return false;
         }
     }
     return true;
@@ -1317,7 +1355,7 @@ static DfcTextStatus parse_credential(
         if(!required(&p, "Version", &l)) break;
         if(l.value_len != 1 || l.value[0] < '0' + DFC_MIN_READ_FORMAT_VERSION ||
            l.value[0] > '0' + DFC_FORMAT_VERSION) {
-            fail_class(&p, DfcTextUnsupported, l.number, "Version shall be 4, 5, or 6");
+            fail_class(&p, DfcTextUnsupported, l.number, "Version shall be 4, 5, 6, or 7");
             break;
         }
         unsigned format_version = (unsigned)(l.value[0] - '0');
@@ -1366,6 +1404,24 @@ static DfcTextStatus parse_credential(
                    credential->card.software_version,
                    sizeof(credential->card.software_version),
                    &credential->card.has_software_version)) {
+                break;
+            }
+        }
+        if(format_version >= 7) {
+            bool high_water_present = false;
+            if(!opt_uint(
+                   &p,
+                   "Card Nonvolatile Memory High Water",
+                   0,
+                   U32_MAX,
+                   &credential->card.nonvolatile_memory_high_water,
+                   &high_water_present)) {
+                break;
+            }
+            if(!opt_bool(
+                   &p,
+                   "Card EV2 NonFirst Resets Command Counter",
+                   &credential->card.ev2_nonfirst_resets_command_counter)) {
                 break;
             }
         }
@@ -1446,6 +1502,11 @@ typedef struct {
     size_t cap;
     size_t len;
     bool overflow;
+    // Streaming sink. When set, w_raw flushes each chunk to it instead of
+    // accumulating into buf, so the whole document never has to be resident.
+    DfcTextSink sink;
+    void* sink_ctx;
+    bool sink_failed;
 } W;
 
 static void w_raw(W* w, const char* s, size_t n) {
@@ -1454,7 +1515,11 @@ static void w_raw(W* w, const char* s, size_t n) {
         w->len = SIZE_MAX;
         return;
     }
-    if(w->buf) {
+    if(w->sink) {
+        if(!w->sink_failed && n > 0 && !w->sink(w->sink_ctx, s, n)) {
+            w->sink_failed = true; // sticky, like overflow
+        }
+    } else if(w->buf) {
         if(n > w->cap - DFC_MIN(w->len, w->cap)) {
             w->overflow = true;
         } else if(!w->overflow) {
@@ -1535,7 +1600,10 @@ static void write_keys(
     const uint8_t* versions = app ? app->key_versions : c->picc_key_versions;
     for(size_t i = 0; i < count; i++) {
         const uint8_t* value = dfc_credential_key_const(c, app, i);
-        if(!value) return;
+        if(!value) {
+            w->overflow = true;
+            return;
+        }
         snprintf(key, sizeof(key), "%s Key %02X", prefix, (unsigned)i);
         w_line_hex(w, key, value, key_len);
         snprintf(key, sizeof(key), "%s Key %02X Version", prefix, (unsigned)i);
@@ -1620,6 +1688,22 @@ static DfcTextStatus write_files(W* w, const DfcCredential* c, const char* paren
         snprintf(key, sizeof(key), "%s Access Rights", prefix);
         uint8_t rights[2] = {(uint8_t)(f->access_rights >> 8), (uint8_t)(f->access_rights & 0xFF)};
         w_line_hex(w, key, rights, 2);
+        if((f->comm_settings & DFC_FILE_OPTION_ADDITIONAL_RIGHTS) != 0) {
+            snprintf(key, sizeof(key), "%s Additional Access Rights Count", prefix);
+            w_line_uint(w, key, f->additional_access_rights_count);
+            for(size_t rights_index = 0; rights_index < f->additional_access_rights_count;
+                rights_index++) {
+                rights[0] = (uint8_t)(f->additional_access_rights[rights_index] >> 8);
+                rights[1] = (uint8_t)f->additional_access_rights[rights_index];
+                snprintf(
+                    key,
+                    sizeof(key),
+                    "%s Additional Access Rights %02X",
+                    prefix,
+                    (unsigned)rights_index);
+                w_line_hex(w, key, rights, 2);
+            }
+        }
         if(f->has_iso_file_id) {
             uint8_t fid[2] = {(uint8_t)(f->iso_file_id >> 8), (uint8_t)(f->iso_file_id & 0xFF)};
             snprintf(key, sizeof(key), "%s ISO File ID", prefix);
@@ -1767,6 +1851,13 @@ static DfcTextStatus write_credential(W* w, const DfcCredential* c) {
     if(c->card.has_software_version) {
         w_line_hex(
             w, "Card Software Version", c->card.software_version, sizeof(c->card.software_version));
+    }
+    if(c->card.nonvolatile_memory_high_water != 0) {
+        w_line_uint(
+            w, "Card Nonvolatile Memory High Water", c->card.nonvolatile_memory_high_water);
+    }
+    if(c->card.ev2_nonfirst_resets_command_counter) {
+        w_line_bool(w, "Card EV2 NonFirst Resets Command Counter", true);
     }
 
     w_line_hex(w, "PICC Key Settings 1", &c->picc_key_settings_1, 1);
@@ -1928,6 +2019,10 @@ static DfcTextStatus write_credential(W* w, const DfcCredential* c) {
             snprintf(key, sizeof(key), "%s SM Disable", prefix);
             w_line_hex(w, key, &a->sm_disable, 1);
         }
+        if(a->delete_with_app_master) {
+            snprintf(key, sizeof(key), "%s Delete With AppMaster", prefix);
+            w_line_bool(w, key, true);
+        }
     }
     return DfcTextOk;
 }
@@ -1936,7 +2031,7 @@ DfcTextStatus dfc_text_write(const DfcCredential* credential, char* out, size_t 
     if(!credential || !len) return DfcTextMalformed;
     if(!out && cap > 0) return DfcTextMalformed;
 
-    W w = {out, cap, 0, false};
+    W w = {.buf = out, .cap = cap};
     DfcTextStatus st = write_credential(&w, credential);
     if(st != DfcTextOk) return st;
     *len = w.len;
@@ -1945,6 +2040,19 @@ DfcTextStatus dfc_text_write(const DfcCredential* credential, char* out, size_t 
         return DfcTextCapacity;
     }
     if(w.len < cap) out[w.len] = '\0';
+    return DfcTextOk;
+}
+
+DfcTextStatus
+    dfc_text_write_stream(const DfcCredential* credential, DfcTextSink sink, void* context) {
+    if(!credential || !sink) return DfcTextMalformed;
+
+    W w = {0};
+    w.sink = sink;
+    w.sink_ctx = context;
+    DfcTextStatus st = write_credential(&w, credential);
+    if(st != DfcTextOk) return st;
+    if(w.sink_failed || w.overflow) return DfcTextCapacity;
     return DfcTextOk;
 }
 

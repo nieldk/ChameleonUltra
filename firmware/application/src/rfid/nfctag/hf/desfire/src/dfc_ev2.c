@@ -14,8 +14,7 @@ static DfcFile* target_file(DfcEmulator* emulator, const uint8_t* command, size_
         return NULL;
     DfcEv2CommandMetadata metadata = dfc_ev2_command_metadata(command[0]);
     if(!dfc_ev2_command_has(&metadata, DfcEv2CommandTargetsFile)) return NULL;
-    return dfc_credential_find_file_in_app(
-        emulator->credential, emulator->selected_app_index, command[1]);
+    return dfc_emulator_find_selected_file(emulator, command[1], NULL);
 }
 
 static bool command_file_access(uint8_t command, DfcFileAccess* access) {
@@ -114,8 +113,10 @@ bool dfc_ev2_verify_chained_command_mac(
     size_t data_len,
     const uint8_t mac[DFC_WIRE_MAC_LENGTH]) {
     uint8_t expected[DFC_WIRE_MAC_LENGTH];
-    if(!command_mac(emulator, instruction, data, data_len, expected)) return false;
-    return dfc_ct_equal(expected, mac, sizeof(expected));
+    bool generated = command_mac(emulator, instruction, data, data_len, expected);
+    bool matches = generated && dfc_ct_equal(expected, mac, sizeof(expected));
+    dfc_secure_wipe(expected, sizeof(expected));
+    return matches;
 }
 
 static bool response_mac(

@@ -32,13 +32,15 @@
 #define CRED_APPS    C(3)
 
 // Card
-#define CARD_GENERATION       P(0)
-#define CARD_STORAGE          P(1)
-#define CARD_UID              P(2)
-#define CARD_PROVENANCE       P(3)
-#define CARD_SIGNATURE        P(4)
-#define CARD_HARDWARE_VERSION P(5)
-#define CARD_SOFTWARE_VERSION P(6)
+#define CARD_GENERATION                  P(0)
+#define CARD_STORAGE                     P(1)
+#define CARD_UID                         P(2)
+#define CARD_PROVENANCE                  P(3)
+#define CARD_SIGNATURE                   P(4)
+#define CARD_HARDWARE_VERSION            P(5)
+#define CARD_SOFTWARE_VERSION            P(6)
+#define CARD_NONVOLATILE_HIGH_WATER      P(7)
+#define CARD_EV2_NONFIRST_RESETS_COUNTER P(8)
 
 // Picc
 #define PICC_KS1              P(0)
@@ -81,19 +83,20 @@
 #define DAM_ENC  P(2)
 
 // Application
-#define APP_AID            P(0)
-#define APP_ISO_FID        P(1)
-#define APP_DF_NAME        P(2)
-#define APP_KS1            P(3)
-#define APP_KS2            P(4)
-#define APP_AUTH           P(5)
-#define APP_KEYS           C(6)
-#define APP_FILES          C(7)
-#define APP_KEY_SETS       C(8)
-#define APP_CAPABILITY     P(9)
-#define APP_DELEGATED      C(10)
-#define APP_SM_DISABLE     P(11)
-#define APP_PREFERRED_AUTH P(12)
+#define APP_AID              P(0)
+#define APP_ISO_FID          P(1)
+#define APP_DF_NAME          P(2)
+#define APP_KS1              P(3)
+#define APP_KS2              P(4)
+#define APP_AUTH             P(5)
+#define APP_KEYS             C(6)
+#define APP_FILES            C(7)
+#define APP_KEY_SETS         C(8)
+#define APP_CAPABILITY       P(9)
+#define APP_DELEGATED        C(10)
+#define APP_SM_DISABLE       P(11)
+#define APP_PREFERRED_AUTH   P(12)
+#define APP_DELETE_APPMASTER P(13)
 
 // KeySetsContents
 #define KS_KEY_COUNT P(0)
@@ -121,16 +124,17 @@
 #define KEY_VERSION P(2)
 
 // File
-#define FILE_NUMBER  P(0)
-#define FILE_TYPE    P(1)
-#define FILE_COMM    P(2)
-#define FILE_RIGHTS  P(3)
-#define FILE_ISO_FID P(4)
-#define FILE_DATA    C(5)
-#define FILE_VALUE   C(6)
-#define FILE_RECORD  C(7)
-#define FILE_TMAC    C(8)
-#define FILE_SDM     C(9)
+#define FILE_NUMBER            P(0)
+#define FILE_TYPE              P(1)
+#define FILE_COMM              P(2)
+#define FILE_RIGHTS            P(3)
+#define FILE_ISO_FID           P(4)
+#define FILE_DATA              C(5)
+#define FILE_VALUE             C(6)
+#define FILE_RECORD            C(7)
+#define FILE_TMAC              C(8)
+#define FILE_SDM               C(9)
+#define FILE_ADDITIONAL_RIGHTS P(10)
 
 // SdmContents
 #define SDM_OPTIONS      P(0)
@@ -458,6 +462,14 @@ static void body_file(Writer* w, const void* p) {
 #if DFC_ENABLE_SDM
     if(dfc_file_sdm_flag_is_set(f, DfcSdmFlagEnabled)) w_constructed(w, FILE_SDM, body_sdm, x);
 #endif
+    if(f->additional_access_rights_count > 0) {
+        uint8_t additional[DFC_MAX_ADDITIONAL_ACCESS_RIGHTS * 2];
+        for(size_t i = 0; i < f->additional_access_rights_count; i++) {
+            additional[i * 2] = (uint8_t)(f->additional_access_rights[i] >> 8);
+            additional[i * 2 + 1] = (uint8_t)f->additional_access_rights[i];
+        }
+        w_tlv(w, FILE_ADDITIONAL_RIGHTS, additional, f->additional_access_rights_count * 2);
+    }
 }
 
 static void body_files(Writer* w, const void* p) {
@@ -498,6 +510,10 @@ static void body_card(Writer* w, const void* p) {
         w_tlv(
             w, CARD_SOFTWARE_VERSION, c->card.software_version, sizeof(c->card.software_version));
     }
+    if(c->card.nonvolatile_memory_high_water != 0)
+        w_int(w, CARD_NONVOLATILE_HIGH_WATER, c->card.nonvolatile_memory_high_water);
+    if(c->card.ev2_nonfirst_resets_command_counter)
+        w_bool(w, CARD_EV2_NONFIRST_RESETS_COUNTER, true);
 }
 
 #if DFC_ENABLE_PROXIMITY_CHECK
@@ -697,6 +713,7 @@ static void body_app(Writer* w, const void* p) {
     if(a->has_preferred_auth_command) {
         w_int(w, APP_PREFERRED_AUTH, a->preferred_auth_command);
     }
+    if(a->delete_with_app_master) w_bool(w, APP_DELETE_APPMASTER, true);
 }
 
 static void body_apps(Writer* w, const void* p) {
@@ -902,7 +919,7 @@ DfcModelStatus dfc_credential_validate_model(const DfcCredential* c) {
     if(c->picc_num_keys > DFC_MAX_KEYS) return DfcDerMalformed;
     if(c->picc_ats_len > DFC_PICC_ATS_MAX) return DfcDerMalformed;
     uint8_t picc_commands = dfc_credential_picc_auth_commands(c);
-    if(picc_commands & (uint8_t)~DFC_AUTH_COMMAND_ALL) return DfcDerMalformed;
+    if(picc_commands & (uint8_t)(UINT8_MAX ^ DFC_AUTH_COMMAND_ALL)) return DfcDerMalformed;
     if(c->picc_has_preferred_auth_command &&
        (c->picc_preferred_auth_command == 0 ||
         (c->picc_preferred_auth_command & (c->picc_preferred_auth_command - 1u)) != 0 ||
@@ -915,8 +932,8 @@ DfcModelStatus dfc_credential_validate_model(const DfcCredential* c) {
     uint8_t picc_allowed =
         dfc_credential_possible_auth_commands(c->picc_key_settings_2, c->card.generation) |
         DFC_AUTH_COMMAND_ISO7816;
-    if(picc_commands & (uint8_t)~picc_allowed) return DfcDerMalformed;
-    if(picc_commands & (uint8_t)~dfc_credential_compiled_auth_commands()) {
+    if(picc_commands & (uint8_t)(UINT8_MAX ^ picc_allowed)) return DfcDerMalformed;
+    if(picc_commands & (uint8_t)(UINT8_MAX ^ dfc_credential_compiled_auth_commands())) {
         return DfcDerUnsupported;
     }
     if(c->picc_has_preferred_auth_command &&
@@ -928,8 +945,7 @@ DfcModelStatus dfc_credential_validate_model(const DfcCredential* c) {
         return DfcDerMalformed;
     }
     if(c->picc_has_sm_disable &&
-       (c->picc_sm_disable &
-        (uint8_t)~(DFC_SM_DISABLE_D40 | DFC_SM_DISABLE_EV1 | DFC_SM_DISABLE_EV2_CHAINED_WRITE))) {
+       (c->picc_sm_disable & (uint8_t)(UINT8_MAX ^ DFC_SM_DISABLE_VALID_MASK))) {
         return DfcDerMalformed;
     }
 
@@ -961,7 +977,7 @@ DfcModelStatus dfc_credential_validate_model(const DfcCredential* c) {
     for(size_t i = 0; i < c->num_apps; i++) {
         const DfcApplication* a = &c->apps[i];
         uint8_t commands = dfc_credential_app_auth_commands(c, a);
-        if(commands & (uint8_t)~DFC_AUTH_COMMAND_ALL) return DfcDerMalformed;
+        if(commands & (uint8_t)(UINT8_MAX ^ DFC_AUTH_COMMAND_ALL)) return DfcDerMalformed;
         if(a->has_preferred_auth_command &&
            (a->preferred_auth_command == 0 ||
             (a->preferred_auth_command & (a->preferred_auth_command - 1u)) != 0 ||
@@ -974,8 +990,8 @@ DfcModelStatus dfc_credential_validate_model(const DfcCredential* c) {
         uint8_t allowed =
             dfc_credential_possible_auth_commands(a->key_settings_2, c->card.generation) |
             DFC_AUTH_COMMAND_ISO7816;
-        if(commands & (uint8_t)~allowed) return DfcDerMalformed;
-        if(commands & (uint8_t)~dfc_credential_compiled_auth_commands()) {
+        if(commands & (uint8_t)(UINT8_MAX ^ allowed)) return DfcDerMalformed;
+        if(commands & (uint8_t)(UINT8_MAX ^ dfc_credential_compiled_auth_commands())) {
             return DfcDerUnsupported;
         }
         if(a->has_preferred_auth_command &&
@@ -986,9 +1002,8 @@ DfcModelStatus dfc_credential_validate_model(const DfcCredential* c) {
            (commands & (DFC_AUTH_COMMAND_EV2_FIRST | DFC_AUTH_COMMAND_EV2_NON_FIRST))) {
             return DfcDerMalformed;
         }
-        if(a->has_sm_disable && (a->sm_disable & (uint8_t)~(
-                                                     DFC_SM_DISABLE_D40 | DFC_SM_DISABLE_EV1 |
-                                                     DFC_SM_DISABLE_EV2_CHAINED_WRITE))) {
+        if(a->has_sm_disable &&
+           (a->sm_disable & (uint8_t)(UINT8_MAX ^ DFC_SM_DISABLE_VALID_MASK))) {
             return DfcDerMalformed;
         }
         (void)a;
@@ -1005,6 +1020,8 @@ DfcModelStatus dfc_credential_validate_model(const DfcCredential* c) {
     for(size_t i = 0; i < c->num_files; i++) {
         const DfcFile* f = &c->files[i];
         has_ev2 = has_ev2 || f->type == FILE_TYPE_TMAC;
+        has_ev2 = has_ev2 || (f->comm_settings & DFC_FILE_OPTION_ADDITIONAL_RIGHTS) != 0 ||
+                  f->additional_access_rights_count != 0;
 #if DFC_ENABLE_SDM
         has_ev3 = has_ev3 || dfc_file_sdm_flag_is_set(f, DfcSdmFlagEnabled);
 #endif
@@ -1038,6 +1055,11 @@ DfcModelStatus dfc_credential_validate_model(const DfcCredential* c) {
         size_t key_count = f->app_index == DFC_FILE_OWNER_PICC ? c->picc_num_keys :
                                                                  c->apps[f->app_index].num_keys;
         if(!dfc_communication_settings_is_valid(f->comm_settings)) return DfcDerMalformed;
+        if(f->additional_access_rights_count > DFC_MAX_ADDITIONAL_ACCESS_RIGHTS ||
+           (f->additional_access_rights_count > 0 &&
+            (f->comm_settings & DFC_FILE_OPTION_ADDITIONAL_RIGHTS) == 0)) {
+            return DfcDerMalformed;
+        }
 #if DFC_ENABLE_SDM
         if((f->comm_settings & DFC_SDM_ENABLED_MASK) != 0 &&
            !dfc_file_sdm_flag_is_set(f, DfcSdmFlagEnabled)) {
@@ -1048,6 +1070,11 @@ DfcModelStatus dfc_credential_validate_model(const DfcCredential* c) {
                !dfc_transaction_mac_access_rights_are_valid(f->access_rights, key_count) :
                !dfc_access_rights_are_valid(f->access_rights, key_count)) {
             return DfcDerMalformed;
+        }
+        for(size_t rights = 0; rights < f->additional_access_rights_count; rights++) {
+            if(!dfc_access_rights_are_valid(f->additional_access_rights[rights], key_count)) {
+                return DfcDerMalformed;
+            }
         }
         for(size_t j = i + 1; j < c->num_files; j++) {
             if(c->files[j].app_index == f->app_index && c->files[j].number == f->number) {
@@ -1731,7 +1758,7 @@ static DfcDerStatus decode_keys(
     return DfcDerOk;
 }
 
-static DfcDerStatus decode_file(DfcCredential* c, size_t owner, Slice body) {
+static DfcDerStatus decode_file(DfcCredential* c, size_t owner, unsigned version, Slice body) {
     static const uint8_t order[] = {
         FILE_NUMBER,
         FILE_TYPE,
@@ -1742,7 +1769,8 @@ static DfcDerStatus decode_file(DfcCredential* c, size_t owner, Slice body) {
         FILE_VALUE,
         FILE_RECORD,
         FILE_TMAC,
-        FILE_SDM};
+        FILE_SDM,
+        FILE_ADDITIONAL_RIGHTS};
     Fields f;
     if(!r_fields(body, order, TAG_COUNT(order), &f)) return DfcDerMalformed;
 
@@ -1769,6 +1797,22 @@ static DfcDerStatus decode_file(DfcCredential* c, size_t owner, Slice body) {
     uint8_t rights[2];
     if(!r_octets(f_get(&f, FILE_RIGHTS), 2, rights)) return DfcDerMalformed;
     file->access_rights = (uint16_t)((rights[0] << 8) | rights[1]);
+
+    const uint8_t* additional = f_get(&f, FILE_ADDITIONAL_RIGHTS);
+    if(additional) {
+        if(version < 7) return DfcDerMalformed;
+        Slice values = field_body(additional);
+        if(values.len == 0 || (values.len & 1u) != 0 ||
+           values.len / 2 > DFC_MAX_ADDITIONAL_ACCESS_RIGHTS ||
+           (file->comm_settings & DFC_FILE_OPTION_ADDITIONAL_RIGHTS) == 0) {
+            return DfcDerMalformed;
+        }
+        file->additional_access_rights_count = (uint8_t)(values.len / 2);
+        for(size_t i = 0; i < file->additional_access_rights_count; i++) {
+            file->additional_access_rights[i] =
+                (uint16_t)(((uint16_t)values.p[i * 2] << 8) | values.p[i * 2 + 1]);
+        }
+    }
 
     const uint8_t* fid = f_get(&f, FILE_ISO_FID);
     if(fid) {
@@ -1936,12 +1980,12 @@ static DfcDerStatus decode_file(DfcCredential* c, size_t owner, Slice body) {
     return DfcDerOk;
 }
 
-static DfcDerStatus decode_files(DfcCredential* c, size_t owner, Slice body) {
+static DfcDerStatus decode_files(DfcCredential* c, size_t owner, unsigned version, Slice body) {
     Tlv tlv;
     while(body.len > 0) {
         if(!r_tlv(&body, &tlv)) return DfcDerMalformed;
         if(tlv.tag != TAG_SEQUENCE) return DfcDerMalformed;
-        DfcDerStatus st = decode_file(c, owner, tlv.body);
+        DfcDerStatus st = decode_file(c, owner, version, tlv.body);
         if(st != DfcDerOk) return st;
     }
     return DfcDerOk;
@@ -1985,11 +2029,24 @@ static DfcDerStatus decode_credential(DfcCredential* credential, const uint8_t* 
         CARD_SIGNATURE,
         CARD_HARDWARE_VERSION,
         CARD_SOFTWARE_VERSION};
+    static const uint8_t caorder_v7[] = {
+        CARD_GENERATION,
+        CARD_STORAGE,
+        CARD_UID,
+        CARD_PROVENANCE,
+        CARD_SIGNATURE,
+        CARD_HARDWARE_VERSION,
+        CARD_SOFTWARE_VERSION,
+        CARD_NONVOLATILE_HIGH_WATER,
+        CARD_EV2_NONFIRST_RESETS_COUNTER};
     const uint8_t* card = f_get(&cf, CRED_CARD);
     Fields caf;
-    const uint8_t* caorder = version == DFC_MIN_READ_FORMAT_VERSION ? caorder_v4 : caorder_v5;
+    const uint8_t* caorder = version == DFC_MIN_READ_FORMAT_VERSION ? caorder_v4 :
+                             version < 7                            ? caorder_v5 :
+                                                                      caorder_v7;
     size_t caorder_len = version == DFC_MIN_READ_FORMAT_VERSION ? TAG_COUNT(caorder_v4) :
-                                                                  TAG_COUNT(caorder_v5);
+                         version < 7                            ? TAG_COUNT(caorder_v5) :
+                                                                  TAG_COUNT(caorder_v7);
     if(!card || !r_fields(field_body(card), caorder, caorder_len, &caf)) return DfcDerMalformed;
     uint64_t generation, storage, provenance;
     if(!r_uint(f_get(&caf, CARD_GENERATION), 0xFF, &generation)) return DfcDerMalformed;
@@ -2009,6 +2066,16 @@ static DfcDerStatus decode_credential(DfcCredential* credential, const uint8_t* 
     credential->card.generation = (DfcGeneration)generation;
     credential->card.storage = (uint32_t)storage;
     credential->card.uid_provenance = (DfcUidProvenance)provenance;
+    const uint8_t* high_water = f_get(&caf, CARD_NONVOLATILE_HIGH_WATER);
+    if(high_water) {
+        uint64_t value;
+        if(!r_uint(high_water, UINT32_MAX, &value)) return DfcDerMalformed;
+        credential->card.nonvolatile_memory_high_water = (uint32_t)value;
+    }
+    const uint8_t* nonfirst_resets = f_get(&caf, CARD_EV2_NONFIRST_RESETS_COUNTER);
+    if(nonfirst_resets &&
+       !r_bool(nonfirst_resets, &credential->card.ev2_nonfirst_resets_command_counter))
+        return DfcDerMalformed;
     const uint8_t* hardware_version = f_get(&caf, CARD_HARDWARE_VERSION);
     if(hardware_version) {
         if(!r_octets(
@@ -2092,7 +2159,7 @@ static DfcDerStatus decode_credential(DfcCredential* credential, const uint8_t* 
         credential->picc_preferred_auth_command = (uint8_t)(1u << picc_auth);
         credential->picc_has_preferred_auth_command = true;
     }
-    credential->picc_key_len = dfc_credential_key_length(credential->picc_key_settings_2);
+    credential->picc_key_len = (uint8_t)dfc_credential_key_length(credential->picc_key_settings_2);
     if(!r_default_false(&pf, PICC_RANDOM_ID, &credential->picc_random_id)) {
         return DfcDerMalformed;
     }
@@ -2181,7 +2248,8 @@ static DfcDerStatus decode_credential(DfcCredential* credential, const uint8_t* 
         APP_CAPABILITY,
         APP_DELEGATED,
         APP_SM_DISABLE,
-        APP_PREFERRED_AUTH};
+        APP_PREFERRED_AUTH,
+        APP_DELETE_APPMASTER};
     while(walk.len > 0) {
         if(!r_tlv(&walk, &tlv)) return DfcDerMalformed;
         if(tlv.tag != TAG_SEQUENCE) return DfcDerMalformed;
@@ -2231,7 +2299,7 @@ static DfcDerStatus decode_credential(DfcCredential* credential, const uint8_t* 
             app->preferred_auth_command = (uint8_t)(1u << app_auth);
             app->has_preferred_auth_command = true;
         }
-        app->key_len = dfc_credential_key_length(app->key_settings_2);
+        app->key_len = (uint8_t)dfc_credential_key_length(app->key_settings_2);
 
         const uint8_t* akeys = f_get(&af, APP_KEYS);
         const uint8_t* aksets = f_get(&af, APP_KEY_SETS);
@@ -2277,19 +2345,25 @@ static DfcDerStatus decode_credential(DfcCredential* credential, const uint8_t* 
             }
             app->has_sm_disable = true;
         }
+        const uint8_t* app_delete_am = f_get(&af, APP_DELETE_APPMASTER);
+        if(app_delete_am) {
+            bool v = false;
+            if(version < 7 || !r_bool(app_delete_am, &v)) return DfcDerMalformed;
+            app->delete_with_app_master = v;
+        }
 
         size_t owner = credential->num_apps;
         credential->num_apps++;
 
         const uint8_t* afiles = f_get(&af, APP_FILES);
         if(!afiles) return DfcDerMalformed;
-        st = decode_files(credential, owner, field_body(afiles));
+        st = decode_files(credential, owner, (unsigned)version, field_body(afiles));
         if(st != DfcDerOk) return st;
     }
 
     const uint8_t* pfiles = f_get(&pf, PICC_FILES);
     if(!pfiles) return DfcDerMalformed;
-    st = decode_files(credential, DFC_FILE_OWNER_PICC, field_body(pfiles));
+    st = decode_files(credential, DFC_FILE_OWNER_PICC, (unsigned)version, field_body(pfiles));
     if(st != DfcDerOk) return st;
 
     st = dfc_credential_validate_model(credential);

@@ -25,7 +25,7 @@ DfcEmulator* dfc_emulator_alloc(DfcCredential* credential) {
 }
 
 void dfc_emulator_free(DfcEmulator* emulator) {
-    DFC_ASSERT(emulator);
+    if(!emulator) return;
 
     dfc_emulator_discard_command_chain(emulator);
 #if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
@@ -94,6 +94,8 @@ void dfc_emulator_discard_transaction_snapshot(DfcEmulator* emulator) {
 static void transaction_snapshot_clear_state(DfcEmulator* emulator) {
     emulator->transaction_snapshot_active = false;
     emulator->transaction_snapshot_app_index = 0;
+    emulator->transaction_snapshot_has_secondary = false;
+    emulator->transaction_snapshot_secondary_app_index = 0;
     emulator->transaction_snapshot_dirty = false;
     dfc_emulator_discard_transaction_snapshot(emulator);
     memset(
@@ -146,7 +148,7 @@ bool dfc_emulator_transaction_snapshot_insert_file(DfcEmulator* emulator, size_t
     transaction_file_bit_set(
         emulator->transaction_snapshot_created,
         file_index,
-        file->app_index == emulator->transaction_snapshot_app_index &&
+        dfc_emulator_transaction_snapshot_owns_app(emulator, file->app_index) &&
             transaction_file_has_data(file));
     return true;
 }
@@ -192,13 +194,14 @@ bool dfc_emulator_transaction_snapshot_capture_file(DfcEmulator* emulator, size_
     DfcCredential* credential = emulator->credential;
     if(file_index >= credential->num_files) return false;
     const DfcFile* file = &credential->files[file_index];
-    if(file->app_index != emulator->transaction_snapshot_app_index ||
+    if(!dfc_emulator_transaction_snapshot_owns_app(emulator, file->app_index) ||
        !transaction_file_has_data(file))
         return false;
     if(transaction_file_bit(emulator->transaction_snapshot_created, file_index) ||
        transaction_file_bit(emulator->transaction_snapshot_captured, file_index))
         return true;
     if((file->data_len && !emulator->transaction_snapshot_pool) ||
+       emulator->transaction_snapshot_pool_capacity > DFC_FILE_POOL_SIZE ||
        file->data_len > emulator->transaction_snapshot_pool_capacity ||
        emulator->transaction_snapshot_pool_length >
            emulator->transaction_snapshot_pool_capacity - file->data_len)
@@ -207,7 +210,7 @@ bool dfc_emulator_transaction_snapshot_capture_file(DfcEmulator* emulator, size_
     if(file->data_len && !data) return false;
     size_t offset = emulator->transaction_snapshot_pool_length;
     if(file->data_len) memcpy(emulator->transaction_snapshot_pool + offset, data, file->data_len);
-    emulator->transaction_snapshot_offsets[file_index] = offset;
+    emulator->transaction_snapshot_offsets[file_index] = (DfcTransactionSnapshotOffset)offset;
     emulator->transaction_snapshot_record_counts[file_index] =
         (file->type == DFC_FILE_TYPE_LINEAR_RECORD || file->type == DFC_FILE_TYPE_CYCLIC_RECORD) ?
             file->state.record.count :
@@ -225,7 +228,7 @@ const uint8_t* dfc_emulator_transaction_snapshot_committed_data(
     if(file_index >= emulator->credential->num_files) return NULL;
     const DfcFile* file = &emulator->credential->files[file_index];
     if(!emulator->transaction_snapshot_active ||
-       file->app_index != emulator->transaction_snapshot_app_index ||
+       !dfc_emulator_transaction_snapshot_owns_app(emulator, file->app_index) ||
        !transaction_file_has_data(file))
         return dfc_file_data_const(emulator->credential, file);
     if(transaction_file_bit(emulator->transaction_snapshot_created, file_index)) {
@@ -249,7 +252,7 @@ uint32_t dfc_emulator_transaction_snapshot_committed_record_count(
     if(file_index >= emulator->credential->num_files) return 0;
     const DfcFile* file = &emulator->credential->files[file_index];
     if(!emulator->transaction_snapshot_active ||
-       file->app_index != emulator->transaction_snapshot_app_index ||
+       !dfc_emulator_transaction_snapshot_owns_app(emulator, file->app_index) ||
        (file->type != DFC_FILE_TYPE_LINEAR_RECORD && file->type != DFC_FILE_TYPE_CYCLIC_RECORD))
         return file->state.record.count;
     if(transaction_file_bit(emulator->transaction_snapshot_created, file_index)) return 0;
@@ -272,7 +275,7 @@ bool dfc_emulator_transaction_snapshot_can_mirror_write(
     const DfcCredential* credential = emulator->credential;
     if(file_index >= credential->num_files || (length && !data)) return false;
     const DfcFile* file = &credential->files[file_index];
-    return file->app_index == emulator->transaction_snapshot_app_index &&
+    return dfc_emulator_transaction_snapshot_owns_app(emulator, file->app_index) &&
            offset <= file->data_len && length <= file->data_len - offset;
 }
 
@@ -292,15 +295,14 @@ bool dfc_emulator_transaction_snapshot_mirror_write(
 bool dfc_emulator_abort_transaction_snapshot(DfcEmulator* emulator) {
     if(!emulator->transaction_snapshot_active) return false;
 
-    size_t app_index = emulator->transaction_snapshot_app_index;
-    bool valid = emulator->transaction_snapshot_pool_length <=
-                 emulator->transaction_snapshot_pool_capacity;
     size_t file_count = emulator->credential->num_files;
+    bool valid = file_count <= DFC_MAX_FILES && emulator->transaction_snapshot_pool_length <=
+                                                    emulator->transaction_snapshot_pool_capacity;
     if(file_count > DFC_MAX_FILES) file_count = DFC_MAX_FILES;
     for(size_t index = 0; index < file_count; index++) {
         const DfcFile* file = &emulator->credential->files[index];
-        if(file->app_index != app_index || !file->transaction_pending ||
-           !transaction_file_has_data(file) ||
+        if(!dfc_emulator_transaction_snapshot_owns_app(emulator, file->app_index) ||
+           !file->transaction_pending || !transaction_file_has_data(file) ||
            transaction_file_bit(emulator->transaction_snapshot_created, index))
             continue;
         size_t offset = emulator->transaction_snapshot_offsets[index];
@@ -316,10 +318,10 @@ bool dfc_emulator_abort_transaction_snapshot(DfcEmulator* emulator) {
     if(!valid) {
         // The committed preimage is no longer trustworthy. Never publish the
         // staged bytes as clean data when recovery cannot be proven safe.
-        for(size_t index = 0; index < emulator->credential->num_files; index++) {
+        for(size_t index = 0; index < file_count; index++) {
             DfcFile* file = &emulator->credential->files[index];
-            if(file->app_index != app_index || !file->transaction_pending ||
-               !transaction_file_has_data(file))
+            if(!dfc_emulator_transaction_snapshot_owns_app(emulator, file->app_index) ||
+               !file->transaction_pending || !transaction_file_has_data(file))
                 continue;
             uint8_t* data = dfc_file_data(emulator->credential, file);
             if(data && file->data_len) dfc_secure_wipe(data, file->data_len);
@@ -332,9 +334,9 @@ bool dfc_emulator_abort_transaction_snapshot(DfcEmulator* emulator) {
         transaction_snapshot_clear_state(emulator);
         return true;
     }
-    for(size_t index = 0; index < emulator->credential->num_files; index++) {
+    for(size_t index = 0; index < file_count; index++) {
         DfcFile* file = &emulator->credential->files[index];
-        if(file->app_index != app_index) continue;
+        if(!dfc_emulator_transaction_snapshot_owns_app(emulator, file->app_index)) continue;
         if(valid && file->transaction_pending && transaction_file_has_data(file)) {
             uint8_t* data = dfc_file_data(emulator->credential, file);
             if(transaction_file_bit(emulator->transaction_snapshot_created, index)) {
@@ -364,13 +366,68 @@ DfcApplication* dfc_emulator_current_app(DfcEmulator* emulator) {
     return dfc_credential_get_application(emulator->credential, emulator->selected_app_index);
 }
 
+DfcApplication* dfc_emulator_authentication_app(DfcEmulator* emulator, uint8_t key_no) {
+    if(emulator->selected_application != DfcEmulatorSelectedApplicationApp) return NULL;
+    size_t app_index = emulator->selected_app_index;
+    if((key_no & 0x80u) != 0) {
+        if(!emulator->selected_secondary_application) return NULL;
+        app_index = emulator->selected_secondary_app_index;
+    }
+    return dfc_credential_get_application(emulator->credential, app_index);
+}
+
+bool dfc_emulator_app_is_selected(const DfcEmulator* emulator, size_t app_index) {
+    return emulator->selected_application == DfcEmulatorSelectedApplicationApp &&
+           (app_index == emulator->selected_app_index ||
+            (emulator->selected_secondary_application &&
+             app_index == emulator->selected_secondary_app_index));
+}
+
+bool dfc_emulator_transaction_snapshot_owns_app(const DfcEmulator* emulator, size_t app_index) {
+#if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
+    return emulator->transaction_snapshot_active &&
+           (app_index == emulator->transaction_snapshot_app_index ||
+            (emulator->transaction_snapshot_has_secondary &&
+             app_index == emulator->transaction_snapshot_secondary_app_index));
+#else
+    DFC_UNUSED(emulator);
+    DFC_UNUSED(app_index);
+    return false;
+#endif
+}
+
+DfcFile*
+    dfc_emulator_find_selected_file(DfcEmulator* emulator, uint8_t selector, uint8_t* file_number) {
+    if(file_number) *file_number = selector;
+    size_t app_index = emulator->selected_app_index;
+    uint8_t number = selector;
+    if(emulator->selected_secondary_application && (selector & 0x80u) != 0) {
+        if((selector & 0x60u) != 0) return NULL;
+        app_index = emulator->selected_secondary_app_index;
+        number = selector & 0x1Fu;
+    } else if(selector >= DFC_EV1_MAX_FILES_PER_APP) {
+        return NULL;
+    }
+    if(file_number) *file_number = number;
+    return dfc_credential_find_file_in_app(emulator->credential, app_index, number);
+}
+
+uint8_t dfc_emulator_effective_sm_disable(const DfcEmulator* emulator) {
+    uint8_t disabled =
+        emulator->credential->picc_has_sm_disable ? emulator->credential->picc_sm_disable : 0;
+    if(emulator->selected_application == DfcEmulatorSelectedApplicationApp) {
+        const DfcApplication* app = dfc_credential_get_application_const(
+            emulator->credential, emulator->selected_app_index);
+        if(app && app->has_sm_disable) disabled |= app->sm_disable;
+    }
+    return disabled;
+}
+
 bool dfc_emulator_accepts_auth_cipher(DfcEmulator* emulator, uint8_t cipher) {
     DfcApplication* app = dfc_emulator_current_app(emulator);
     uint8_t commands = app ? dfc_credential_app_auth_commands(emulator->credential, app) :
                              dfc_credential_picc_auth_commands(emulator->credential);
-    uint8_t disabled =
-        emulator->credential->picc_has_sm_disable ? emulator->credential->picc_sm_disable : 0;
-    if(app && app->has_sm_disable) disabled |= app->sm_disable;
+    uint8_t disabled = dfc_emulator_effective_sm_disable(emulator);
     uint8_t bit;
     switch(cipher) {
     case DFC_CMD_AUTHENTICATE_LEGACY:
@@ -499,8 +556,8 @@ bool dfc_emulator_abort_transaction(DfcEmulator* emulator) {
 #endif
     for(size_t i = 0; i < emulator->credential->num_files; i++) {
         DfcFile* file = &emulator->credential->files[i];
-        if(file->app_index != emulator->selected_app_index || file->type != DFC_FILE_TYPE_VALUE ||
-           !file->state.value.pending) {
+        if(!dfc_emulator_app_is_selected(emulator, file->app_index) ||
+           file->type != DFC_FILE_TYPE_VALUE || !file->state.value.pending) {
             continue;
         }
         file->state.value.pending = false;
@@ -516,7 +573,7 @@ bool dfc_emulator_abort_transaction(DfcEmulator* emulator) {
 void dfc_emulator_publish_transaction(DfcEmulator* emulator) {
     for(size_t i = 0; i < emulator->credential->num_files; i++) {
         DfcFile* file = &emulator->credential->files[i];
-        if(file->app_index != emulator->selected_app_index) continue;
+        if(!dfc_emulator_app_is_selected(emulator, file->app_index)) continue;
         if(file->type == DFC_FILE_TYPE_VALUE && file->state.value.pending) {
             file->state.value.current = file->state.value.pending_absolute ?
                                             file->state.value.pending_value :
@@ -537,8 +594,7 @@ void dfc_emulator_publish_transaction(DfcEmulator* emulator) {
         file->transaction_pending = false;
     }
 #if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
-    if(emulator->transaction_snapshot_active &&
-       emulator->transaction_snapshot_app_index == emulator->selected_app_index) {
+    if(emulator->transaction_snapshot_active) {
         transaction_snapshot_clear_state(emulator);
     }
 #endif
@@ -582,6 +638,8 @@ void dfc_emulator_retire_authentication(DfcEmulator* emulator) {
     emulator->pending_auth_cipher = 0;
     emulator->pending_auth_key_no = 0;
     emulator->get_version_frame = 0;
+    dfc_secure_wipe(emulator->get_version_ev1_data, sizeof(emulator->get_version_ev1_data));
+    emulator->get_version_ev1_data_len = 0;
     emulator->pending_chain_len = 0;
     emulator->pending_chain_offset = 0;
     emulator->pending_chain_frame = 0;
@@ -618,6 +676,8 @@ void dfc_emulator_retire_authentication(DfcEmulator* emulator) {
     emulator->ev2_authentication_pending = false;
     emulator->ev2_authentication_non_first = false;
     emulator->ev2_session_active = false;
+    emulator->ev2_retire_after_response = false;
+    emulator->ev2_select_picc_after_response = false;
     emulator->ev2_authenticated_key_no = 0;
     emulator->ev2_pending_authenticated_key_no = 0;
     emulator->ev2_command_counter = 0;
@@ -634,6 +694,19 @@ void dfc_emulator_retire_authentication(DfcEmulator* emulator) {
 #endif
 }
 
+#if DFC_ENABLE_EV2_SECURE_MESSAGING
+void dfc_emulator_apply_deferred_ev2_retire(DfcEmulator* emulator) {
+    if(emulator->ev2_select_picc_after_response) {
+        emulator->ev2_select_picc_after_response = false;
+        emulator->ev2_retire_after_response = false;
+        dfc_emulator_select_application(emulator, DfcEmulatorSelectedApplicationPicc, 0);
+    } else if(emulator->ev2_retire_after_response) {
+        emulator->ev2_retire_after_response = false;
+        dfc_emulator_retire_authentication(emulator);
+    }
+}
+#endif
+
 void dfc_emulator_reset_session(DfcEmulator* emulator) {
     dfc_emulator_abort_transaction(emulator);
     dfc_emulator_retire_authentication(emulator);
@@ -646,6 +719,8 @@ void dfc_emulator_select_application(
     dfc_emulator_reset_session(emulator);
     emulator->selected_application = selection;
     emulator->selected_app_index = selection == DfcEmulatorSelectedApplicationApp ? app_index : 0;
+    emulator->selected_secondary_application = false;
+    emulator->selected_secondary_app_index = 0;
 #if DFC_ENABLE_TRANSACTION_TIMER
     DfcApplication* app = selection == DfcEmulatorSelectedApplicationApp ?
                               dfc_credential_get_application(emulator->credential, app_index) :
@@ -659,7 +734,7 @@ void dfc_emulator_select_application(
 }
 
 void dfc_emulator_reset_activation(DfcEmulator* emulator) {
-    DFC_ASSERT(emulator);
+    if(!emulator) return;
 
     dfc_emulator_abort_transaction(emulator);
     DfcCredential* credential = emulator->credential;
@@ -677,6 +752,15 @@ void dfc_emulator_reset_activation(DfcEmulator* emulator) {
     emulator->tx_buffer = tx_buffer;
     emulator->secure_messaging = secure_messaging;
     emulator->selected_application = DfcEmulatorSelectedApplicationPicc;
+    if(credential->card.generation == DfcGenerationEv3) {
+        for(size_t i = 0; i < credential->num_apps; i++) {
+            const uint8_t* aid = credential->apps[i].aid;
+            if(aid[0] == 0xEE && aid[1] == 0xE0 && aid[2] == 0x00) {
+                dfc_emulator_select_application(emulator, DfcEmulatorSelectedApplicationApp, i);
+                break;
+            }
+        }
+    }
     if(tx_buffer) {
         dfc_bytebuf_reset(tx_buffer);
     }

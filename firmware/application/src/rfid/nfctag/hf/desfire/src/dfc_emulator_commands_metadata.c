@@ -64,6 +64,7 @@ void dfc_emulator_command_get_version(DfcEmulator* emulator, DfcByteBuf* tx_buff
     const DfcCard* card = &emulator->credential->card;
     dfc_emulator_command_clear_pending_chain(emulator);
     emulator->get_version_frame = 0;
+    emulator->get_version_ev1_data_len = 0;
     if(!card->has_hardware_version && !build_default_version_frame(card, false, default_version)) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PARAMETER_ERROR);
         return;
@@ -127,11 +128,11 @@ void dfc_emulator_command_read_signature(
         return;
     }
     if(buffer_len != 2) {
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_NO_CHANGES);
         return;
     }
     if(buffer[1] != 0) {
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PARAMETER_ERROR);
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_NO_CHANGES);
         return;
     }
     if(!emulator->credential->picc_has_static_signature) {

@@ -6,10 +6,12 @@ All sources under this directory are licensed **GPL-2.0-or-later**, matching the
 ChameleonUltra application they are compiled into. Every file carries an SPDX
 identifier.
 
-The DESFire engine under `engine/` originates in the author's CinderSocket
-`desfire_compatible` project and was relicensed by its author (CinderSocket) as
-GPL-2.0-or-later for inclusion here. It is a first-class part of this
-application, not a vendored third-party subtree.
+The DESFire engine under `src/` originates in the author's CinderSocket
+`dfc-core` project (github.com/cindersocket/dfc-core) and was relicensed by
+its author (CinderSocket) as GPL-2.0-or-later for inclusion here. It is a
+first-class part of this application, not a vendored third-party subtree.
+`src/` is synced to upstream v2.1.0 as of 2026-12-12; when checking for
+upstream fixes, diff against that tag, not v2.0.0 (the previous sync point).
 
 The engine was originally written against a third-party embedded NFC
 application SDK. That coupling has been fully removed — see **Porting notes**.
@@ -35,10 +37,11 @@ lives in this tree.
 
 ## Porting notes
 
-- The engine's platform dependencies are confined to `shim/dfc_port.h`
+- The engine's platform dependencies are confined to `port/dfc_port.h`
   (assertions, logging, randomness, object allocation) and
-  `shim/dfc_bytebuf.h` (an append-only byte buffer). The firmware implements
-  these in `desfire_shim.c`; host tests implement them in `tests/support/`.
+  `port/dfc_bytebuf.h` (an append-only byte buffer). The firmware implements
+  these in `desfire_shim.c`; `port/host/` has a separate implementation for
+  host-side testing.
 - `shim/mbedtls/{aes,des}.h` + `shim/mbedtls_compat.c` provide the small subset
   of the mbedTLS API the engine calls, implemented over tiny-DES-c and the
   nRF5 SDK's `nrf_crypto_aes` (CC310 hardware AES). There is no mbedTLS or
@@ -46,19 +49,18 @@ lives in this tree.
 - Allocation is tagged (`dfc_platform_alloc`) rather than a generic heap call,
   so the firmware can serve each of the engine's four long-lived objects from
   static storage. See the header for why a heap is unsuitable here.
-- Host tests compile the same engine sources and the same crypto path as the
-  firmware, so a green `make -C tests test` exercises production code.
-- `engine/dfc_der.{c,h}` is the credential codec, and `tests/test_dfc_der.c`
-  checks it against `tests/fixtures/worked-example.dfcb`, a credential emitted by
-  an independent Python codec. Decode-then-encode reproduces that file octet for
-  octet, which is what makes the two implementations comparable rather than
-  merely self-consistent. Regenerating the fixture is a format change, not a
-  test fix.
+- `tests/` here is a curated subset of upstream's host test suite, not the
+  full tree (no `tests/vectors/`, and `tests/fixtures/` referenced by
+  `tests/test_dfc_der.c` is not present). It has not been kept in step with
+  `src/`'s upstream syncs and should not be assumed to build or pass as-is.
 
 ## Scope
 
-DESFire EV1 and earlier (D40 / ISO / AES mutual authentication). Commands
-outside that scope return `ILLEGAL_COMMAND_CODE` rather than a false success.
+Full EV3 profile (`DFC_BUILD_PROFILE=DFC_PROFILE_FULL_EV3` in the Makefile):
+D40, EV1, EV2, and EV3 commands and authentication are all enabled, selected
+per slot by the emulated tag type (`nfc_desfire.c`). Commands the active
+profile doesn't cover return `ILLEGAL_COMMAND_CODE` rather than a false
+success.
 
 Do not cite external specification document names or table numbers in commit
 messages or user-facing strings.

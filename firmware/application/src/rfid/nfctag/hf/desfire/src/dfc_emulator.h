@@ -10,6 +10,7 @@
 
 #define DFC_SDM_READ_CACHE_SIZE          192
 #define DFC_TRANSACTION_FILE_BITMAP_SIZE ((DFC_MAX_FILES + 7u) / 8u)
+#define DFC_GET_VERSION_DATA_LENGTH      28u
 
 #if DFC_FILE_POOL_SIZE <= UINT16_MAX
 typedef uint16_t DfcTransactionSnapshotOffset;
@@ -91,8 +92,10 @@ typedef struct {
     size_t command_chain_expected;
     size_t df_names_next;
     size_t selected_app_index;
+    size_t selected_secondary_app_index;
 #if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
     size_t transaction_snapshot_app_index;
+    size_t transaction_snapshot_secondary_app_index;
     size_t transaction_snapshot_pool_length;
     // Allocation size is tracked separately because delete operations shrink
     // the logical snapshot without reallocating it.
@@ -116,6 +119,10 @@ typedef struct {
 #endif
 
     DfcEmulatorSelectedApplication selected_application;
+    bool selected_secondary_application;
+#if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
+    bool transaction_snapshot_has_secondary;
+#endif
 #if DFC_ENABLE_TRANSACTION_TIMER
     uint32_t transaction_timer_elapsed_milliseconds;
 #endif
@@ -138,6 +145,8 @@ typedef struct {
     bool ev2_authentication_pending;
     bool ev2_authentication_non_first;
     bool ev2_session_active;
+    bool ev2_retire_after_response;
+    bool ev2_select_picc_after_response;
     uint8_t ev2_authenticated_key_no;
     uint8_t ev2_pending_authenticated_key_no;
     uint8_t ev2_transaction_identifier[DFC_EV2_TRANSACTION_IDENTIFIER_LENGTH];
@@ -166,6 +175,8 @@ typedef struct {
     uint8_t iso_auth_reference;
 #endif
     uint8_t get_version_frame;
+    uint8_t get_version_ev1_data[DFC_GET_VERSION_DATA_LENGTH];
+    uint8_t get_version_ev1_data_len;
     // Chained native response residual (after the first frame).
     uint8_t pending_chain[DFC_EMULATOR_CHAIN_BUFFER_SIZE];
     // Variable-size records, such as DF names, retain their boundaries here.
@@ -219,6 +230,11 @@ typedef struct {
     bool delegated_creation_pending;
     uint8_t delegated_creation_header[DFC_DELEGATED_CREATE_MAX_HEADER_LENGTH];
 #endif
+#if DFC_ENABLE_PROXIMITY_CHECK
+    // Keep the activation-scoped failure latch in existing tail padding so
+    // adding it does not move any previously published structure field.
+    bool proximity_failed;
+#endif
 } DfcEmulator;
 
 #if DFC_ENABLE_ISO7816_AUTH
@@ -264,5 +280,22 @@ bool dfc_emulator_handle_command(
     size_t buffer_len,
     DfcByteBuf* tx_buffer,
     void* context);
+
+#if DFC_ENABLE_EV2_SECURE_MESSAGING
+// Same as dfc_emulator_handle_command, but applies the EV2 secure-messaging
+// envelope (command verify/decrypt + response MAC/encrypt) around the dispatch
+// for the on-device transport. The listener must use this so EV2/EV3 secure
+// sessions work; stock 2.0.0 applies the envelope only in the FFI virtual PICC.
+bool dfc_emulator_handle_command_secured(
+    DfcEmulator* emulator,
+    const uint8_t* buffer,
+    size_t buffer_len,
+    DfcByteBuf* tx_buffer,
+    void* context);
+bool dfc_emulator_reject_after_proximity_failure(
+    DfcEmulator* emulator,
+    uint8_t command,
+    DfcByteBuf* tx_buffer);
+#endif
 
 #endif // DFC_ENABLE_EMULATOR

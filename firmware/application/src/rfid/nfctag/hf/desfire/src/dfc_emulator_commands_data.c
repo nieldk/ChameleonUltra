@@ -198,7 +198,9 @@ static DfcSdmRenderStatus
                 picc_clear[payload_offset++] = (uint8_t)(counter >> 16);
             }
         }
-        uint8_t* meta_key = app ? dfc_credential_key(emulator->credential, app, 0) : NULL;
+        uint8_t meta_key_number = (uint8_t)(file->state.data.sdm.access_rights >> 12);
+        uint8_t* meta_key = app ? dfc_credential_key(emulator->credential, app, meta_key_number) :
+                                  NULL;
         if(!meta_key) goto cleanup;
         if(!dfc_worker_aes_cbc_encrypt(
                meta_key, DFC_AES_KEY_LENGTH, picc_iv, clear_len, picc_clear, picc_encrypted))
@@ -283,7 +285,7 @@ static DfcSdmRenderStatus
     DFC_UNUSED(counter);
     emulator->sdm_read_cache_valid = true;
     emulator->sdm_read_cache_file_number = file->number;
-    emulator->sdm_read_cache_family = family;
+    emulator->sdm_read_cache_family = (uint8_t)family;
     emulator->sdm_read_cache_len = file->data_len;
     status = DfcSdmRenderOk;
 
@@ -364,9 +366,8 @@ bool dfc_emulator_command_read_data(
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return true;
     }
-    uint8_t file_no = apdu[1];
-    DfcFile* file = dfc_credential_find_file_in_app(
-        emulator->credential, emulator->selected_app_index, file_no);
+    uint8_t file_no = 0;
+    DfcFile* file = dfc_emulator_find_selected_file(emulator, apdu[1], &file_no);
     if(!file) {
         dfc_bytebuf_append_byte(
             tx_buffer, dfc_emulator_file_lookup_failure_status(file_no, false));
@@ -386,7 +387,7 @@ bool dfc_emulator_command_read_data(
 
     uint32_t offset = read_uint24_le(apdu + 2);
     uint32_t requested_len = read_uint24_le(apdu + 5);
-    if(offset > file->data_len ||
+    if(offset >= file->data_len ||
        (requested_len != 0 && (size_t)offset + (size_t)requested_len > file->data_len)) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_BOUNDARY_ERROR);
         return true;
@@ -412,7 +413,8 @@ bool dfc_emulator_command_read_data(
             emulator, (size_t)(file - emulator->credential->files), &committed_data_is_zero);
 #endif
 #if DFC_ENABLE_SDM
-    if(dfc_file_sdm_flag_is_set(file, DfcSdmFlagEnabled)) {
+    if(dfc_file_sdm_flag_is_set(file, DfcSdmFlagEnabled) &&
+       !dfc_emulator_command_secure_session_open(emulator)) {
         if(!emulator->sdm_read_cache_valid &&
            dfc_file_sdm_flag_is_set(file, DfcSdmFlagCounterLimit) &&
            file->state.data.sdm_read_counter >= file->state.data.sdm.counter_limit) {
@@ -478,16 +480,7 @@ void dfc_emulator_command_get_file_counters(
     const uint8_t* buffer,
     size_t buffer_len,
     DfcByteBuf* tx_buffer) {
-    bool ev1 = dfc_emulator_native_authentication_active(emulator) &&
-               dfc_secure_messaging_applies_ev1(emulator->secure_messaging, buffer[0]);
-    if(ev1) {
-        size_t clear_len = dfc_secure_messaging_verify_ev1_transmitted_command_mac(
-            emulator->secure_messaging, buffer[0], buffer + 1, buffer_len - 1);
-        if(clear_len != 1) {
-            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_INTEGRITY_ERROR);
-            return;
-        }
-    } else if(buffer_len != 2) {
+    if(buffer_len != 2) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return;
     }
@@ -496,14 +489,11 @@ void dfc_emulator_command_get_file_counters(
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PARAMETER_ERROR);
         return;
     }
-    // The model has no secondary-application selection state, so SAI cannot
-    // name a reachable file even when its low five bits are otherwise valid.
-    if((file_selector & 0x80u) != 0) {
+    if((file_selector & 0x80u) != 0 && !emulator->selected_secondary_application) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PERMISSION_DENIED);
         return;
     }
-    DfcFile* file = dfc_credential_find_file_in_app(
-        emulator->credential, emulator->selected_app_index, file_selector & 0x1Fu);
+    DfcFile* file = dfc_emulator_find_selected_file(emulator, file_selector, NULL);
     if(!file) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_FILE_NOT_FOUND);
         return;
@@ -556,9 +546,8 @@ void dfc_emulator_command_write_data(
     const uint8_t* apdu,
     size_t apdu_len,
     DfcByteBuf* tx_buffer) {
-    uint8_t file_no = apdu[1];
-    DfcFile* file = dfc_credential_find_file_in_app(
-        emulator->credential, emulator->selected_app_index, file_no);
+    uint8_t file_no = 0;
+    DfcFile* file = dfc_emulator_find_selected_file(emulator, apdu[1], &file_no);
     if(!file) {
         dfc_bytebuf_append_byte(
             tx_buffer, dfc_emulator_file_lookup_failure_status(file_no, false));
@@ -670,8 +659,11 @@ void dfc_emulator_command_write_data(
     if(file->type == DFC_FILE_TYPE_STANDARD_DATA) {
         bool mirrored = dfc_emulator_transaction_snapshot_mirror_write(
             emulator, file_index, offset, clear, out_len);
-        DFC_ASSERT(mirrored);
-        DFC_UNUSED(mirrored);
+        if(!mirrored) {
+            dfc_secure_wipe(emulator->pending_chain, scratch_len);
+            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_BOUNDARY_ERROR);
+            return;
+        }
     }
     if(out_len > 0) {
         memcpy(file_bytes + offset, clear, out_len);

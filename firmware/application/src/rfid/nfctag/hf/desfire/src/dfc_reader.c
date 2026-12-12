@@ -165,7 +165,7 @@ static void open_legacy_session(
     session->key_no = key_no;
     session->sm.cipher = cipher;
     memcpy(session->sm.session_key, session_key, session_key_len);
-    session->sm.session_key_len = session_key_len;
+    session->sm.session_key_len = (uint8_t)session_key_len;
     // Every EV1 session starts from a zero IV; a legacy session never chains.
     memset(session->sm.iv, 0, sizeof(session->sm.iv));
 }
@@ -924,12 +924,13 @@ static DfcReaderStatus step_authenticate_ev2(
         goto ev2_confirmation_cleanup;
     }
     bool selected_application_is_picc = session->selected_application_is_picc;
+    uint16_t command_counter = session->ev2_command_counter;
     dfc_reader_session_init(session);
     session->selected_application_is_picc = selected_application_is_picc;
     session->auth_mode = DFC_READER_AUTH_EV2;
     session->key_no = ex->auth_key_no;
     memcpy(session->ev2_transaction_identifier, transaction, sizeof(transaction));
-    session->ev2_command_counter = 0;
+    session->ev2_command_counter = ex->auth_first ? 0 : command_counter;
     memcpy(session->ev2_encryption_key, encryption_key, sizeof(encryption_key));
     memcpy(session->ev2_mac_key, mac_key, sizeof(mac_key));
     memcpy(session->ev2_card_capabilities, card_caps, sizeof(card_caps));
@@ -1015,7 +1016,7 @@ static size_t next_stream_emit_capacity(const DfcReaderExchange* exchange) {
     if(header_len > SIZE_MAX - wire_len) return SIZE_MAX;
     size_t frame_len = header_len + wire_len;
 
-    if(session->auth_mode != DFC_READER_AUTH_EV2 && frame_len > DFC_EV1_MAX_FRAME_PAYLOAD) {
+    if(frame_len > DFC_EV1_MAX_FRAME_PAYLOAD) {
         frame_len = DFC_EV1_MAX_FRAME_PAYLOAD;
     }
     return emit_required_capacity(exchange, frame_len);
@@ -1036,6 +1037,8 @@ static bool invalidates_session(const DfcReaderSession* session, const DfcComman
         return session->auth_mode == DFC_READER_AUTH_EV2 && command->data_len > 1 &&
                (command->data[0] & DFC_KEY_SET_NUMBER_MASK) == 0 &&
                command->data[1] == session->key_no;
+    case DFC_CMD_ROLL_KEY_SET:
+        return true;
     default:
         return false;
     }
@@ -1108,30 +1111,33 @@ static DfcReaderStatus prepare_wrapped_file_write(
     size_t body_len = command->data_len - header_len;
     size_t wire_len =
         dfc_secure_messaging_command_payload_length(&session->sm, false, comm_mode, body_len);
-    if(wire_len == SIZE_MAX || header_len > sizeof(ex->frame) ||
-       wire_len > sizeof(ex->frame) - header_len) {
+    if(wire_len == SIZE_MAX || wire_len > sizeof(ex->frame) - header_len) {
         return DfcReaderInvalid;
     }
     uint8_t head[1 + DFC_READER_MAX_CLEAR_HEADER_LENGTH];
     head[0] = command->ins;
     memcpy(head + 1, command->data, header_len);
     memcpy(ex->frame, command->data, header_len);
-    size_t wrapped_len = comm_mode == DFC_COMM_MAC ? dfc_secure_messaging_wrap_d40_command_mac(
-                                                         &session->sm,
-                                                         body,
-                                                         body_len,
-                                                         ex->frame + header_len,
-                                                         sizeof(ex->frame) - header_len) :
-                                                     dfc_secure_messaging_wrap(
-                                                         &session->sm,
-                                                         DFC_COMM_ENCIPHERED,
-                                                         head,
-                                                         header_len + 1,
-                                                         body,
-                                                         body_len,
-                                                         ex->frame + header_len,
-                                                         sizeof(ex->frame) - header_len);
-    if(wrapped_len == 0 || wrapped_len != wire_len) {
+    bool length_marker = command->ins == DFC_CMD_SET_CONFIGURATION &&
+                         command->data[0] == DFC_CONFIGURATION_USER_ATS;
+    size_t wrapped_len = comm_mode == DFC_COMM_MAC ?
+                             dfc_secure_messaging_wrap_d40_command_mac(
+                                 &session->sm,
+                                 body,
+                                 body_len,
+                                 ex->frame + header_len,
+                                 sizeof(ex->frame) - header_len) :
+                             (length_marker ? dfc_secure_messaging_wrap_with_length_marker :
+                                              dfc_secure_messaging_wrap)(
+                                 &session->sm,
+                                 DFC_COMM_ENCIPHERED,
+                                 head,
+                                 header_len + 1,
+                                 body,
+                                 body_len,
+                                 ex->frame + header_len,
+                                 sizeof(ex->frame) - header_len);
+    if(wrapped_len == 0 || (!length_marker && wrapped_len != wire_len)) {
         return fail_prepared_command(ex, DfcReaderIntegrityError);
     }
     ex->frame_len = header_len + wrapped_len;
@@ -1141,6 +1147,16 @@ static DfcReaderStatus prepare_wrapped_file_write(
 static DfcReaderStatus
     prepare_legacy(DfcReaderExchange* ex, const DfcCommand* command, size_t header_len) {
     uint8_t ins = command->ins;
+    size_t protected_header = SIZE_MAX;
+    if(ins == DFC_CMD_CHANGE_KEY_SETTINGS) protected_header = 0;
+    if(ins == DFC_CMD_CHANGE_FILE_SETTINGS)
+        protected_header = DfcEv2ChangeFileSettingsHeaderLength;
+    if(ins == DFC_CMD_CREATE_TRANSACTION_MAC_FILE)
+        protected_header = DfcEv2CreateTransactionMacHeaderLength;
+    if(protected_header != SIZE_MAX) {
+        if(ex->comm_mode != DFC_COMM_ENCIPHERED) return DfcReaderInvalid;
+        return prepare_wrapped_file_write(ex, command, DFC_COMM_ENCIPHERED, protected_header);
+    }
     if(ins == DFC_CMD_SET_CONFIGURATION) {
         if(ex->comm_mode != DFC_COMM_ENCIPHERED) return DfcReaderInvalid;
         return prepare_wrapped_file_write(
@@ -1179,6 +1195,19 @@ static DfcReaderStatus
         if(ex->comm_mode != DFC_COMM_ENCIPHERED) return DfcReaderInvalid;
         return prepare_wrapped_file_write(
             ex, command, DFC_COMM_ENCIPHERED, DfcEv2SetConfigurationHeaderLength);
+    }
+
+    if(ins == DFC_CMD_CHANGE_KEY_SETTINGS) {
+        if(ex->comm_mode != DFC_COMM_ENCIPHERED) return DfcReaderInvalid;
+        return prepare_wrapped_file_write(ex, command, DFC_COMM_ENCIPHERED, 0);
+    }
+
+    if(ins == DFC_CMD_CHANGE_FILE_SETTINGS || ins == DFC_CMD_CREATE_TRANSACTION_MAC_FILE) {
+        if(ex->comm_mode != DFC_COMM_ENCIPHERED) return DfcReaderInvalid;
+        size_t protected_header = ins == DFC_CMD_CHANGE_FILE_SETTINGS ?
+                                      DfcEv2ChangeFileSettingsHeaderLength :
+                                      DfcEv2CreateTransactionMacHeaderLength;
+        return prepare_wrapped_file_write(ex, command, DFC_COMM_ENCIPHERED, protected_header);
     }
 
     if(ins == DFC_CMD_CHANGE_KEY) {
@@ -1396,11 +1425,21 @@ static DfcReaderStatus reader_exchange_begin(
         memset(&exchange->stream, 0, sizeof(exchange->stream));
         exchange->phase = PhaseDone;
     }
-    if(st == DfcReaderOk && session->auth_mode != DFC_READER_AUTH_EV2 &&
-       uses_native_command_chaining(command->ins) &&
+    if(st == DfcReaderOk && uses_native_command_chaining(command->ins) &&
        exchange->frame_len > DFC_EV1_MAX_FRAME_PAYLOAD) {
         exchange->first_frame_len = DFC_EV1_MAX_FRAME_PAYLOAD;
         exchange->command_frame_len = DFC_EV1_MAX_FRAME_PAYLOAD;
+#if DFC_ENABLE_EV2_SECURE_MESSAGING
+        if(session->auth_mode == DFC_READER_AUTH_EV2 &&
+           exchange->comm_mode == DFC_COMM_ENCIPHERED && header_len != SIZE_MAX &&
+           header_len < DFC_EV1_MAX_FRAME_PAYLOAD) {
+            // Captured EV3 behavior accepts two complete AES blocks per chained
+            // command frame. Larger first frames are rejected with LENGTH_ERROR.
+            size_t ciphertext_chunk = 2u * DFC_AES_KEY_LENGTH;
+            exchange->first_frame_len = header_len + ciphertext_chunk;
+            exchange->command_frame_len = ciphertext_chunk;
+        }
+#endif
     }
     return st;
 }
@@ -1790,21 +1829,15 @@ static DfcReaderStatus step_command(
     ex->status = status;
 
     if(ex->response_plan == PlanEv1GetVersion) {
-        // Keep intermediate payloads, advance the IV with each continuation,
-        // and authenticate only the terminal response.
-        size_t frame_start = ex->data_len;
+        // The card leaves the intermediate bodies plain, then authenticates
+        // all three response bodies and the terminal status together.
         if(!append_data(ex, data, data_len)) {
             dfc_reader_session_clear(ex->session);
             return finish_command(ex, DfcReaderProtocolError);
         }
         if(status != DFC_STATUS_OK && status != DFC_CMD_ADDITIONAL_FRAME) return card_error(ex);
         if(status == DFC_STATUS_OK) {
-            return finish_command(ex, verify_ev1_frame(ex, frame_start, status));
-        }
-        uint8_t full[16];
-        if(!ev1_command_cmac(ex->session, DFC_CMD_ADDITIONAL_FRAME, NULL, 0, full)) {
-            dfc_reader_session_clear(ex->session);
-            return finish_command(ex, DfcReaderIntegrityError);
+            return finish_command(ex, verify_ev1_frame(ex, 0, status));
         }
         return emit(ex, DFC_CMD_ADDITIONAL_FRAME, NULL, 0, out, cap, out_len);
     }
@@ -1912,7 +1945,7 @@ DfcReaderStatus dfc_reader_change_key_cryptogram(
     uint8_t clear[48] = {0};
     uint8_t iv[16] = {0};
     DfcReaderStatus status = DfcReaderInvalid;
-    if(!session || !new_key || !out || !out_len) goto cleanup;
+    if(!session || !new_key || !out_len || (!out && out_cap)) goto cleanup;
     if(key_len != 8 && key_len != 16 && key_len != 24) goto cleanup;
     if(aes_key && key_len != 16) goto cleanup;
     bool different = (key_no & 0x3F) != (session->key_no & 0x3F);
@@ -1937,6 +1970,11 @@ DfcReaderStatus dfc_reader_change_key_cryptogram(
             clear[cursor++] = (uint8_t)(new_crc >> 8);
         }
         size_t padded = ((cursor + 7) / 8) * 8;
+        *out_len = padded;
+        if(!out) {
+            status = DfcReaderOk;
+            goto cleanup;
+        }
         if(padded > out_cap) {
             status = DfcReaderBufferTooSmall;
             goto cleanup;
@@ -1952,7 +1990,7 @@ DfcReaderStatus dfc_reader_change_key_cryptogram(
 
     if(!session_is_ev1(session)) goto cleanup;
     if(aes_key) clear[cursor++] = new_version;
-    uint8_t crc_head[2] = {DFC_CMD_CHANGE_KEY, (uint8_t)(key_no & 0x3F)};
+    uint8_t crc_head[2] = {DFC_CMD_CHANGE_KEY, key_no};
     uint32_t crc = dfc_crc32_extend(0xFFFFFFFFu, crc_head, sizeof(crc_head));
     crc = dfc_crc32_extend(crc, clear, cursor);
     dfc_write_uint32_le(clear + cursor, crc);
@@ -1963,6 +2001,11 @@ DfcReaderStatus dfc_reader_change_key_cryptogram(
     }
     size_t block = block_size(session->sm.cipher);
     size_t padded = ((cursor + block - 1) / block) * block;
+    *out_len = padded;
+    if(!out) {
+        status = DfcReaderOk;
+        goto cleanup;
+    }
     if(padded > out_cap) {
         status = DfcReaderBufferTooSmall;
         goto cleanup;

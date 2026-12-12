@@ -6,7 +6,7 @@
 #include "dfc_credential.h"
 #include "dfc_emulator.h"
 
-#define DFC_VIRTUAL_PICC_MAX_BLOCK_SIZE 51
+#define DFC_VIRTUAL_PICC_MAX_BLOCK_SIZE 256
 
 typedef enum {
     DfcVirtualPiccStatusOk = 0,
