@@ -39,6 +39,13 @@
 
 # ENABLE_HF14B_SCAN          ?= 0   # hf 14b scan + hf st25tb scan (share one ISO14443-B physical layer); on by default -- set 0 to free flash, needed alongside STANDALONE_GDB_GATEWAY+STANDALONE_USB_NET together
 # ENABLE_ST25TB_EMULATE      ?= 1   # ST25TB tag emulation (hf 14b eload); off by default -- needs ENABLE_HF14B_SCAN=1, adds ~14KB flash + a dedicated DMA buffer; does not fit alongside STANDALONE_USB_NET/STANDALONE_GDB_GATEWAY on this chip
+#                                   # REAL ULTRA HARDWARE ONLY -- not the RRG devkit. The field-presence poll
+#                                   # toggles HF_ANT_SEL continuously while armed (~every 15ms idle, every
+#                                   # 200ms with a field present); silent on the Ultra's MOSFET antenna
+#                                   # switch, but a continuous mechanical actuation on the devkit's relay
+#                                   # (audible clicking, well past its rated duty cycle). No build flag or
+#                                   # runtime check can tell the two boards apart -- don't enable this one
+#                                   # on a relay-switched board.
 
 # gdb_gateway tuning (only matters when STANDALONE_GDB_GATEWAY=1):
 # GDB_GATEWAY_EXEC           ?= 0       # 0 = memory/flash only (smaller); 1 = + breakpoints/step
