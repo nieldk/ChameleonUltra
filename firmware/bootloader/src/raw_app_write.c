@@ -13,6 +13,12 @@
 
 static uint32_t m_len, m_crc, m_next;
 static bool     m_began;
+static nrf_dfu_observer_t m_observer;
+
+void raw_app_set_observer(nrf_dfu_observer_t observer)
+{
+    m_observer = observer;
+}
 
 static raw_app_err_t raw_app_begin(uint32_t len, uint32_t crc32)
 {
@@ -43,6 +49,7 @@ static raw_app_err_t raw_app_write(uint32_t offset, uint8_t const * p_data, uint
         return RAW_APP_ERR_LEN;
     }
     m_next += len;
+    if (m_observer) m_observer(NRF_DFU_EVT_OBJECT_RECEIVED);
     return RAW_APP_OK;
 }
 

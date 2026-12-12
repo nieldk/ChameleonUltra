@@ -494,24 +494,24 @@ def find_dfu_port():
     return None
 
 
-def wait_for_dfu_port(timeout: float = 30.0, poll: float = 0.25, settle: float = 12.0):
+def wait_for_dfu_port(timeout: float = 30.0, poll: float = 0.25, settle: float = 1.5):
     """Block until the DFU USB device enumerates; return its port path.
 
-    `settle` matters more than it looks, and on both Windows and Linux:
-    the port can list (VID/PID visible to list_ports) before the host's
-    CDC-ACM stack has fully settled underneath it. Opening right away
-    sometimes "succeeds" and even transfers a while before dying mid-stream
-    ("serial port lost", ClearCommError/PermissionError(13) on Windows) --
-    not a clean open failure, so it looks like a mid-transfer flake rather
-    than the enumeration race it is. 0.3s was too short on at least one
-    real machine. 1.5s still dropped ~20% into the upload; raising it to
-    5.0s moved the drop to ~11% rather than removing it, with the drop
-    point shifting back by roughly the added delay -- consistent with a
-    fixed wall-clock time after enumeration (not a transfer-relative one)
-    before the link is stable, estimated around 9s from those two points.
-    Raised to 12.0s to clear that with margin; still an empirically-tuned
-    guess, not a proven bound, and the fixed-time model itself is inferred
-    from two data points.
+    `settle` covers a real but separate issue: the port can list (VID/PID
+    visible to list_ports) before the host's CDC-ACM stack has finished
+    binding underneath it, so opening immediately can fail oddly. 0.3s was
+    too short on at least one real machine; 1.5s has been enough since.
+
+    This is NOT the cause of the mid-upload "serial port lost" drop during
+    `hw flash` (raw application). That drop is the bootloader's own
+    NRF_BL_DFU_INACTIVITY_TIMEOUT_MS firing: raw_app_write.c's 0xD0/0xD1/0xD2
+    opcodes bypassed nrf_dfu_req_handler entirely and never pinged the
+    inactivity timer, so it rebooted out of DFU partway through any upload
+    slower than the timeout, with the drop point shifting earlier the more
+    this value was raised (tried up to 12s, which made it reboot before the
+    transfer even started) -- a host-side delay can't fix a device-side
+    timer it never touches. Fixed on the bootloader side instead: see
+    raw_app_set_observer() in raw_app_write.c.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:

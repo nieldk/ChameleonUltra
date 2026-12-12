@@ -317,6 +317,15 @@ static uint32_t usb_dfu_transport_init(nrf_dfu_observer_t observer)
         uf2_set_observer(observer);
     }
 
+    /* Same sharing for the raw CDC flash opcodes (0xD0/0xD1/0xD2) -- they
+     * bypass nrf_dfu_req_handler entirely, so without this the inactivity
+     * timer is never pinged during a raw flash and the bootloader reboots
+     * mid-upload once NRF_BL_DFU_INACTIVITY_TIMEOUT_MS elapses. */
+    extern void raw_app_set_observer(nrf_dfu_observer_t) __attribute__((weak));
+    if (raw_app_set_observer) {
+        raw_app_set_observer(observer);
+    }
+
     uint8_t * p_rx_buf = nrf_balloc_alloc(&m_payload_pool);
     if (p_rx_buf == NULL)
     {
