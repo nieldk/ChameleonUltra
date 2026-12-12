@@ -79,9 +79,13 @@ void nfc_tag_14a_set_relay_hold(bool hold) {
 /* Max frame size (bytes incl CRC) the current reader advertised in its RATS
  * FSDI; 0 until a RATS is seen. Used to size outbound I-block chaining. */
 static volatile uint16_t m_reader_fsd = 0;
+#if CONFIG_STANDALONE_U2F
+/* Only read by mode_u2f.c -- the write site above (RATS handling) stays
+ * unconditional, it's core ISO14443-4, not U2F-specific. */
 uint16_t nfc_tag_14a_get_reader_fsd(void) {
     return m_reader_fsd;
 }
+#endif
 // Receiving buffer
 static uint8_t m_nfc_rx_buffer[MAX_NFC_RX_BUFFER_SIZE] = { 0x00 };
 
@@ -118,6 +122,9 @@ void nfc_tag_14a_clear_tx_sniff_cb(void) {
  * tag type), so a standalone mode can observe field on/off without displacing it. */
 static nfc_tag_14a_field_sniff_cb_t m_field_sniff_cb = NULL;
 
+/* Only called from mode_nfc_canary.c -- the field-edge call sites that fire
+ * m_field_sniff_cb stay unconditional (cheap NULL check either way). */
+#if CONFIG_STANDALONE_NFC_CANARY
 void nfc_tag_14a_set_field_sniff_cb(nfc_tag_14a_field_sniff_cb_t cb) {
     m_field_sniff_cb = cb;
 }
@@ -125,6 +132,7 @@ void nfc_tag_14a_set_field_sniff_cb(nfc_tag_14a_field_sniff_cb_t cb) {
 void nfc_tag_14a_clear_field_sniff_cb(void) {
     m_field_sniff_cb = NULL;
 }
+#endif
 
 /* Passive sniff mode: suppress all tag TX responses so the CU does not
  * participate in anticollision and avoids colliding with the real card. */
@@ -364,12 +372,16 @@ void nfc_tag_14a_set_frame_delay_max(uint32_t ticks) {
     nrf_nfct_frame_delay_max_set(ticks & 0xFFFFFUL);
 }
 
+/* Only called from nfc_relay_tag.c -- m_response_deferred itself and its
+ * generic RX_FRAMEEND handling stay unconditional either way. */
+#if CONFIG_STANDALONE_RELAY
 void nfc_tag_14a_defer_response(void) {
     /* Called from a tag handler's cb_state (NFCT ISR context) to signal that
      * a response will be transmitted asynchronously after the ISR returns.
      * Keeps the NFCT response window open instead of closing it. */
     m_response_deferred = true;
 }
+#endif
 
 /**
  * @brief: Function for response reader core implemented
@@ -412,8 +424,11 @@ void nfc_tag_14a_tx_nbit(uint8_t data, uint32_t bits) {
     NFC_14A_TX_BITS_CORE(bits, NRF_NFCT_FRAME_DELAY_MODE_WINDOWGRID);
 }
 
-/* -------- Crypto1 relay parity support -------- */
-
+/* -------- Crypto1 relay parity support --------
+ * All three only called from nfc_relay_tag.c -- m_rx_par_capture/m_rx_par/
+ * m_rx_par_len stay unconditional, the generic RX path in
+ * nfc_tag_14a_data_process() reads/writes them regardless of relay. */
+#if CONFIG_STANDALONE_RELAY
 void nfc_tag_14a_rx_parity_capture(bool enable) {
     m_rx_par_capture = enable;
     if (!enable) m_rx_par_len = 0;
@@ -439,6 +454,7 @@ void nfc_tag_14a_tx_bytes_par(const uint8_t *data, uint16_t bytes, const uint8_t
     m_is_responded = true;
     NFC_14A_TX_BITS_CORE(fb, NRF_NFCT_FRAME_DELAY_MODE_WINDOWGRID);
 }
+#endif // CONFIG_STANDALONE_RELAY
 
 /**
  * 14A monitoring the packaging function of data processing from PCD
@@ -793,6 +809,8 @@ static inline void nfc_fdt_reset(void) {
     }
 }
 
+/* Only called from nfc_relay_tag.c -- see nfc_tag_14a_defer_response(). */
+#if CONFIG_STANDALONE_RELAY
 void nfc_tag_14a_cancel_deferred_response(void) {
     /* Undo nfc_tag_14a_defer_response(): the response we held the slot open
      * for is never coming. The RX_FRAMEEND handler skipped the re-arm on our
@@ -803,6 +821,7 @@ void nfc_tag_14a_cancel_deferred_response(void) {
     nfc_fdt_reset();
     NRFX_NFCT_RX_BYTES
 }
+#endif
 
 extern bool g_usb_led_marquee_enable;
 

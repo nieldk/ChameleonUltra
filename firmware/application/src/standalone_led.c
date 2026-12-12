@@ -109,6 +109,8 @@ void standalone_led_clear(void) {
     leds_all_off();
 }
 
+/* Only used by mode_u2f.c and mode_relay.c -- gated to those two. */
+#if CONFIG_STANDALONE_U2F || CONFIG_STANDALONE_RELAY
 void standalone_led_solid(void) {
     if (!m_initialised) return;
     standalone_mode_t mode = app_standalone_get_mode();
@@ -124,6 +126,7 @@ void standalone_led_set_mode_color(standalone_mode_t      mode,
         m_palette[mode] = color;
     }
 }
+#endif // CONFIG_STANDALONE_U2F || CONFIG_STANDALONE_RELAY
 
 void standalone_feedback(standalone_feedback_t fb) {
     standalone_feedback_for_mode(fb, app_standalone_get_mode());

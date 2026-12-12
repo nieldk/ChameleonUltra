@@ -106,8 +106,10 @@ void nfc_tag_14a_clear_tx_sniff_cb(void);
  * tag handler owns cb_field. Used by standalone nfc_canary. */
 typedef void (*nfc_tag_14a_field_sniff_cb_t)(bool present);
 
+#if CONFIG_STANDALONE_NFC_CANARY
 void nfc_tag_14a_set_field_sniff_cb(nfc_tag_14a_field_sniff_cb_t cb);
 void nfc_tag_14a_clear_field_sniff_cb(void);
+#endif
 
 /* Passive sniff mode: when true, suppresses all CU anticollision responses
  * (ATQA, UID, SAK) so the CU does not collide with real cards in the field.
@@ -150,18 +152,23 @@ void nfc_tag_14a_set_frame_delay_max(uint32_t ticks);
  * for the duration of a relay session instead of being clamped to the default.
  * Set true by the relay on install, false on clear. */
 void nfc_tag_14a_set_relay_hold(bool hold);
+#if CONFIG_STANDALONE_U2F
 uint16_t nfc_tag_14a_get_reader_fsd(void);
+#endif
+#if CONFIG_STANDALONE_RELAY
 /* Relay support: call from a tag handler's cb_state (ISR) to signal that a
  * response will be transmitted asynchronously after the ISR returns. Keeps
  * the NFCT response window open for the deferred TX. */
 void nfc_tag_14a_defer_response(void);
+#endif
+void nfc_tag_14a_tx_bits(uint8_t *data, uint32_t bits);
+void nfc_tag_14a_tx_nbit(uint8_t data, uint32_t bits);
+#if CONFIG_STANDALONE_RELAY
 /* Relay support: abandon a deferred response. nfc_tag_14a_defer_response()
  * leaves RX un-armed on purpose so the deferred TX owns the slot; if that TX
  * never happens the NFCT stays deaf until the field drops. Call this from the
  * give-up paths to hand the receiver back. No-op when nothing was deferred. */
 void nfc_tag_14a_cancel_deferred_response(void);
-void nfc_tag_14a_tx_bits(uint8_t *data, uint32_t bits);
-void nfc_tag_14a_tx_nbit(uint8_t data, uint32_t bits);
 /* Crypto1 relay parity: enable per-frame RX parity capture, read back the
  * last frame's parity (one byte per data byte, bit0; nbytes = data bytes),
  * and transmit a response carrying caller-supplied parity instead of HW
@@ -169,6 +176,7 @@ void nfc_tag_14a_tx_nbit(uint8_t data, uint32_t bits);
 void nfc_tag_14a_rx_parity_capture(bool enable);
 const uint8_t *nfc_tag_14a_get_rx_parity(uint16_t *nbytes);
 void nfc_tag_14a_tx_bytes_par(const uint8_t *data, uint16_t bytes, const uint8_t *parity);
+#endif
 
 // Determine whether it is an effective UID length
 bool is_valid_uid_size(uint8_t uid_length);

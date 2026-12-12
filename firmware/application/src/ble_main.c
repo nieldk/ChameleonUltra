@@ -664,7 +664,11 @@ static void whitelist_set(pm_peer_id_list_skip_t skip) {
  * stopping (sd_ble_gap_adv_set_configure params=NULL) so the advertising
  * stream is never interrupted and the ble_advertising module cannot
  * accidentally overwrite the relay payload.
+ *
+ * Relay-only: no other caller. Gated so the 255-byte buffer below isn't
+ * carried in every build that excludes relay.
  */
+#if CONFIG_STANDALONE_RELAY
 static uint8_t  s_relay_raw[255];   /* extended advertising data (was 31 legacy) */
 static uint16_t s_relay_raw_len = 0;
 
@@ -745,6 +749,7 @@ void ble_main_relay_adv_restore(void) {
         NRF_LOG_WARNING("relay: adv_restore rc=%u", ret);
     }
 }
+#endif // CONFIG_STANDALONE_RELAY
 
 /**@brief Function for starting advertising.
  */

@@ -925,6 +925,9 @@ uint8_t pcd_14a_reader_atqa_request(uint8_t *resp, uint8_t *resp_par, uint16_t r
     return STATUS_HF_TAG_NO;
 }
 
+/* Only called from mode_autoclone.c -- gated so the Gen1a unlock/uplock
+ * sequences aren't carried in builds that exclude it. */
+#if CONFIG_STANDALONE_AUTOCLONE
 /**
 * @brief   : Unlock the Gen1a back door card for non -standard M1 operation steps
 *               Note that do not have a card after unlocking.
@@ -1001,6 +1004,7 @@ uint8_t pcd_14a_reader_gen1a_uplock(void) {
     // Successful card sealing
     return STATUS_HF_TAG_OK;
 }
+#endif // CONFIG_STANDALONE_AUTOCLONE
 
 /**
 * @brief   : Check M1 card password

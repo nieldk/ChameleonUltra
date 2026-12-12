@@ -33,7 +33,9 @@ void lf_adc_release(void);
 
 /* Relay mode: temporarily take over advertising with raw relay data.
  * Call ble_main_relay_adv_restore() when relay stops. */
+#if CONFIG_STANDALONE_RELAY
 void ble_main_relay_adv_set(const uint8_t *raw_adv, uint8_t len);
 void ble_main_relay_adv_restore(void);
+#endif
 
 #endif

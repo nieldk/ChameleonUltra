@@ -263,9 +263,11 @@ void pcd_14a_reader_fast_halt_tag(void);
 uint8_t pcd_14a_reader_raw_cmd(bool openRFField, bool waitResp, bool appendCrc, bool autoSelect, bool keepField, bool checkCrc, uint16_t waitRespTimeout,
 uint16_t szDataSendBits, uint8_t *pDataSend, uint8_t *pDataRecv, uint16_t *pszDataRecv, uint16_t szDataRecvBitMax);
 
-// UID & UFUID tag operation
+// UID & UFUID tag operation -- mode_autoclone.c only
+#if CONFIG_STANDALONE_AUTOCLONE
 uint8_t pcd_14a_reader_gen1a_unlock(void);
 uint8_t pcd_14a_reader_gen1a_uplock(void);
+#endif
 
 // CRC calculate
 void pcd_14a_reader_calc_crc(uint8_t *pbtData, size_t szLen, uint8_t *pbtCrc);
