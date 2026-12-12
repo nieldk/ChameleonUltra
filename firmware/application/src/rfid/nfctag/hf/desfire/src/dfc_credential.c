@@ -143,7 +143,8 @@ DfcApplication* dfc_credential_create_application_desfire_order(
     if(dfc_credential_find_application_desfire_order(credential, aid)) return NULL;
 
     size_t num_keys = key_settings_2 & DFC_NUM_KEYS_MASK;
-    if(num_keys == 0 || num_keys > DFC_EV1_MAX_KEYS_PER_APP || num_keys > DFC_MAX_KEYS) {
+    // A zero-key application is valid; only an over-count is rejected.
+    if(num_keys > DFC_EV1_MAX_KEYS_PER_APP || num_keys > DFC_MAX_KEYS) {
         return NULL;
     }
 

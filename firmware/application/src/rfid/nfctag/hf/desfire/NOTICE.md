@@ -19,15 +19,19 @@ No code from any such SDK remains in this tree.
 
 | Path | Component | License |
 |---|---|---|
-| `crypto/tiny-DES-c/` | tiny-DES-c | Unlicense (public domain) |
-| `crypto/tiny-AES-c/` | [kokke/tiny-AES-c](https://github.com/kokke/tiny-AES-c) | Unlicense (public domain) |
+| `crypto/tiny-DES-c/` | [mistial-dev/tiny-DES-c](https://github.com/mistial-dev/tiny-DES-c) | Unlicense (public domain) |
 | `tests/munit/munit.{c,h}` | [µnit](https://nemequ.github.io/munit/) | MIT — Copyright (c) 2013-2017 Evan Nemerson |
 
-Both crypto libraries are public domain and impose no conditions on this
-project. µnit's MIT notice is preserved verbatim in its own headers and is
-host-test-only — it is never linked into firmware.
+tiny-DES-c is public domain and imposes no conditions on this project. µnit's
+MIT notice is preserved verbatim in its own headers and is host-test-only —
+it is never linked into firmware.
 
-Both crypto libraries are included as Git submodules.
+tiny-DES-c is a pinned copy (see its own `VENDORED.txt`), not a Git submodule.
+
+AES is not vendored: `shim/tiny_aes_nrf/` and `shim/mbedtls_compat.c`'s AES
+path both call the nRF5 SDK's `nrf_crypto_aes` (CC310 hardware AES), under
+the same license as the rest of this firmware. No third-party AES source
+lives in this tree.
 
 ## Porting notes
 
@@ -36,8 +40,9 @@ Both crypto libraries are included as Git submodules.
   `shim/dfc_bytebuf.h` (an append-only byte buffer). The firmware implements
   these in `desfire_shim.c`; host tests implement them in `tests/support/`.
 - `shim/mbedtls/{aes,des}.h` + `shim/mbedtls_compat.c` provide the small subset
-  of the mbedTLS API the engine calls, implemented over tiny-DES-c and
-  tiny-AES-c. There is no mbedTLS or OpenSSL dependency.
+  of the mbedTLS API the engine calls, implemented over tiny-DES-c and the
+  nRF5 SDK's `nrf_crypto_aes` (CC310 hardware AES). There is no mbedTLS or
+  OpenSSL dependency.
 - Allocation is tagged (`dfc_platform_alloc`) rather than a generic heap call,
   so the firmware can serve each of the engine's four long-lived objects from
   static storage. See the header for why a heap is unsuitable here.
