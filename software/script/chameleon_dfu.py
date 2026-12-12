@@ -494,16 +494,22 @@ def find_dfu_port():
     return None
 
 
-def wait_for_dfu_port(timeout: float = 30.0, poll: float = 0.25, settle: float = 1.5):
+def wait_for_dfu_port(timeout: float = 30.0, poll: float = 0.25, settle: float = 5.0):
     """Block until the DFU USB device enumerates; return its port path.
 
-    `settle` matters more than it looks: Windows can list the port (VID/PID
-    visible to list_ports) before usbser.sys has finished binding the CDC
-    pipes underneath it. Opening right away sometimes "succeeds" and even
-    transfers a while before dying mid-stream with a ClearCommError/
-    PermissionError(13) -- not a clean open failure, so it looks like a
-    hardware flake rather than the enumeration race it is. 0.3s was too
-    short to reliably clear that race on at least one real machine.
+    `settle` matters more than it looks, and on both Windows and Linux:
+    the port can list (VID/PID visible to list_ports) before the host's
+    CDC-ACM stack has fully settled underneath it. Opening right away
+    sometimes "succeeds" and even transfers a while before dying mid-stream
+    ("serial port lost", ClearCommError/PermissionError(13) on Windows) --
+    not a clean open failure, so it looks like a mid-transfer flake rather
+    than the enumeration race it is. 0.3s was too short on at least one
+    real machine; 1.5s still wasn't enough on another (drop recurring
+    consistently ~20% into the upload, which manually entering DFU and
+    waiting before flashing avoids entirely -- i.e. it needs real elapsed
+    time since enumeration, not just a non-zero one). Raised to 5.0s as
+    the next value to test; still an empirically-tuned guess, not a proven
+    bound.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
