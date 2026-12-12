@@ -2253,12 +2253,11 @@ class HWFlash(BaseCLIUnit):
                         print(color_string((CR, "DFU device (1915:521f) not found. "
                                                 "Put the device in DFU mode and retry.")))
                         return
-                    # The bootloader's CDC port enumerating alone isn't enough
-                    # for a stable link (journalctl -k showed repeated ~9-10s
-                    # disconnect/reconnect cycles until the composite device's
-                    # UF2 mass-storage interface also came up). Best-effort,
-                    # never blocks on platforms/setups where it can't tell.
-                    chameleon_dfu.wait_for_uf2_drive(timeout=args.wait)
+                    # No wait_for_uf2_drive() here: on a plain automatic entry
+                    # uf2_mode is false and no drive is ever coming, so waiting
+                    # would just idle through the inherited watchdog's window
+                    # with nothing feeding it. Only wait on the retry path
+                    # below, where a reset may really have flipped uf2_mode.
                 transport = chameleon_dfu.serial_transport(port)
                 where = port
         except chameleon_dfu.DFUError as e:
