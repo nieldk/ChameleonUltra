@@ -15,20 +15,16 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-/*
- * Circular buffer for SAADC samples.
- * Increased from 128 to 512 to reduce overrun risk during USB transfer.
- * The main loop drains it as fast as possible into the output buffer.
- */
-#define CIRCULAR_BUFFER_SIZE (512)
-static circular_buffer cb;
+/* The SAADC callback delivers a whole DMA buffer at once, larger than any
+ * staging FIFO here, so it writes straight into the caller's buffer. */
+static uint8_t *s_out;
+static size_t s_max;
+static volatile size_t s_len;
 
 static void saadc_cb(nrf_saadc_value_t *vals, size_t size) {
-    for (int i = 0; i < size; i++) {
-        nrf_saadc_value_t val = vals[i];
-        if (!cb_push_back(&cb, &val)) {
-            return;  /* buffer full — oldest samples dropped */
-        }
+    for (size_t i = 0; i < size && s_len < s_max; i++) {
+        uint16_t val = (uint16_t)vals[i] >> 5;
+        s_out[s_len++] = val > 0xff ? 0xff : (uint8_t)val;
     }
 }
 
@@ -58,10 +54,9 @@ static void uninit_saadc_hw_passive(void) {
 static bool raw_read_core(uint8_t *data, size_t maxlen, uint32_t timeout_ms, size_t *outlen,
                           bool manage_field, bool passive) {
     *outlen = 0;
-
-    if (!cb_init(&cb, CIRCULAR_BUFFER_SIZE, sizeof(uint16_t))) {
-        return false;
-    }
+    s_out = data;
+    s_max = maxlen;
+    s_len = 0;
 
     if (passive) {
         init_saadc_hw_passive();
@@ -78,13 +73,7 @@ static bool raw_read_core(uint8_t *data, size_t maxlen, uint32_t timeout_ms, siz
     }
 
     autotimer *p_at = bsp_obtain_timer(0);
-    while (NO_TIMEOUT_1MS(p_at, timeout_ms) && *outlen < maxlen) {
-        uint16_t val = 0;
-        while (cb_pop_front(&cb, &val) && *outlen < maxlen) {
-            val = val >> 5;  /* 14-bit ADC → 9-bit, then >>5 gives 8-bit */
-            data[*outlen] = val > 0xff ? 0xff : (uint8_t)val;
-            ++(*outlen);
-        }
+    while (NO_TIMEOUT_1MS(p_at, timeout_ms) && s_len < maxlen) {
         bsp_wdt_feed();  /* prevent watchdog reset during long captures */
     }
 
@@ -97,7 +86,7 @@ static bool raw_read_core(uint8_t *data, size_t maxlen, uint32_t timeout_ms, siz
     } else {
         uninit_saadc_hw();
     }
-    cb_free(&cb);
+    *outlen = s_len;
 
     return true;
 }
