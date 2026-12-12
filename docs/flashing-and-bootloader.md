@@ -71,18 +71,17 @@ cause. To check:
 journalctl -u ModemManager --since "-2min" | grep -i ttyACM
 ```
 
-If the DFU port is listed, tell ModemManager to ignore the device:
-
-```
-# /etc/udev/rules.d/77-chameleon-dfu.rules
-ATTRS{idVendor}=="1915", ATTRS{idProduct}=="521f", ENV{ID_MM_DEVICE_IGNORE}="1"
-```
+If the DFU port is listed, tell ModemManager to ignore the device. A ready-made
+rule ships at `software/script/udev-rules/77-chameleon-dfu.rules`:
 
 ```bash
+sudo cp software/script/udev-rules/77-chameleon-dfu.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-The tag must be on the USB device, as above, not only on the tty port.
+The tag is scoped to the USB device (`SUBSYSTEM=="usb"`), not only the tty
+port -- ModemManager ignores the device by its USB identity, not its serial
+node.
 
 The rule needs root and is optional: `hw flash` restarts the upload once by
 itself when the port drops.

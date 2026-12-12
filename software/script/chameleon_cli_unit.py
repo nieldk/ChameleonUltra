@@ -2271,16 +2271,18 @@ class HWFlash(BaseCLIUnit):
             else:
                 chameleon_dfu.flash_package(images, transport, progress=progress)
         except chameleon_dfu.DFUError as e:
-            # Raw flashing over the serial DFU port can hit a Windows
-            # enumeration race: the port opens and transfers for a while
-            # before usbser.sys drops it ("serial port lost: ... ClearCommError
-            # ... PermissionError(13)"), because the CDC pipes underneath
-            # weren't fully bound yet when we opened. The device is still
-            # sitting in DFU with nothing committed (RAW_OP_COMMIT never ran),
-            # so restarting the whole raw write on a freshly re-discovered
-            # port is safe -- it's exactly what manually rerunning with
-            # --no-enter does, just automatic and without the half-upload
-            # scare in between.
+            # Raw flashing over the serial DFU port can hit an enumeration
+            # race on both Windows and Linux: the port opens and transfers
+            # for a while before the OS drops it ("serial port lost: ...").
+            # On Windows that's usbser.sys (ClearCommError/PermissionError(13))
+            # because the CDC pipes underneath weren't fully bound yet when
+            # we opened; on Linux it's commonly ModemManager probing the new
+            # ttyACM node (see docs/flashing-and-bootloader.md). Either way
+            # the device is still sitting in DFU with nothing committed
+            # (RAW_OP_COMMIT never ran), so restarting the whole raw write
+            # on a freshly re-discovered port is safe -- it's exactly what
+            # manually rerunning with --no-enter does, just automatic and
+            # without the half-upload scare in between.
             if raw and not use_ble and serial_port is None and "serial port lost" in str(e):
                 print()
                 msg = "DFU port reset after enumeration, restarting the upload (normal)."

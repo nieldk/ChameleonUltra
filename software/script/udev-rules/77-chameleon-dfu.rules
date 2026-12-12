@@ -1,0 +1,15 @@
+# Stop ModemManager from probing the ChameleonUltra/Lite DFU serial port
+# (VID:PID 1915:521f). ModemManager's AT-command probing is one known cause
+# of the port dropping mid-upload during `hw flash` (see
+# docs/flashing-and-bootloader.md, "Serial drop during hw flash"). The tag
+# must be on the USB device, not only on the tty port -- hence SUBSYSTEM
+# scoped to usb, not tty.
+#
+# Install:
+#   sudo cp software/script/udev-rules/77-chameleon-dfu.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+#
+# This is optional: `hw flash` already restarts the upload once by itself
+# if the port drops, which has always been enough. Installing this rule
+# just avoids the drop (and the retry message) in the first place.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1915", ATTRS{idProduct}=="521f", ENV{ID_MM_DEVICE_IGNORE}="1"
