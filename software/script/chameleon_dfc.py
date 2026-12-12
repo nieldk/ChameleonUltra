@@ -11,11 +11,17 @@ transfer.
 
 Properties of the text grammar that matter and are easy to get wrong:
 
-* Version 4 is the only version. Every container is spelled with an index
+* Version 4 is the base grammar. Every container is spelled with an index
   (`Application 00 Key 00`) and a file's declared `Size` is stated separately
-  from its known `Data`. Anything declaring another version is refused rather
-  than read, because earlier versions carried no card record, no PICC keys past
-  the master and no declared size, so reading one means inventing all three.
+  from its known `Data`. Versions 1 through 3 are refused rather than read,
+  because they carried no card record, no PICC keys past the master and no
+  declared size, so reading one means inventing all three. The `.dfcb` wire
+  format has grown past 4 since (mask-based authentication commands and
+  SM-disable in v6; a card nonvolatile high-water mark, an EV2 non-first-
+  resets-counter flag, per-application delete-with-app-master and per-file
+  additional access rights in v7, matching dfc-core 2.1.0's real device
+  output), and this module's decoder tracks that range, but the `.dfc` text
+  grammar below has not grown a way to author the v7-only fields by hand yet.
 * Key length is never stored. It is derived from the Key Settings 2 crypto-type
   bits, and a key whose hex length disagrees is an error rather than something
   to pad or truncate.
@@ -81,6 +87,11 @@ FILE_TYPES = {
     "Transaction MAC": FILE_TYPE_TMAC,
 }
 
+# v7: a file's FILE_OPTION_ADDITIONAL_RIGHTS comm-settings bit and the matching
+# additional-access-rights list it gates (dfc_common.h).
+FILE_OPTION_ADDITIONAL_RIGHTS = 0x80
+MAX_ADDITIONAL_ACCESS_RIGHTS = 7
+
 GENERATIONS = {"EV1": 1, "EV2": 2, "EV3": 3}
 
 # Generations the firmware emulator actually implements. The firmware's
@@ -134,6 +145,11 @@ AUTH_MODE_CODES = {0x0A: 0, 0x1A: 1, 0xAA: 2}
 # the v4/v5 scalar enum. Bits: D40 0x01, ISO(native 0x1A) 0x02, AES 0x04,
 # EV2First 0x08, EV2NonFirst 0x10, ISO7816 0x20.
 DFC_VERSION_V6 = 6
+# v7 adds a card nonvolatile-memory high-water mark, an EV2 non-first-resets-
+# counter flag, per-application "delete with app master" and per-file
+# additional access rights (dfc-core 2.1.0). No new auth-command semantics
+# over v6 -- the mask-based PICC/application auth encoding applies to v7 too.
+DFC_VERSION_V7 = 7
 AUTH_CMD_BITS = {
     "D40": 0x01,
     "ISO": 0x02,
@@ -261,6 +277,7 @@ class DfcApplication:
     delegated_slot_version: int = 0
     delegated_quota_limit: int = 0
     delegated_free_blocks: int = 0
+    delete_with_app_master: bool = False  # v7: app is deleted with the PICC master key
 
 
 @dataclass
@@ -270,6 +287,9 @@ class DfcFile:
     type: int = FILE_TYPE_STANDARD
     comm_settings: int = 0x00
     access_rights: int = 0x0000
+    # v7: up to MAX_ADDITIONAL_ACCESS_RIGHTS extra access-rights words. Only
+    # meaningful when comm_settings has FILE_OPTION_ADDITIONAL_RIGHTS set.
+    additional_access_rights: list[int] = field(default_factory=list)
     has_iso_file_id: bool = False
     iso_file_id: int = 0
     # Declared allocation, which is what a read returns. `data` is the contents
@@ -322,13 +342,17 @@ class DfcCredential:
     storage: int = DEFAULT_CARD_STORAGE
     hardware_version: bytes = b""  # v5: 7-byte GetVersion HW frame override
     software_version: bytes = b""  # v5: 7-byte GetVersion SW frame override
+    # v7: nonvolatile-memory high-water mark, 0 = absent (omitted on the wire
+    # either way -- there is no way to distinguish "0" from "not reported").
+    card_nonvolatile_high_water: int = 0
+    card_ev2_nonfirst_resets_counter: bool = False  # v7
     uid_provenance: int = 2
     picc_key_settings_1: int = 0x0F
     picc_key_settings_2: int = 0x01
     picc_auth_command: int = 0x0A
     picc_auth_mask: int = 0  # v6: supported-command mask (0 = derive from native)
     picc_preferred_cmd: str = ""  # v6: preferred command name, "" = none
-    cred_version: int = 4  # decoded/target wire version (4/5/6)
+    cred_version: int = 4  # decoded/target wire version (4-7)
     picc_keys: list[DfcKey] = field(default_factory=list)
     picc_random_id: bool = False
     picc_format_disabled: bool = False
@@ -376,12 +400,12 @@ class DfcCredential:
         if filetype != DFC_FILETYPE:
             raise DfcError(f"not a DESFire credential file (Filetype: {filetype!r})")
         version = _parse_int(fields.get("Version", "0"))
-        if version not in (DFC_VERSION, 5, DFC_VERSION_V6):
+        if not (DFC_VERSION <= version <= DFC_VERSION_V7):
             # Earlier versions carried no card record, no PICC keys beyond the
             # master, and no declared file size. Reading one means inventing
             # those, and inventing them is what this format exists to stop.
             raise DfcError(
-                f"unsupported .dfc version {version}, expected 4, 5, or 6",
+                f"unsupported .dfc version {version}, expected 4 through 7",
                 DfcErrorClass.UNSUPPORTED,
             )
         _validate_text_keys(fields)
@@ -407,6 +431,13 @@ class DfcCredential:
             f"UID: {self.uid.hex().upper()} ({provenance})",
             f"Card: {generation}, {self.storage} bytes of user memory",
         ]
+        card_extras = []
+        if self.card_nonvolatile_high_water:
+            card_extras.append(f"nonvolatile high water {self.card_nonvolatile_high_water}")
+        if self.card_ev2_nonfirst_resets_counter:
+            card_extras.append("EV2 non-first resets counter")
+        if card_extras:
+            lines[-1] += " [" + ", ".join(card_extras) + "]"
         picc = (
             f"PICC: key settings {self.picc_key_settings_1:02X}/"
             f"{self.picc_key_settings_2:02X}, auth 0x{self.picc_auth_command:02X}, "
@@ -457,6 +488,8 @@ class DfcCredential:
                 desc += " [capability data]"
             if app.delegated:
                 desc += f" [delegated slot {app.delegated_slot_number}]"
+            if app.delete_with_app_master:
+                desc += " [delete with app master]"
             lines.append(desc)
 
         lines.append(f"Files: {len(self.files)}")
@@ -485,6 +518,8 @@ class DfcCredential:
                     desc += " (complete)"
                 if f.sdm_enabled:
                     desc += " [SDM]"
+            if f.additional_access_rights:
+                desc += f" +{len(f.additional_access_rights)} additional rights"
             lines.append(desc)
         return "\n".join(lines)
 
@@ -640,6 +675,9 @@ def _encode_file(f: DfcFile) -> bytes:
     # on a standard data file (section 2.2.4 rule 5).
     if f.sdm_enabled:
         body += _encode_sdm(f)
+    # v7 FILE_ADDITIONAL_RIGHTS=P(10)=0x8A, declared last of all.
+    if f.additional_access_rights:
+        body += _tlv(0x8A, b"".join(_u16(v) for v in f.additional_access_rights))
     return _tlv(0x30, body)
 
 
@@ -689,15 +727,32 @@ def _encode_app(cred: DfcCredential, index: int, app: DfcApplication) -> bytes:
         body += _tlv(0x8B, bytes([app.sm_disable]))
     if _target_v6(cred) and app.preferred_cmd:
         body += _int(0x8C, AUTH_CMD_BITS[app.preferred_cmd])
+    # v7 APP_DELETE_APPMASTER=P(13)=0x8D, declared last of all.
+    if app.delete_with_app_master:
+        body += _bool(0x8D, True)
     return _tlv(0x30, body)
 
 
-def _target_v6(cred) -> bool:
+def _target_v7(cred) -> bool:
     return (
-        cred.cred_version == 6
+        cred.cred_version == 7
+        or cred.card_nonvolatile_high_water
+        or cred.card_ev2_nonfirst_resets_counter
+        or any(a.delete_with_app_master for a in cred.apps)
+        or any(f.additional_access_rights for f in cred.files)
+    )
+
+
+def _target_v6(cred) -> bool:
+    # v7 carries every v6 field (mask-based auth encoding, SM-disable,
+    # preferred command) plus its own additions, so anything that needs v7
+    # needs v6's encoding too.
+    return (
+        cred.cred_version in (6, 7)
         or cred.picc_auth_mask
         or cred.picc_preferred_cmd
         or any(a.auth_mask or a.preferred_cmd or a.sm_disable >= 0 for a in cred.apps)
+        or _target_v7(cred)
     )
 
 
@@ -717,6 +772,10 @@ def der_encode(cred: DfcCredential) -> bytes:
         card += _tlv(0x85, cred.hardware_version)
     if cred.software_version:
         card += _tlv(0x86, cred.software_version)
+    if cred.card_nonvolatile_high_water:
+        card += _int(0x87, cred.card_nonvolatile_high_water)
+    if cred.card_ev2_nonfirst_resets_counter:
+        card += _bool(0x88, True)
     picc = (
         _tlv(0x80, bytes([cred.picc_key_settings_1]))
         + _tlv(0x81, bytes([cred.picc_key_settings_2]))
@@ -780,13 +839,9 @@ def der_encode(cred: DfcCredential) -> bytes:
 
     apps = b"".join(_encode_app(cred, i, app) for i, app in enumerate(cred.apps))
 
-    _v6 = (
-        cred.cred_version == 6
-        or cred.picc_auth_mask
-        or cred.picc_preferred_cmd
-        or any(a.auth_mask or a.preferred_cmd or a.sm_disable >= 0 for a in cred.apps)
-    )
-    if _v6:
+    if _target_v7(cred):
+        ver = DFC_VERSION_V7
+    elif _target_v6(cred):
         ver = DFC_VERSION_V6
     elif cred.hardware_version or cred.software_version or cred.picc_has_static_signature:
         ver = 5
@@ -822,6 +877,10 @@ def _validate(cred: DfcCredential) -> None:
         raise DfcError(f"unknown UID provenance {cred.uid_provenance}")
     if not 0 <= cred.storage <= U32_MAX:
         raise DfcError(f"card storage {cred.storage} out of range")
+    if not 0 <= cred.card_nonvolatile_high_water <= U32_MAX:
+        raise DfcError(
+            f"card nonvolatile high water {cred.card_nonvolatile_high_water} out of range"
+        )
     if cred.picc_has_static_signature and len(cred.picc_static_signature) != STATIC_SIGNATURE_LEN:
         raise DfcError(
             f"Card Static Signature must be {STATIC_SIGNATURE_LEN} bytes, "
@@ -1013,6 +1072,18 @@ def _validate(cred: DfcCredential) -> None:
             raise DfcError(
                 f"file {f.number:02X} SDM belongs to a standard data file only"
             )
+        if len(f.additional_access_rights) > MAX_ADDITIONAL_ACCESS_RIGHTS:
+            raise DfcError(
+                f"file {f.number:02X} has {len(f.additional_access_rights)} "
+                f"additional access rights, the limit is {MAX_ADDITIONAL_ACCESS_RIGHTS}"
+            )
+        if f.additional_access_rights and not (f.comm_settings & FILE_OPTION_ADDITIONAL_RIGHTS):
+            raise DfcError(
+                f"file {f.number:02X} has additional access rights but its "
+                "communication settings do not set the additional-rights option bit"
+            )
+        if any(not 0 <= v <= 0xFFFF for v in f.additional_access_rights):
+            raise DfcError(f"file {f.number:02X} additional access right out of range")
 
 
 # ------------------------------------------------------------- DER reader --
@@ -1182,8 +1253,8 @@ def _read_key_sets(app: DfcApplication, body: bytes) -> None:
         raise DfcError("key set 00 shall be initialized")
 
 
-def _read_file(body: bytes, owner: int) -> DfcFile:
-    got = _fields(body, (0x80, 0x81, 0x82, 0x83, 0x84, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9))
+def _read_file(body: bytes, owner: int, version: int = DFC_VERSION_V7) -> DfcFile:
+    got = _fields(body, (0x80, 0x81, 0x82, 0x83, 0x84, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0x8A))
     f = DfcFile(app_index=owner)
     f.number = _read_uint(_req(got, 0x80), 0x1F)
     f.type = _read_uint(_req(got, 0x81), 0xFF)
@@ -1276,6 +1347,19 @@ def _read_file(body: bytes, owner: int) -> DfcFile:
         if f.type != FILE_TYPE_STANDARD:
             raise DfcError("SDM belongs to a standard data file only")
         _read_sdm(f, got[0xA9])
+    if 0x8A in got:
+        if version < DFC_VERSION_V7:
+            raise DfcError("file additional access rights require format version 7")
+        raw = got[0x8A]
+        if not raw or len(raw) % 2 or len(raw) // 2 > MAX_ADDITIONAL_ACCESS_RIGHTS:
+            raise DfcError("file additional access rights malformed")
+        if not (f.comm_settings & FILE_OPTION_ADDITIONAL_RIGHTS):
+            raise DfcError(
+                "file additional access rights present but the option bit is not set"
+            )
+        f.additional_access_rights = [
+            int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw), 2)
+        ]
     return f
 
 
@@ -1318,7 +1402,7 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
 
     got = _fields(body, (0x80, 0xA1, 0xA2, 0xA3))
     version = _read_uint(_req(got, 0x80), 0xFF)
-    if version not in (DFC_VERSION, 5, DFC_VERSION_V6):
+    if not (DFC_VERSION <= version <= DFC_VERSION_V7):
         raise DfcError(
             f"credential encoding version {version} is not supported",
             DfcErrorClass.UNSUPPORTED,
@@ -1330,8 +1414,14 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
         # Format version 4 carries no card record past provenance: no static
         # signature, no hardware/software GetVersion override.
         card = _fields(_req(got, 0xA1), (0x80, 0x81, 0x82, 0x83))
-    else:
+    elif version < DFC_VERSION_V7:
         card = _fields(_req(got, 0xA1), (0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86))
+    else:
+        # v7 adds the nonvolatile high-water mark and the EV2 non-first-
+        # resets-counter flag, both declared last.
+        card = _fields(
+            _req(got, 0xA1), (0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88)
+        )
     cred.generation = _read_uint(_req(card, 0x80), 0xFF)
     if cred.generation not in GENERATIONS.values():
         raise DfcError(f"unknown card generation {cred.generation}")
@@ -1353,6 +1443,10 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
         cred.hardware_version = card[0x85]
     if 0x86 in card:
         cred.software_version = card[0x86]
+    if 0x87 in card:
+        cred.card_nonvolatile_high_water = _read_uint(card[0x87], U32_MAX)
+    if 0x88 in card:
+        cred.card_ev2_nonfirst_resets_counter = _read_bool(card[0x88])
     if cred.uid_provenance not in PROVENANCES.values():
         raise DfcError(f"unknown UID provenance {cred.uid_provenance}")
 
@@ -1382,8 +1476,8 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
     )
     cred.picc_key_settings_1 = _read_octets(_req(picc, 0x80), 1)[0]
     cred.picc_key_settings_2 = _read_octets(_req(picc, 0x81), 1)[0]
-    if version == DFC_VERSION_V6:
-        cred.cred_version = 6
+    if version >= DFC_VERSION_V6:
+        cred.cred_version = version
         cred.picc_auth_mask = _read_uint(_req(picc, 0x82), 0x3F)
         names = auth_mask_to_names(cred.picc_auth_mask)
         if 0x8F in picc:  # preferred command (v6)
@@ -1474,6 +1568,7 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
                 0xAA,
                 0x8B,
                 0x8C,
+                0x8D,
             ),
         )
         app = DfcApplication()
@@ -1489,7 +1584,7 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
             app.iso_aid = app_fields[0x82]
         app.key_settings_1 = _read_octets(_req(app_fields, 0x83), 1)[0]
         app.key_settings_2 = _read_octets(_req(app_fields, 0x84), 1)[0]
-        if version == DFC_VERSION_V6:
+        if version >= DFC_VERSION_V6:
             app.auth_mask = _read_uint(_req(app_fields, 0x85), 0x3F)
             names = auth_mask_to_names(app.auth_mask)
             if 0x8C in app_fields:  # app preferred command (v6)
@@ -1535,18 +1630,24 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
                     "exceed the quota"
                 )
             app.delegated = True
+        if 0x8D in app_fields:
+            if version < DFC_VERSION_V7:
+                raise DfcError(
+                    "application delete-with-app-master requires format version 7"
+                )
+            app.delete_with_app_master = _read_bool(app_fields[0x8D])
 
         owner = len(cred.apps)
         cred.apps.append(app)
         for ftag, fvalue in _split(_req(app_fields, 0xA7)):
             if ftag != 0x30:
                 raise DfcError(f"tag 0x{ftag:02X} where a file was expected")
-            cred.files.append(_read_file(fvalue, owner))
+            cred.files.append(_read_file(fvalue, owner, version))
 
     for ftag, fvalue in _split(_req(picc, 0xAA)):
         if ftag != 0x30:
             raise DfcError(f"tag 0x{ftag:02X} where a file was expected")
-        cred.files.append(_read_file(fvalue, OWNER_PICC))
+        cred.files.append(_read_file(fvalue, OWNER_PICC, version))
 
     return cred
 

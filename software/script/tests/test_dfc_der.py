@@ -12,6 +12,7 @@ import unittest
 
 sys.path.append("..")
 
+import chameleon_dfc as dfc  # noqa: E402
 from chameleon_dfc import (  # noqa: E402
     OWNER_PICC,
     DfcApplication,
@@ -169,12 +170,13 @@ class TestDfcDer(unittest.TestCase):
         # Trailing octet after a complete value.
         with self.assertRaises(DfcError):
             DfcCredential.from_wire(good + b"\x00")
-        # A later version is refused on its version.
-        v5 = bytearray(good)
-        i = v5.index(b"\x80\x01\x04")
-        v5[i + 2] = 5
+        # A version past the newest the codec understands (currently 7) is
+        # refused on its version.
+        too_new = bytearray(good)
+        i = too_new.index(b"\x80\x01\x04")
+        too_new[i + 2] = 9
         with self.assertRaises(DfcError):
-            DfcCredential.from_wire(bytes(v5))
+            DfcCredential.from_wire(bytes(too_new))
 
     def test_absent_keys_are_the_factory_default(self):
         # Specification section 1.4: a slot with no key entry carries the factory
@@ -262,12 +264,118 @@ class TestDfcDer(unittest.TestCase):
         cred = DfcCredential.from_wire(expected)
         self.assertEqual(cred.to_wire(), expected)
 
-    def test_extended_generation_is_recognised_but_not_emulated(self):
+    def test_known_but_unemulated_generation_is_refused_as_unsupported(self):
+        # All three GENERATIONS values (EV1/EV2/EV3) are emulated today, since
+        # the firmware builds with DFC_BUILD_PROFILE=FULL_EV3 -- so there is
+        # no real "recognised but not emulated" generation left to encode.
+        # Narrow EMULATED_GENERATIONS for the duration of this test to still
+        # exercise that check (known enum value, just not one this build
+        # supports) without depending on a real unsupported generation.
         encoded = build_basic().to_wire()
         encoded = encoded.replace(b"\x80\x01\x01", b"\x80\x01\x02", 1)
-        with self.assertRaises(DfcError) as caught:
-            DfcCredential.from_wire(encoded)
-        self.assertEqual(caught.exception.error_class, DfcErrorClass.UNSUPPORTED)
+        original = set(dfc.EMULATED_GENERATIONS)
+        dfc.EMULATED_GENERATIONS.discard(dfc.GENERATIONS["EV2"])
+        try:
+            with self.assertRaises(DfcError) as caught:
+                DfcCredential.from_wire(encoded)
+            self.assertEqual(caught.exception.error_class, DfcErrorClass.UNSUPPORTED)
+        finally:
+            dfc.EMULATED_GENERATIONS.clear()
+            dfc.EMULATED_GENERATIONS.update(original)
+
+
+class TestDfcDerV7(unittest.TestCase):
+    """dfc-core 2.1.0's wire additions: card nonvolatile high-water mark, EV2
+    non-first-resets-counter flag, per-application delete-with-app-master,
+    and per-file additional access rights. The real firmware (synced to
+    dfc-core 2.1.0) always encodes DFC_FORMAT_VERSION=7 on the wire, so a
+    `.dfcb` dump taken off real hardware depends on this decoding correctly."""
+
+    def test_v7_fields_round_trip_and_promote_the_version(self):
+        cred = build_basic()
+        cred.card_nonvolatile_high_water = 12345
+        cred.card_ev2_nonfirst_resets_counter = True
+        cred.apps[0].delete_with_app_master = True
+        cred.files.append(
+            DfcFile(
+                app_index=0,
+                number=0x01,
+                type=0x00,
+                comm_settings=dfc.FILE_OPTION_ADDITIONAL_RIGHTS,
+                access_rights=0xEEEE,
+                declared_size=8,
+                additional_access_rights=[0x1234, 0x5678],
+            )
+        )
+        blob = cred.to_wire()
+        # CRED_VERSION is the leading TLV of the body: b"\x80\x01\x07" at the
+        # front of it proves the version was promoted to 7, regardless of
+        # the outer SEQUENCE's own length form (short vs. long).
+        self.assertIn(b"\x80\x01\x07", blob[:6])
+
+        back = DfcCredential.from_wire(blob)
+        self.assertEqual(back.card_nonvolatile_high_water, 12345)
+        self.assertTrue(back.card_ev2_nonfirst_resets_counter)
+        self.assertTrue(back.apps[0].delete_with_app_master)
+        self.assertEqual(back.files[0].additional_access_rights, [0x1234, 0x5678])
+        self.assertEqual(back.to_wire(), blob)
+
+    def test_plain_credential_still_encodes_as_v4(self):
+        # None of the v5/v6/v7 features used -> still the compact baseline.
+        blob = build_basic().to_wire()
+        self.assertEqual(blob[2:5], b"\x80\x01\x04")
+
+    def test_additional_rights_without_option_bit_is_rejected(self):
+        cred = build_basic()
+        cred.files.append(
+            DfcFile(
+                app_index=0,
+                number=0x01,
+                type=0x00,
+                declared_size=8,
+                additional_access_rights=[0x1111],
+            )
+        )
+        with self.assertRaises(DfcError):
+            cred.to_wire()
+
+    def test_too_many_additional_rights_is_rejected(self):
+        cred = build_basic()
+        cred.files.append(
+            DfcFile(
+                app_index=0,
+                number=0x01,
+                type=0x00,
+                comm_settings=dfc.FILE_OPTION_ADDITIONAL_RIGHTS,
+                declared_size=8,
+                additional_access_rights=[0x1111] * (dfc.MAX_ADDITIONAL_ACCESS_RIGHTS + 1),
+            )
+        )
+        with self.assertRaises(DfcError):
+            cred.to_wire()
+
+    def test_additional_rights_on_a_sub_v7_document_is_rejected(self):
+        # A structurally valid file carrying FILE_ADDITIONAL_RIGHTS, read
+        # back as though its enclosing document were only version 6: the
+        # real firmware's decoder rejects this too (dfc_der.c: version < 7).
+        # Build it with the real encoder so only the version argument below
+        # (not the file's own structure) is what's under test.
+        f = DfcFile(
+            app_index=0,
+            number=0x01,
+            type=0x00,
+            comm_settings=dfc.FILE_OPTION_ADDITIONAL_RIGHTS,
+            declared_size=8,
+            additional_access_rights=[0x1234],
+        )
+        encoded = dfc._encode_file(f)
+        self.assertLess(encoded[1], 0x80)  # short-form length, 2-byte header
+        body = encoded[2:]
+        with self.assertRaises(DfcError):
+            dfc._read_file(body, 0, version=6)
+        # Sanity check: the same body at version 7 is accepted.
+        back = dfc._read_file(body, 0, version=7)
+        self.assertEqual(back.additional_access_rights, [0x1234])
 
 
 class TestDfcText(unittest.TestCase):
@@ -340,7 +448,9 @@ File Entry 00 Data: 12 34 56 78
         self.assertIn("DESFire credential file", str(caught.exception))
 
     def test_wrong_version_is_refused(self):
-        text = self.V4.replace("Version: 4", "Version: 5")
+        # The codec now accepts a declared Version up to 7 (dfc-core 2.1.0's
+        # format ceiling); 9 is past that ceiling and still refused.
+        text = self.V4.replace("Version: 4", "Version: 9")
         with self.assertRaises(DfcError) as caught:
             DfcCredential.parse_text(text)
         self.assertIn("expected 4", str(caught.exception))
