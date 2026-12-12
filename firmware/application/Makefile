@@ -43,6 +43,15 @@ STANDALONE_ZB_TX           ?= 0   # disabled by default (transmit a raw 802.15.4
 LF_IA_DEBUG                ?= 0   # disabled by default (interactive LF engine's trace ring + envelope capture, ~10KB RAM; bring-up only)
 ENABLE_HF14B_SCAN          ?= 1   # enabled by default (hf 14b scan + hf st25tb scan, share one ISO14443-B physical layer); set 0 to free flash when combining GDB_GATEWAY+USB_NET
 ENABLE_ST25TB_EMULATE      ?= 0   # disabled by default (ST25TB tag emulation port; adds ~14KB flash + dedicated DMA RAM on top of ENABLE_HF14B_SCAN -- does not fit alongside STANDALONE_USB_NET/GDB_GATEWAY on this chip; opt in only when you have the flash budget)
+                                  # REAL ULTRA HARDWARE ONLY. The field-presence poll in nfc_st25tb_radio.c
+                                  # toggles HF_ANT_SEL roughly every 15ms while idle (every 200ms once a
+                                  # field is seen), once per radio-timeslot window on top of that -- a no-op
+                                  # on the Ultra's MOSFET antenna switch, but a continuous mechanical
+                                  # actuation on boards (e.g. the RRG devkit) that route this same net
+                                  # through a relay instead. No GPIO or build flag here can tell those boards
+                                  # apart at runtime -- the two schematics are identical except for that one
+                                  # switch component -- so there is no software gate to add; don't enable
+                                  # this on a relay-switched board.
 
 CFLAGS += -DCONFIG_STANDALONE_AUTHTRACE=$(STANDALONE_AUTHTRACE)
 CFLAGS += -DCONFIG_STANDALONE_SLOT_CYCLE=$(STANDALONE_SLOT_CYCLE)

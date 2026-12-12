@@ -41,3 +41,16 @@ handles HF two ways: the nRF52840's built-in NFC peripheral for card
 **emulation**, and a dedicated **MFRC522** reader IC for HF **read, write,
 and sniffing** (passive and active), the MFRC522 is what the Ultra and
 DevKit have and the Lite does not.
+
+**ST25TB emulation is Ultra hardware only, not DevKit.** Both boards expose
+the same `HF_ANT_SEL` net to switch the coil between reader and tag mode,
+but the Ultra does it with a MOSFET and the DevKit with a mechanical relay.
+ST25TB emulation's field-presence poll toggles that line roughly every
+15ms while idle (every 200ms once a reader field is seen), continuously
+for as long as emulation is armed -- a no-op on the MOSFET, but a
+continuous mechanical actuation on the DevKit's relay (audible clicking,
+and well past the switch count a relay is rated for under occasional,
+not continuous, duty). There's no runtime signal to tell the two boards
+apart -- they're electrically identical apart from that one component --
+so `ENABLE_ST25TB_EMULATE` has no software gate for this; don't build it
+for a relay-switched board.

@@ -959,7 +959,11 @@ class HF14BELoad(SlotIndexArgsAndGoUnit, ReaderRequiredUnit):
             "Load an ST25TB dump into a slot for emulation. Sets the slot's HF "
             "tag type to ST25TB512_AT, enables HF sensing, and loads the data. "
             "By default re-scans the card in the field now; use -f to load a "
-            "saved dump (the text 'hf 14b scan' printed) instead, no card needed."
+            "saved dump (the text 'hf 14b scan' printed) instead, no card needed. "
+            "Real ChameleonUltra hardware only: the field-presence poll toggles "
+            "the antenna switch continuously while armed, which is silent on the "
+            "Ultra's MOSFET switch but will audibly and mechanically hammer a "
+            "relay-switched board (e.g. the RRG devkit)."
         )
         self.add_slot_args(parser)
         parser.add_argument("-f", "--file", type=argparse.FileType("r"), default=None,
