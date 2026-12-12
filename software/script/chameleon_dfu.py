@@ -494,7 +494,7 @@ def find_dfu_port():
     return None
 
 
-def wait_for_dfu_port(timeout: float = 30.0, poll: float = 0.25, settle: float = 5.0):
+def wait_for_dfu_port(timeout: float = 30.0, poll: float = 0.25, settle: float = 12.0):
     """Block until the DFU USB device enumerates; return its port path.
 
     `settle` matters more than it looks, and on both Windows and Linux:
@@ -504,12 +504,14 @@ def wait_for_dfu_port(timeout: float = 30.0, poll: float = 0.25, settle: float =
     ("serial port lost", ClearCommError/PermissionError(13) on Windows) --
     not a clean open failure, so it looks like a mid-transfer flake rather
     than the enumeration race it is. 0.3s was too short on at least one
-    real machine; 1.5s still wasn't enough on another (drop recurring
-    consistently ~20% into the upload, which manually entering DFU and
-    waiting before flashing avoids entirely -- i.e. it needs real elapsed
-    time since enumeration, not just a non-zero one). Raised to 5.0s as
-    the next value to test; still an empirically-tuned guess, not a proven
-    bound.
+    real machine. 1.5s still dropped ~20% into the upload; raising it to
+    5.0s moved the drop to ~11% rather than removing it, with the drop
+    point shifting back by roughly the added delay -- consistent with a
+    fixed wall-clock time after enumeration (not a transfer-relative one)
+    before the link is stable, estimated around 9s from those two points.
+    Raised to 12.0s to clear that with margin; still an empirically-tuned
+    guess, not a proven bound, and the fixed-time model itself is inferred
+    from two data points.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
