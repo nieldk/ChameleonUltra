@@ -2285,7 +2285,7 @@ class HWFlash(BaseCLIUnit):
             # without the half-upload scare in between.
             if raw and not use_ble and serial_port is None and "serial port lost" in str(e):
                 print()
-                msg = "DFU port reset after enumeration, restarting the upload (normal)."
+                msg = f"DFU port reset after enumeration ({e}), restarting the upload (normal)."
                 if sys.platform.startswith("linux"):
                     msg += " See docs/flashing-and-bootloader.md."
                 print(color_string((CY, msg)))
