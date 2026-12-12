@@ -15,6 +15,7 @@ package is unpacked by the caller and the bootloader validates the signature.
 """
 
 import struct
+import sys
 import time
 import zlib
 
@@ -156,6 +157,34 @@ class Transport:
         self.close()
 
 
+def _claim_exclusive(ser) -> None:
+    """Best-effort kernel-enforced exclusive hold on the serial fd (POSIX).
+
+    pyserial's own `exclusive=True` is just an flock(), which only keeps out
+    *other pyserial/flock-aware* opens -- it does nothing against a plain
+    open() from an unrelated process (ModemManager, brltty, etc.) probing the
+    new ttyACM node mid-upload, which is the actual Linux-side cause of the
+    "serial port lost" drop this transport retries around (see
+    docs/flashing-and-bootloader.md). TIOCEXCL is different: once set, the
+    kernel itself rejects any other process's open() of this fd's device
+    node with EBUSY, enforced regardless of whether that process checks for
+    it. No Windows/macOS equivalent is applied here -- Windows already opens
+    COM ports exclusively by default, and the drop there is a separate
+    enumeration-timing race (see wait_for_dfu_port's `settle`), not a
+    port-stealing one. Soft-fails (old kernel, non-tty fd, sandboxed
+    environment): the existing drop/retry path still covers whatever this
+    doesn't catch."""
+    if sys.platform.startswith("win"):
+        return
+    try:
+        import fcntl
+        import termios
+
+        fcntl.ioctl(ser.fileno(), termios.TIOCEXCL)
+    except Exception:
+        pass
+
+
 class SerialTransport(Transport):
     """Secure DFU over the bootloader's USB CDC ACM port (SLIP framing)."""
 
@@ -165,6 +194,7 @@ class SerialTransport(Transport):
         self.timeout = timeout
         self._chunk = None
         self.serial = serial.Serial(port=port, baudrate=115200, timeout=timeout)
+        _claim_exclusive(self.serial)
 
     def _read_packet(self) -> bytes:
         raw = bytearray()
