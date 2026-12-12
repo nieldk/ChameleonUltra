@@ -52,6 +52,10 @@ static void fill_request(void) {
 
 static void radio_rx_begin(void) {
     m_st.power_was = (uint8_t)NRF_RADIO->POWER;
+    /* POWER=1 alone keeps whatever the SoftDevice or the last slot left in the
+     * registers (CCACTRL from cca_sample, MODECNF0, TIFS, EDCTRL...). Cycle it. */
+    NRF_RADIO->POWER = 0;
+    (void)NRF_RADIO->EVENTS_DISABLED;   /* dummy read as wait state */
     NRF_RADIO->POWER = 1;
     NRF_RADIO->MODE      = RADIO_MODE_MODE_Ieee802154_250Kbit << RADIO_MODE_MODE_Pos;
     NRF_RADIO->PCNF0     = (8UL << RADIO_PCNF0_LFLEN_Pos) |
