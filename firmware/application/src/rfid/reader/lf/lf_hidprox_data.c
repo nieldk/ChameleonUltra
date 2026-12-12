@@ -19,6 +19,16 @@ NRF_LOG_MODULE_REGISTER();
 
 #define HIDPROX_BUFFER_SIZE (3072)  // 6 KB; the whole heap is ~9 KB
 
+/* fsk_feed groups raw samples into fixed 50-sample windows counted from
+ * whichever sample happens to arrive first after start_lf_125khz_radio();
+ * that grid never resyncs itself. If the tag's real bit edges don't fall on
+ * it, every window straddles two symbols for the rest of this read, even
+ * though the tag and the signal are fine. One full HID cycle is 8 SOF-search
+ * bits + 44 data bits x2 FSK symbols/bit = 96 symbols x 50 samples. If no
+ * lock lands within that many samples, the phase (not the signal) is the
+ * problem: drop one extra raw sample to shift the grid and try again. */
+#define HIDPROX_RESYNC_SAMPLES (96 * 50)
+
 static circular_buffer cb;
 
 // saadc irq is used to sample ANT GPIO.
@@ -56,6 +66,7 @@ bool hidprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
     start_lf_125khz_radio();
 
     bool ok = false;
+    uint32_t since_resync = 0;
     autotimer *p_at = bsp_obtain_timer(0);
     while (!ok && NO_TIMEOUT_1MS(p_at, timeout_ms)) {
         uint16_t val = 0;
@@ -64,6 +75,10 @@ bool hidprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
                 memcpy(data, hidprox.get_data(codec), hidprox.data_size);
                 ok = true;
                 break;
+            }
+            if (++since_resync >= HIDPROX_RESYNC_SAMPLES) {
+                since_resync = 0;
+                (void)cb_pop_front(&cb, &val);   /* discard: shifts the window grid by one sample */
             }
         }
     }
