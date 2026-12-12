@@ -76,9 +76,20 @@ bool hidprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
                 ok = true;
                 break;
             }
-            if (++since_resync >= HIDPROX_RESYNC_SAMPLES) {
+            /* Only discard while still hunting for SOF. Once SOF has matched,
+             * a frame is in progress and this same shift would corrupt it
+             * instead of fixing anything -- that regression is why a card
+             * that read fine before this resync was added stopped reading
+             * after: the first attempt landed on a frame that needed more
+             * than HIDPROX_RESYNC_SAMPLES to finish, and the discard fired
+             * mid-frame. */
+            if (((hidprox_codec *)codec)->state == STATE_SOF) {
+                if (++since_resync >= HIDPROX_RESYNC_SAMPLES) {
+                    since_resync = 0;
+                    (void)cb_pop_front(&cb, &val);   /* shifts the window grid by one sample */
+                }
+            } else {
                 since_resync = 0;
-                (void)cb_pop_front(&cb, &val);   /* discard: shifts the window grid by one sample */
             }
         }
     }
