@@ -29,6 +29,14 @@ static raw_app_err_t raw_app_begin(uint32_t len, uint32_t crc32)
     }
     /* Invalidate before the first erase: an interrupted push stays in DFU. */
     s_dfu_settings.bank_0.bank_code = NRF_DFU_BANK_INVALID;
+    /* This path never touches bank_1 otherwise. If it's left over VALID_SD/
+     * VALID_SD_BL from an earlier SoftDevice DFU, nrf_bootloader_fw_activate()
+     * picks NRF_BL_DFU_CONTINUATION_TIMEOUT_MS (10s, "expect an app right
+     * behind the SD update") instead of the normal 30s inactivity timeout on
+     * every single boot after that, regardless of how DFU was entered -- a
+     * raw flash has nothing to do with SD activation, so make sure a stale
+     * bank_1 can't keep forcing the short timeout on us indefinitely. */
+    s_dfu_settings.bank_1.bank_code = NRF_DFU_BANK_INVALID;
     uf2_settings_store();
     m_len = len; m_crc = crc32; m_next = 0; m_began = true;
     return RAW_APP_OK;
