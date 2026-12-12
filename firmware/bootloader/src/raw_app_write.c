@@ -6,6 +6,7 @@
 #include "nrf_dfu_settings.h"
 #include "nrf_delay.h"
 #include "crc32.h"
+#include "bl_recovery.h"       /* bl_recovery_wdt_feed() */
 
 /* App area ends at 0xB0000; UF2_FLASH_APP_END also covers staging, log, FDS. */
 #define RAW_APP_END  0x000B0000UL
@@ -92,6 +93,10 @@ static uint32_t le32(uint8_t const * p)
 
 raw_app_err_t raw_app_handle(uint8_t op, uint8_t const * p, uint16_t n)
 {
+    /* A WDT started by the app we're overwriting keeps running through the
+     * soft reset into DFU and is never fed here otherwise; a transfer
+     * longer than its timeout would reset mid-upload (see bl_recovery.h). */
+    bl_recovery_wdt_feed();
     if (op == RAW_APP_OP_BEGIN && n == 8)  return raw_app_begin(le32(p), le32(p + 4));
     if (op == RAW_APP_OP_WRITE && n >= 5)  return raw_app_write(le32(p), p + 4, n - 4);
     if (op == RAW_APP_OP_COMMIT && n == 4) return raw_app_commit(le32(p));

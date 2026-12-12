@@ -28,3 +28,15 @@ bool bl_recovery_wdt_reset_consume(void)
     }
     return false;
 }
+
+void bl_recovery_wdt_feed(void)
+{
+    if (!(NRF_WDT->RUNSTATUS & WDT_RUNSTATUS_RUNSTATUS_Msk)) {
+        return;
+    }
+    for (uint32_t i = 0; i < 8; i++) {
+        if (NRF_WDT->RREN & (1UL << i)) {
+            NRF_WDT->RR[i] = WDT_RR_RR_Reload;
+        }
+    }
+}

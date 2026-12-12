@@ -13,4 +13,9 @@ void bl_recovery_arm_wdt(void);
  * not trigger again on later resets. */
 bool bl_recovery_wdt_reset_consume(void);
 
+/* Reload the inherited watchdog if one is running. A WDT started by an
+ * earlier app boot keeps running through a soft reset into the bootloader;
+ * anything that can block longer than its timeout must call this. */
+void bl_recovery_wdt_feed(void);
+
 #endif
