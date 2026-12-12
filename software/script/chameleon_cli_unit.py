@@ -936,15 +936,18 @@ def _print_st25tb(resp):
         return
     blocks = resp["blocks"]
     total = resp["total"]
+    block_lines = []
     for i, block in enumerate(blocks):
         label = "Sys " if i == len(blocks) - 1 and len(blocks) == total else f"{i:02d}  "
-        print(f"Block {label}{block.hex().upper()}")
+        block_lines.append(f"Block {label}{block.hex().upper()}")
     if len(blocks) < total:
-        print(f"  {CR}stopped after {len(blocks)} of {total} blocks{C0}")
+        block_lines.append(f"{CR}stopped after {len(blocks)} of {total} blocks{C0}")
+    mem_title = f"{model} Memory" if model else "ST25TB Memory"
+    for line in _box(mem_title, block_lines, color=CC, min_width=34):
+        print(line)
     decoded = intertic_info.decode(blocks)
     if decoded:
-        print(f"---------------- {CC}Intertic{C0} ----------------")
-        for line in decoded:
+        for line in _box("Intertic", decoded, color=CM, min_width=34):
             print(line)
 
 
