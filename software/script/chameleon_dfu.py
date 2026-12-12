@@ -198,15 +198,19 @@ class SerialTransport(Transport):
         _claim_exclusive(self.serial)
 
     def _read_packet(self) -> bytes:
+        # Bulk reads instead of one byte at a time: the response is only a
+        # few bytes but at hundreds of writes per flash the per-byte syscall
+        # overhead adds up.
         raw = bytearray()
         deadline = time.time() + self.timeout
         while time.time() < deadline:
-            b = self.serial.read(1)
+            b = self.serial.read(max(1, self.serial.in_waiting))
             if not b:
                 continue
-            raw.append(b[0])
-            if b[0] == _SLIP_END and len(raw) > 1:
-                return slip_decode(bytes(raw))
+            raw += b
+            end = raw.find(_SLIP_END, 1)
+            if end != -1:
+                return slip_decode(bytes(raw[: end + 1]))
         raise DFUError("timeout waiting for DFU response")
 
     def command(self, opcode: int, data: bytes = b"") -> bytes:
@@ -727,7 +731,7 @@ RAW_COMMIT_MAGIC = 0x52415721  # "RAW!"
 
 APP_BASE = 0x27000
 APP_END = 0xB0000
-RAW_CHUNK = 512  # divides the 4 KiB page, fits the serial RX buffer after SLIP
+RAW_PAGE_SIZE = 4096  # must match PAGE_SIZE in raw_app_write.c
 
 
 def load_app_image(path: str) -> bytes:
@@ -795,22 +799,27 @@ def _check_vector_table(data: bytes):
 def raw_flash_app(transport: Transport, data: bytes, progress=None):
     """Write `data` to APP_BASE over the serial DFU port, verified by CRC32."""
     crc = zlib.crc32(data) & 0xFFFFFFFF
-    chunk = RAW_CHUNK
     transport.prepare()
+    # Use the real negotiated MTU, not a fixed guess: raw_app_write.c accepts
+    # any length as long as a single WRITE doesn't cross a page boundary, so
+    # the only cap we need here is the transport's own chunk size.
     limit = transport.data_chunk_size() - 5  # opcode + offset
-    while chunk > limit and chunk > 4:
-        chunk //= 2
+    limit -= limit & 3  # raw_app_write requires 4-byte-aligned writes
     try:
         transport.command(RAW_OP_BEGIN, struct.pack("<II", len(data), crc))
     except DFURemoteError as e:
         raise DFUError(
             f"{e}; this bootloader has no raw write, use a DFU .zip or the UF2 drive"
         ) from e
-    for off in range(0, len(data), chunk):
-        part = data[off : off + chunk]
+    off = 0
+    while off < len(data):
+        room = RAW_PAGE_SIZE - (off % RAW_PAGE_SIZE)
+        n = min(limit, room, len(data) - off)
+        part = data[off : off + n]
         transport.command(RAW_OP_WRITE, struct.pack("<I", off) + part)
+        off += n
         if progress:
-            progress(min(100, (off + len(part)) * 100 // len(data)))
+            progress(min(100, off * 100 // len(data)))
     try:
         transport.command(RAW_OP_COMMIT, struct.pack("<I", RAW_COMMIT_MAGIC))
     except DFURemoteError:
