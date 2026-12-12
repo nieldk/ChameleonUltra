@@ -14,6 +14,7 @@ ChameleonUltraGUI / Sailfish frontends use against this same bootloader. The
 package is unpacked by the caller and the bootloader validates the signature.
 """
 
+import os
 import struct
 import sys
 import time
@@ -503,15 +504,15 @@ def wait_for_dfu_port(timeout: float = 30.0, poll: float = 0.25, settle: float =
     too short on at least one real machine; 1.5s has been enough since.
 
     This is NOT the cause of the mid-upload "serial port lost" drop during
-    `hw flash` (raw application). That drop is the bootloader's own
-    NRF_BL_DFU_INACTIVITY_TIMEOUT_MS firing: raw_app_write.c's 0xD0/0xD1/0xD2
-    opcodes bypassed nrf_dfu_req_handler entirely and never pinged the
-    inactivity timer, so it rebooted out of DFU partway through any upload
-    slower than the timeout, with the drop point shifting earlier the more
-    this value was raised (tried up to 12s, which made it reboot before the
-    transfer even started) -- a host-side delay can't fix a device-side
-    timer it never touches. Fixed on the bootloader side instead: see
-    raw_app_set_observer() in raw_app_write.c.
+    `hw flash` (raw application). raw_app_write.c's 0xD0/0xD1/0xD2 opcodes
+    bypassed nrf_dfu_req_handler and never pinged NRF_BL_DFU_INACTIVITY_TIMEOUT_MS
+    (fixed: see raw_app_set_observer() in raw_app_write.c), but that fix alone
+    did not stop the drop -- confirmed on hardware, same failure at the same
+    point in the upload with the fix loaded. journalctl -k during a flash
+    showed the real cause: repeated ~9-10s USB disconnect/reconnect cycles on
+    the composite CDC+MSC device, which only stopped once the UF2 mass-storage
+    interface had also enumerated -- the CDC port alone enumerating isn't
+    enough for the link to be stable. See wait_for_uf2_drive().
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -521,6 +522,126 @@ def wait_for_dfu_port(timeout: float = 30.0, poll: float = 0.25, settle: float =
             return port
         time.sleep(poll)
     return None
+
+
+def _uf2_drive_present_linux(vid: int, pid: int) -> bool:
+    """Walk /sys/class/block/<name>/device up to the owning USB device node
+    and check its idVendor/idProduct. Soft-fails on anything unexpected
+    (different sysfs layout, permissions, sandboxed environment)."""
+    try:
+        names = os.listdir("/sys/class/block")
+    except OSError:
+        return False
+    for name in names:
+        try:
+            path = os.path.realpath(f"/sys/class/block/{name}/device")
+        except OSError:
+            continue
+        for _ in range(12):  # composite USB device nodes are a few levels up
+            vid_path = os.path.join(path, "idVendor")
+            pid_path = os.path.join(path, "idProduct")
+            if os.path.isfile(vid_path) and os.path.isfile(pid_path):
+                try:
+                    with open(vid_path) as f:
+                        found_vid = int(f.read().strip(), 16)
+                    with open(pid_path) as f:
+                        found_pid = int(f.read().strip(), 16)
+                    if (found_vid, found_pid) == (vid, pid):
+                        return True
+                except (OSError, ValueError):
+                    pass
+                break
+            parent = os.path.dirname(path)
+            if parent == path:
+                break
+            path = parent
+    return False
+
+
+def _uf2_drive_present_windows(vid: int, pid: int) -> bool:
+    """Ask WMI (via PowerShell) for a present disk drive whose PNP hardware
+    ID carries this VID/PID, e.g. USB\\VID_1915&PID_521F&MI_xx\\.... Soft-fails
+    (no powershell, timeout, parse error) rather than raising."""
+    import subprocess
+
+    needle = f"VID_{vid:04X}&PID_{pid:04X}"
+    ps = (
+        "(Get-CimInstance Win32_DiskDrive | "
+        f"Where-Object {{ $_.PNPDeviceID -match '{needle}' }}).Count"
+    )
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    out = result.stdout.strip()
+    return out.isdigit() and int(out) > 0
+
+
+def _uf2_drive_present_macos(vid: int, pid: int) -> bool:
+    """Ask system_profiler for a present USB device with this VID/PID that
+    also reports removable media (i.e. it's the MSC function, not the CDC
+    one). Soft-fails (no system_profiler, timeout, parse error)."""
+    import json
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["system_profiler", "-json", "SPUSBDataType"],
+            capture_output=True, text=True, timeout=5,
+        )
+        tree = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+
+    want_vid = f"0x{vid:04x}"
+    want_pid = f"0x{pid:04x}"
+
+    def walk(nodes):
+        for node in nodes:
+            node_vid = str(node.get("vendor_id", "")).split(" ")[0].lower()
+            node_pid = str(node.get("product_id", "")).split(" ")[0].lower()
+            if node_vid == want_vid and node_pid == want_pid and "Media" in node:
+                return True
+            if walk(node.get("_items", [])):
+                return True
+        return False
+
+    return walk(tree.get("SPUSBDataType", []))
+
+
+def find_uf2_drive(vid: int = DFU_VID, pid: int = DFU_PID) -> bool:
+    """Return whether the bootloader's UF2 mass-storage interface has
+    enumerated. We only need presence as a readiness signal, not a drive
+    path -- nothing reads or mounts it, so the same bool-returning check
+    works the same way across Linux, Windows and macOS."""
+    if sys.platform.startswith("linux"):
+        return _uf2_drive_present_linux(vid, pid)
+    if sys.platform.startswith("win"):
+        return _uf2_drive_present_windows(vid, pid)
+    if sys.platform == "darwin":
+        return _uf2_drive_present_macos(vid, pid)
+    return False
+
+
+def wait_for_uf2_drive(timeout: float = 10.0, poll: float = 0.5) -> bool:
+    """Best-effort wait for the bootloader's UF2 mass-storage interface to
+    enumerate alongside the CDC port (see wait_for_dfu_port's docstring for
+    why). We only check it's present -- never read or mount it, the raw CDC
+    protocol stays raw so it can still update the bootloader itself, which
+    the UF2/MSC path cannot do. Returns False (not an error) on timeout or
+    anything we can't determine; this is a readiness signal, not a hard
+    gate, so the caller proceeds either way. Linux is a fast sysfs walk;
+    Windows/macOS shell out to WMI/system_profiler, so poll defaults wider
+    there to avoid hammering a subprocess spawn in a tight loop."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if find_uf2_drive():
+            return True
+        time.sleep(poll)
+    return False
 
 
 # --- transport factories -----------------------------------------------------
