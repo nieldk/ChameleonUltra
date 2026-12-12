@@ -1163,6 +1163,37 @@ def _t55_expect_match(bits, want):
     return False
 
 
+def _t55_frame_partial(bits, min_tail=24):
+    """Like _t55_frame_block for a capture of about two blocks: the second copy
+    may be cut short, so only min_tail bits of it must repeat the window."""
+    n = len(bits)
+    reps = {}
+    for i in range(n - 32 - min_tail + 1):
+        w = bits[i : i + 32]
+        tail = bits[i + 32 : i + 64]
+        if len(tail) >= min_tail and w.startswith(tail):
+            reps[w] = reps.get(w, 0) + 1
+    if not reps:
+        return None, None
+    return int(max(reps, key=reps.get), 2), "32-bit block, amplitude decode"
+
+
+def _t55_expect_partial(bits, want, min_tail=24):
+    """_t55_expect_match for a capture whose second block copy may be cut short."""
+    wb = format(want, "032b")
+    cands = set()
+    for base in (wb, "".join("1" if c == "0" else "0" for c in wb)):
+        for r in range(32):
+            cands.add(base[r:] + base[:r])
+    n = len(bits)
+    for i in range(n - 32 - min_tail + 1):
+        w = bits[i : i + 32]
+        tail = bits[i + 32 : i + 64]
+        if len(tail) >= min_tail and w.startswith(tail) and w in cands:
+            return True
+    return False
+
+
 @lf_t55xx.command("write")
 class LFT55xxWrite(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -1814,14 +1845,16 @@ class LFT55xxRead(ReaderRequiredUnit):
                 )
             return
 
-        # Optional --adc: amplitude-envelope diagnostic dump (the block value itself
-        # is decoded from the firmware demod below).
+        # Optional --adc: amplitude-envelope diagnostic dump. The block value comes
+        # from the firmware edge demod below, with this capture as the fallback.
+        adc_samples = None
         if args.adc:
             n, samples = self.cmd.lf_t55xx_read(
                 args.block, args.rf, pwd, args.pg1, adc=True, downlink=downlink,
                 dl_mode=dl,
             )
             if n:
+                adc_samples = samples
                 mean = sum(samples) / n
                 print(
                     f" - {n} amplitude samples ({mode}), mean={mean:.1f} "
@@ -1840,12 +1873,52 @@ class LFT55xxRead(ReaderRequiredUnit):
             args.block, args.rf, pwd, args.pg1, modulation=modulation,
             downlink=downlink, dl_mode=dl,
         )
-        if not items:
+        if not items and modulation == 1:
             print(f"{CR} - no response ({mode}; check --rf / --mod){C0}")
             return
         bits = "".join("1" if b else "0" for b in items)
         label = "biphase" if modulation == 1 else "manchester"
-        val, note = _t55_frame_block(bits)
+        val, note = _t55_frame_block(bits) if bits else (None, None)
+
+        # The comparator drops short pulses at RF/32, so fall back to the amplitude
+        # capture when the edge decode is not one clean 32-bit block.
+        want = (
+            int.from_bytes(_t55_hex4(args.expect, "expect"), "big")
+            if args.expect is not None
+            else None
+        )
+        edge_ok = val is not None and note == "32-bit block"
+        if edge_ok and want is not None:
+            edge_ok = _t55_expect_match(bits, want)
+        if not edge_ok and modulation == 0:
+            if adc_samples is None:
+                an, adc_samples = self.cmd.lf_t55xx_read(
+                    args.block, args.rf, pwd, args.pg1, adc=True, downlink=downlink,
+                    dl_mode=dl,
+                )
+            abits = _t55_amplitude_bits(adc_samples, args.rf) if adc_samples else ""
+            aval, anote = _t55_frame_partial(abits)
+            if aval is not None:
+                print(
+                    f" - block {args.block} @ RF/{args.rf} ({mode}, {label}): "
+                    f"{aval:08X}  [{anote}; may be inverted/rotated, use --expect "
+                    f"to test a value]"
+                )
+                if want is not None:
+                    if _t55_expect_partial(abits, want):
+                        print(
+                            f"{CG} - verify OK: {args.expect.upper()} present "
+                            f"(some rotation/polarity){C0}"
+                        )
+                    else:
+                        print(
+                            f"{CR} - verify MISMATCH: {args.expect.upper()} not in "
+                            f"stream{C0}"
+                        )
+                return
+        if not bits:
+            print(f"{CR} - no response ({mode}; check --rf / --mod){C0}")
+            return
         if val is None:
             print(
                 f"{CY} - no stable block ({len(bits)} bits demodulated @ RF/{args.rf}, "
