@@ -822,18 +822,25 @@ def _st25tb_image_from_scan(resp):
     return bytes(image)
 
 
+# Trims the box-drawing border (╭ ╮ ╰ ╯ │ ─) plus whitespace from either end
+# of a line, after ANSI colors are stripped -- UID/Chip ID now print inside
+# an _box(), the block dump still prints as plain lines below it.
+_BOX_BORDER_RE = re.compile(r'^[─│╭╮╰╯\s]+'
+                             r'|[─│╭╮╰╯\s]+$')
+
+
 def _st25tb_image_from_dump_text(text):
     """Parse the text format _print_st25tb()/hf 14b scan prints (e.g. a saved
     copy of its output) into the same 77-byte image."""
     uid = chip_id = sys_block = None
     blocks = {}
-    for line in text.splitlines():
-        line = line.strip()
-        m = re.match(r'(?:ST25TB\s+)?UID\s+([0-9A-Fa-f]{16})$', line)
+    for raw_line in text.splitlines():
+        line = _BOX_BORDER_RE.sub('', _ANSI_RE.sub('', raw_line)).strip()
+        m = re.match(r'(?:ST25TB\s+)?UID\s+([0-9A-Fa-f]{16})\b', line)
         if m:
             uid = bytes.fromhex(m.group(1))
             continue
-        m = re.match(r'Chip\s*ID\s+0x([0-9A-Fa-f]{2})$', line, re.IGNORECASE)
+        m = re.match(r'Chip\s*ID\s+0x([0-9A-Fa-f]{2})\b', line, re.IGNORECASE)
         if m:
             chip_id = int(m.group(1), 16)
             continue
@@ -880,7 +887,7 @@ class HF14BScan(ReaderRequiredUnit):
 def _scan_14b(cmd):
     resp = cmd.hf14b_scan()
     if resp is not None:
-        for line in _decode_atqb(resp["atqb"]):
+        for line in _box("ISO14443-B Tag", _decode_atqb(resp["atqb"]), color=CC, min_width=34):
             print(line)
         return
     resp = cmd.st25tb_scan()
@@ -890,11 +897,42 @@ def _scan_14b(cmd):
     print("ISO14443-B / ST25TB Tag no found")
 
 
+# uid[2] (product code) -> model name. Mirrors st25tb_reader.c's
+# ST25TB_EXACT / ST25TB_LEGACY_SHIFTED tables; keep both in sync, this is
+# display-only and does not affect what the firmware recognizes.
+_ST25TB_EXACT_MODEL = {
+    0x1b: "ST25TB512-AC",
+    0x33: "ST25TB512-AT",
+    0x3f: "ST25TB02K",
+    0x1f: "ST25TB04K",
+}
+_ST25TB_LEGACY_MODEL = {
+    0: "SRI4K(s)",
+    3: "SRIX4K",
+    4: "SRIX512",
+    6: "SRI512",
+    7: "SRI4K",
+    12: "SRT512",
+    15: "SRI2K",
+}
+
+
+def _st25tb_model_name(product_code):
+    return (_ST25TB_EXACT_MODEL.get(product_code)
+            or _ST25TB_LEGACY_MODEL.get(product_code >> 2))
+
+
 def _print_st25tb(resp):
-    print(f"ST25TB UID  {resp['uid'].hex().upper()}")
-    print(f"Chip ID     0x{resp['chip_id']:02X}")
+    uid = resp["uid"]
+    lines = [f"UID       {uid.hex().upper()}"]
+    model = _st25tb_model_name(uid[2]) if len(uid) > 2 else None
+    chip_line = f"Chip ID   0x{resp['chip_id']:02X}"
+    lines.append(f"{chip_line}  {CY}{model}{C0}" if model else chip_line)
     if not resp["known"]:
-        print(f"  {CY}unrecognized ST25TB product, no block dump{C0}")
+        lines.append(f"  {CY}unrecognized ST25TB product, no block dump{C0}")
+    for line in _box("ST25TB Tag", lines, color=CC, min_width=34):
+        print(line)
+    if not resp["known"]:
         return
     blocks = resp["blocks"]
     total = resp["total"]
