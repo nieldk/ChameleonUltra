@@ -267,7 +267,10 @@ class ChameleonCMD:
 
         :return:
         """
-        resp = self.device.send_cmd_sync(Command.ST25TB_SCAN)
+        # Each block read is its own SoftDevice timeslot session (open+close),
+        # not one session for the whole scan -- a 04K/SRI4K dump is ~130 of
+        # those round trips, well past the 3s default.
+        resp = self.device.send_cmd_sync(Command.ST25TB_SCAN, timeout=15)
         if resp.status == Status.HF_TAG_OK:
             uid, chip_id, known, total = struct.unpack_from('!8sBBB', resp.data, 0)
             blocks = []
