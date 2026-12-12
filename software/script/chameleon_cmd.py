@@ -259,17 +259,19 @@ class ChameleonCMD:
     def st25tb_scan(self):
         """
         ST25TB tag in the scanning field: SELECT, UID, then a block dump
-        (blocks 0..15 and the system block) if the UID matches a known
-        ST25TB product. Read-only -- no write/tearoff. Same software-BPSK
-        path as hf14b_scan, over the RC522's I/Q test ADC.
+        (data blocks and the system block, data block count depending on
+        product -- 16 for a 512-bit part, 64 for a 02K, 128 for a 04K) if
+        the UID matches a known ST25TB product. Read-only -- no
+        write/tearoff. Same software-BPSK path as hf14b_scan, over the
+        RC522's I/Q test ADC.
 
         :return:
         """
         resp = self.device.send_cmd_sync(Command.ST25TB_SCAN)
         if resp.status == Status.HF_TAG_OK:
-            uid, chip_id, known = struct.unpack_from('!8sBB', resp.data, 0)
+            uid, chip_id, known, total = struct.unpack_from('!8sBBB', resp.data, 0)
             blocks = []
-            offset = 10
+            offset = 11
             while offset + 4 <= len(resp.data):
                 block, = struct.unpack_from('!4s', resp.data, offset)
                 blocks.append(block)
@@ -278,6 +280,7 @@ class ChameleonCMD:
                 'uid': uid,
                 'chip_id': chip_id,
                 'known': bool(known),
+                'total': total,
                 'blocks': blocks,
             }
         return resp

@@ -897,11 +897,12 @@ def _print_st25tb(resp):
         print(f"  {CY}unrecognized ST25TB product, no block dump{C0}")
         return
     blocks = resp["blocks"]
+    total = resp["total"]
     for i, block in enumerate(blocks):
-        label = "Sys " if i == len(blocks) - 1 and len(blocks) == 17 else f"{i:02d}  "
+        label = "Sys " if i == len(blocks) - 1 and len(blocks) == total else f"{i:02d}  "
         print(f"Block {label}{block.hex().upper()}")
-    if len(blocks) < 17:
-        print(f"  {CR}stopped after {len(blocks)} of 17 blocks{C0}")
+    if len(blocks) < total:
+        print(f"  {CR}stopped after {len(blocks)} of {total} blocks{C0}")
     decoded = intertic_info.decode(blocks)
     if decoded:
         print(f"---------------- {CC}Intertic{C0} ----------------")

@@ -670,8 +670,8 @@ static data_frame_tx_t *cmd_processor_hf14b_scan(uint16_t cmd, uint16_t status, 
  * SPI/antenna lifecycle.
  */
 static data_frame_tx_t *cmd_processor_st25tb_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    uint8_t payload[8 + 2 + 17 * 4]; /* uid[8] | chip_id | known | up to 17 blocks */
-    uint8_t payload_len = 0;
+    uint8_t payload[8 + 3 + 129 * 4]; /* uid[8] | chip_id | known | total | up to 129 blocks (ST25TB04K) */
+    uint16_t payload_len = 0;
     status = st25tb_reader_scan(payload, &payload_len);
     if (status != STATUS_HF_TAG_OK) {
         return data_frame_make(cmd, status, 0, NULL);
