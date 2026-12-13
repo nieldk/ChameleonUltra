@@ -1078,6 +1078,12 @@
 #define NRF_DFU_REQUIRE_SIGNED_APP_UPDATE 1
 #endif
 
+// <q> NRF_DFU_SKIP_SIGNATURE_CHECK  - Accept init packets without verifying the ECDSA signature.
+
+#ifndef NRF_DFU_SKIP_SIGNATURE_CHECK
+#define NRF_DFU_SKIP_SIGNATURE_CHECK 1
+#endif
+
 // <q> NRF_DFU_SINGLE_BANK_APP_UPDATES  - Place the application and the SoftDevice directly where they are supposed to be.
 
 

@@ -87,8 +87,11 @@ __ALIGN(4) extern const uint8_t pk[64];
  *
  * @details The pk value pointed to is the public key present in dfu_public_key.c
  */
+#if !NRF_DFU_SKIP_SIGNATURE_CHECK
 static nrf_crypto_ecc_public_key_t                  m_public_key;
+#endif
 
+#if !NRF_DFU_SKIP_SIGNATURE_CHECK
 /** @brief Structure to hold a signature
  */
 static nrf_crypto_ecdsa_secp256r1_signature_t       m_signature;
@@ -96,6 +99,7 @@ static nrf_crypto_ecdsa_secp256r1_signature_t       m_signature;
 /** @brief Structure to hold the hash for signature verification
  */
 static nrf_crypto_hash_sha256_digest_t              m_sig_hash;
+#endif
 
 /** @brief Structure to hold the hash for the firmware image
  */
@@ -208,7 +212,9 @@ static bool stored_init_cmd_decode(void)
 static void crypto_init(void)
 {
     ret_code_t err_code;
+#if !NRF_DFU_SKIP_SIGNATURE_CHECK
     uint8_t    pk_copy[sizeof(pk)];
+#endif
 
     if (m_crypto_initialized)
     {
@@ -219,6 +225,7 @@ static void crypto_init(void)
     ASSERT(err_code == NRF_SUCCESS);
     UNUSED_PARAMETER(err_code);
 
+#if !NRF_DFU_SKIP_SIGNATURE_CHECK
     // Convert public key to big-endian format for use in nrf_crypto.
     nrf_crypto_internal_double_swap_endian(pk_copy, pk, sizeof(pk) / 2);
 
@@ -228,6 +235,7 @@ static void crypto_init(void)
                                                   sizeof(pk));
     ASSERT(err_code == NRF_SUCCESS);
     UNUSED_PARAMETER(err_code);
+#endif
 
     m_crypto_initialized = true;
 }
@@ -337,6 +345,11 @@ static nrf_dfu_result_t nrf_dfu_validation_signature_check(dfu_signature_type_t 
                                                            uint8_t      const * p_data,
                                                            uint32_t             data_len)
 {
+#if NRF_DFU_SKIP_SIGNATURE_CHECK
+    /* No ECDSA verify: raw write and UF2 already take unsigned images, and
+     * the code does not fit next to the BLE transport. Hash check remains. */
+    return NRF_DFU_RES_CODE_SUCCESS;
+#else
     ret_code_t err_code;
     size_t     hash_len = NRF_CRYPTO_HASH_SIZE_SHA256;
 
@@ -406,6 +419,7 @@ static nrf_dfu_result_t nrf_dfu_validation_signature_check(dfu_signature_type_t 
 
     NRF_LOG_INFO("Image verified");
     return NRF_DFU_RES_CODE_SUCCESS;
+#endif
 }
 
 

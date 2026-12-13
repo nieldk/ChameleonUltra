@@ -997,7 +997,15 @@ static uint32_t gap_params_init(void)
         err_code = sd_ble_gap_addr_get(&addr);
         VERIFY_SUCCESS(err_code);
         addr.addr[0] -= 1;
-        name_len = sprintf((char*)name_array, "%s-%02X%02X", NRF_DFU_BLE_ADV_NAME, addr.addr[1], addr.addr[0]);
+        /* "<name>-XXXX" by hand: sprintf pulls ~2.5 KB of printf/malloc. */
+        static const char hex[] = "0123456789ABCDEF";
+        name_len = sizeof(NRF_DFU_BLE_ADV_NAME) - 1;
+        memcpy(name_array, NRF_DFU_BLE_ADV_NAME, name_len);
+        name_array[name_len++] = '-';
+        name_array[name_len++] = hex[addr.addr[1] >> 4];
+        name_array[name_len++] = hex[addr.addr[1] & 0x0F];
+        name_array[name_len++] = hex[addr.addr[0] >> 4];
+        name_array[name_len++] = hex[addr.addr[0] & 0x0F];
         device_name = (unsigned char*)name_array;
         // device_name = (uint8_t const *)(NRF_DFU_BLE_ADV_NAME);
         // name_len    = strlen(NRF_DFU_BLE_ADV_NAME);

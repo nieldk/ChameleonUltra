@@ -2,7 +2,7 @@ include ../Makefile.defs
 
 TARGETS          := bootloader
 
-# Single composite bootloader at 0xF3000 (44KB): UF2 (MSC) + CDC serial
+# Single composite bootloader at 0xF3000 (44KB): UF2 (MSC) + CDC serial + BLE
 # DFU. No debug CDC, no logging — to fit the stock 44KB region so it is
 # directly flashable from stock with no SWD and no two-stage dance.
 LINKER_SCRIPT  := bootloader-stage1.ld
@@ -113,6 +113,7 @@ SRC_FILES += \
   $(PROJ_DIR)/bl_egg.c \
   $(SDK_ROOT)/components/libraries/bootloader/serial_dfu/nrf_dfu_serial.c \
   $(SDK_ROOT)/components/libraries/bootloader/serial_dfu/nrf_dfu_serial_usb.c \
+  $(SDK_ROOT)/components/libraries/bootloader/ble_dfu/nrf_dfu_ble.c \
 
 INC_FOLDERS += \
   $(SDK_ROOT)/components/libraries/bootloader/serial_dfu \
