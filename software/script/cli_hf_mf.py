@@ -1072,8 +1072,8 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
                 blocks, raw = dumper.read_all_blocks(extracted, sectors)
                 dumper.load_into_slot(raw, args.slot)
             return
-        uid = dumper.getuid()
-        uid_hex = uid.hex().upper() if isinstance(uid, (bytes, bytearray)) else "UNKNOWN"
+        # getuid() returns the UID as an upper-case hex string, or None.
+        uid_hex = dumper.getuid() or "UNKNOWN"
         base = args.base or f"hf-mf-{uid_hex}"
         suffix = f"-{args.output}" if args.output else ""
         dumper._save_keys(extracted, sectors, f"{base}-key{suffix}")
@@ -1884,8 +1884,8 @@ class HFMFAutopwn(ReaderRequiredUnit):
                 self.load_into_slot(raw, args.slot)
             return
 
-        uid = self.getuid()
-        uid_hex = uid.hex().upper() if isinstance(uid, (bytes, bytearray)) else "UNKNOWN"
+        # getuid() returns the UID as an upper-case hex string, or None.
+        uid_hex = self.getuid() or "UNKNOWN"
         base = args.base or f"hf-mf-{uid_hex}"
         suffix = f"-{args.output}" if args.output else ""
         self._save_keys(extracted_keys, max_sectors_num, f"{base}-key{suffix}")
