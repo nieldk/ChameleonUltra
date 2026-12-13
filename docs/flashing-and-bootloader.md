@@ -92,8 +92,9 @@ These are outside the UF2 window, so use one of:
 
 * **SWD** — the `flash_stlink` make target (OpenOCD + ST-Link) or `nrfjprog`,
   flashing `fullimage.hex` / the merged hex.
-* **Serial / CDC DFU** — `./flash-dfu-sdbl.sh` (the SD+BL DFU zip). This is the
-  only non-SWD way to update the bootloader itself.
+* **Serial / CDC DFU** — `./flash-dfu-sdbl.sh` (the SD+BL DFU zip). ONLY for the
+  first install, to put this bootloader on a stock device. Not for updates; use
+  `hw bl push [-y] bootloader.hex` (below).
 
 ## Recovering an SWD-only device
 
@@ -129,7 +130,7 @@ bootloader (`VerificationFailed`). The application can replace the bootloader
 itself, without DFU:
 
 1. Flash a current application through the UF2 drive (works on any unit).
-2. `hw bl push bootloader.hex` (or a raw `.bin` linked for 0xF3000; UICR records in a hex are ignored).
+2. `hw bl push [-y] bootloader.hex` (`-y` skips the confirmation; or a raw `.bin` linked for 0xF3000; UICR records in a hex are ignored).
 
 The app erases and fills the staging area (0xB0000-0xBF000) and checks the
 CRC32 and the vector table. It then writes 0xF3000 directly with the NVMC,

@@ -153,11 +153,12 @@ PY
     echo "=========================================================="
     echo "Build complete."
     if [[ $bl_changed -eq 1 ]]; then
-        echo "  Bootloader changed since your last build here -- flash both stages:"
+        echo "  Bootloader changed since your last build here:"
         echo "  SD+BL      : objects/${device_type}-dfu-bl.zip"
         echo "  App        : objects/${device_type}-dfu-app.zip"
         echo "  Full image : objects/${device_type}-fullimage.uf2"
-        echo "  Use flash-dfu-sdbl.sh to install both stages."
+        echo "  Update BL  : hw bl push [-y] objects/bootloader.hex"
+        echo "  flash-dfu-sdbl.sh is ONLY for the first install over stock, never for updates."
     else
         echo "  Bootloader unchanged since your last build here -- app-only reflash is enough:"
         echo "  App        : objects/${device_type}-dfu-app.zip"

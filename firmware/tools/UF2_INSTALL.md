@@ -30,8 +30,8 @@ Ultra and Lite are both supported; the scripts auto-detect which is attached.
   `RECOVERY_BUILD.md`).
 
 The one thing to know about the UF2 drive: it writes the **application region
-only** (`0x27000–0xF3000`). The SoftDevice and bootloader are updated over
-serial DFU, not by dragging a file. Details in Step 7.
+only** (`0x27000–0xF3000`). The bootloader is updated with `hw bl push`, the
+SoftDevice over serial DFU, not by dragging a file. Details in Step 7.
 
 ---
 
@@ -99,7 +99,8 @@ Build complete.
   SD+BL      : objects/ultra-dfu-bl.zip
   App        : objects/ultra-dfu-app.zip
   Full image : objects/ultra-fullimage.uf2
-Use flash-dfu-sdbl.sh to install both stages.
+Update BL  : hw bl push [-y] objects/bootloader.hex
+flash-dfu-sdbl.sh is ONLY for the first install over stock, never for updates.
 ==========================================================
 ```
 
@@ -117,7 +118,7 @@ Artifacts land in `firmware/objects/` (Lite builds carry a `lite-` prefix):
 
 | File                    | Purpose                                                                                            |
 |-------------------------|----------------------------------------------------------------------------------------------------|
-| `ultra-dfu-sdbl.zip`    | **Install step 1.** SoftDevice + composite bootloader, for `flash-dfu-sdbl.sh` (serial DFU).       |
+| `ultra-dfu-sdbl.zip`    | **Install step 1, first install over stock ONLY.** SoftDevice + composite bootloader, for `flash-dfu-sdbl.sh` (serial DFU). |
 | `ultra-application.uf2` | **Install step 2, and every app update.** Drag-and-drop application image.                         |
 | `ultra-dfu-app.zip`     | App-only package for the serial-DFU path (`flash-dfu-app.sh`).                                      |
 | `ultra-dfu-full.zip`    | SD + BL + app package for the serial-DFU path (`flash-dfu-full.sh`).                                |
@@ -144,6 +145,12 @@ In serial-DFU mode the device enumerates as `1915:521f` and LEDs 4 & 5 blink.
 ---
 
 ## Step 4 — flash the composite bootloader (serial DFU)
+
+> **First install only.** `./flash-dfu-sdbl.sh` is ONLY for putting this
+> bootloader on a device that still has the stock one. Once it is installed,
+> never run it again; update the app with `flash-uf2-app.sh` or
+> `flash-dfu-app.sh`, and the bootloader with `hw bl push [-y] bootloader.hex`
+> (Step 7).
 
 ```bash
 ./flash-dfu-sdbl.sh
@@ -222,11 +229,18 @@ and BLE.)
 cp objects/ultra-application.uf2 /run/media/$USER/CHAMELEON/
 ```
 
-**SoftDevice / bootloader / everything** — over serial DFU (still no SWD):
+**Bootloader** — from the running app, with a current application on the device
+(still no SWD). `-y` skips the confirmation:
+
+```bash
+hw bl push [-y] objects/bootloader.hex
+```
+
+**SoftDevice / everything** — over serial DFU (still no SWD):
 
 ```bash
 ./flash-dfu-full.sh         # SD + BL + app  (ultra-dfu-full.zip)
-./flash-dfu-sdbl.sh         # SD + BL only   (ultra-dfu-sdbl.zip)
+./flash-dfu-sdbl.sh         # SD + BL only   (ultra-dfu-sdbl.zip), first install over stock ONLY
 ```
 
 ### What the UF2 drive accepts
@@ -243,11 +257,11 @@ cat /run/media/$USER/CHAMELEON/FAIL.TXT
 | Reason          | Cause                                                                | Fix                                    |
 |-----------------|----------------------------------------------------------------------|----------------------------------------|
 | `WRONG_FAMILY`  | Family ID isn't `0x1B57745F` (a stock or other-target UF2)           | Rebuild from this fork                 |
-| `OUT_OF_BOUNDS` | Target outside `0x27000–0xF3000` (SoftDevice or bootloader region)   | Use serial DFU (above) for those       |
+| `OUT_OF_BOUNDS` | Target outside `0x27000–0xF3000` (SoftDevice or bootloader region)   | `hw bl push` (BL) or serial DFU (SD)   |
 
 So dragging `ultra-fullimage.uf2` onto the drive only writes its app-region
-blocks — the SD/BL blocks are rejected. To change the SoftDevice or bootloader,
-use the serial-DFU packages, not the drive.
+blocks — the SD/BL blocks are rejected. To change the bootloader use `hw bl push`; for the
+SoftDevice use the serial-DFU packages, not the drive.
 
 ---
 
