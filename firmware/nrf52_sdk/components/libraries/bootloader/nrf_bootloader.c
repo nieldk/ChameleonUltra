@@ -61,6 +61,8 @@
 #include "nrf_gpio.h"
 #include "hw_connect.h"
 
+extern void bl_recovery_wdt_feed(void);   /* bootloader/src/bl_recovery.c */
+
 
 static nrf_dfu_observer_t m_user_observer; //<! Observer callback set by the user.
 static volatile bool m_flash_write_done;
@@ -193,6 +195,11 @@ static void dfu_observer(nrf_dfu_evt_type_t evt_type)
     {
         case NRF_DFU_EVT_DFU_STARTED:
         case NRF_DFU_EVT_OBJECT_RECEIVED:
+            /* The app's own WDT (if one was running) keeps ticking through
+             * the reset into DFU; every transport routes object writes
+             * through this observer, so feed it here once instead of in
+             * each transport's own handler. */
+            bl_recovery_wdt_feed();
             nrf_bootloader_dfu_inactivity_timer_restart(NRF_BOOTLOADER_MS_TO_TICKS(NRF_BL_DFU_INACTIVITY_TIMEOUT_MS), inactivity_timeout);
             break;
         case NRF_DFU_EVT_DFU_COMPLETED:
