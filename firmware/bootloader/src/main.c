@@ -139,6 +139,10 @@ void flash_led(void *p_event_data, uint16_t event_size) {
         }
     }
 
+    /* This task re-queues itself, so app_sched_execute() never returns and
+     * the feed in loop_forever() never runs. Feed the inherited WDT here. */
+    bl_recovery_wdt_feed();
+
     // restart led flash task.
     app_sched_event_put(NULL, 0, flash_led);
 
