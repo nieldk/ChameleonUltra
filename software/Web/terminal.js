@@ -43,7 +43,7 @@ const TAG_TYPE_BY_NAME = {
   DESFIRE_EV1_2K:1300, DESFIRE_EV1_4K:1301, DESFIRE_EV1_8K:1302,
   DESFIRE_EV2_2K:1303, DESFIRE_EV2_4K:1304, DESFIRE_EV2_8K:1305,
   DESFIRE_EV3_2K:1306, DESFIRE_EV3_4K:1307, DESFIRE_EV3_8K:1308,
-  ST25TA:2000, HF14A_4:3000, SEOS:3001,
+  ST25TA:2000, HF14A_4:3000, SEOS:3001, ST25TB512_AT:4000,
 };
 
 const ANIMATION_BY_NAME = { FULL:0, MINIMAL:1, NONE:2, SYMMETRIC:3 };
@@ -194,11 +194,22 @@ hw.command("address", "Get device address (used with Bluetooth)", [], async () =
   return [" - Device address: "+bhex(f.data)];
 });
 
+// BatteryHealth (chameleon_enum.py); fallback thresholds from HWBatteryInfo.
+const BATTERY_HEALTH = ["critical","low","fair","good","excellent"];
+function batteryCondition(mv, pct){
+  if(mv >= 3950 && pct >= 60) return "good";
+  if(mv >= 3750 && pct >= 30) return "fair";
+  if(mv >= 3600 && pct >= 15) return "low";
+  return "critical";
+}
 hw.command("battery", "Get battery information, voltage and level", [], async () => {
   need();
-  const f = okOrThrow(await request(CU.GET_BATTERY_INFO));
+  let f = await request(CU.GET_BATTERY_INFO_EX), code = null;
+  if(f.status === 0x68 && f.data.length >= 4) code = f.data[3];
+  else f = okOrThrow(await request(CU.GET_BATTERY_INFO));
   const mv=(f.data[0]<<8)|f.data[1], pct=f.data[2];
-  const lines = [" - Battery information:", "   voltage    -> "+mv+" mV", "   percentage -> "+pct+"%"];
+  const cond = (code !== null && BATTERY_HEALTH[code]) || batteryCondition(mv, pct);
+  const lines = [" - Battery information:", "   voltage    -> "+mv+" mV", "   percentage -> "+pct+"%", "   condition  -> "+cond];
   if(pct < 30) lines.push("[!] Low battery, please charge.");
   return lines;
 });
@@ -1102,6 +1113,164 @@ const hfMf  = hf.subgroup("mf", "MIFARE Classic commands");
 // they don't show in help/tab-complete and "hf mfu" reports an unknown
 // subcommand, same as any other command this terminal doesn't have.
 const hfDes = hf.subgroup("des", "MIFARE DESFire commands");
+
+/* ================= hf 14b (port of HF14BScan/HF14BELoad, chameleon_cli_unit.py) ================= */
+const hf14b = hf.subgroup("14b", "ISO14443-b commands");
+const hexU = b => bhex(b).toUpperCase();
+
+const HF14B_MAX_FRAME = {0:16, 1:24, 2:32, 3:40, 4:48, 5:64, 6:96, 7:128, 8:256};
+function decodeAtqb(atqb, attrib){
+  const lines = ["ATQB  "+hexU(atqb)];
+  if(atqb.length !== 14 || atqb[0] !== 0x50){ lines.push("  unexpected ATQB shape, not decoding further"); return lines; }
+  const [br, mp, fo] = [atqb[9], atqb[10], atqb[11]];
+  lines.push("PUPI  "+hexU(atqb.slice(1,5)), "App.Data  "+hexU(atqb.slice(5,9)), "Protocol  "+hexU(atqb.slice(9,12)));
+  const toPcd = [[0x10,212],[0x20,424],[0x40,847]].filter(([b])=>br&b).map(([,r])=>r);
+  const toPicc = [[0x01,212],[0x02,424],[0x04,847]].filter(([b])=>br&b).map(([,r])=>r);
+  lines.push("Bit rate PICC->PCD  "+[106,...toPcd].join("/")+" kbit/s");
+  lines.push("Bit rate PCD->PICC  "+[106,...toPicc].join("/")+" kbit/s");
+  lines.push("Bit rate  "+(br & 0x80 ? "same both directions only" : "may differ per direction"));
+  const maxFrame = HF14B_MAX_FRAME[(mp>>4)&0x0F] ?? "RFU";
+  const iso4 = !!(mp & 0x01);
+  lines.push("Max frame  "+maxFrame+" bytes  ISO14443-4: "+(iso4?"yes":"no"));
+  const fwi = (fo>>4)&0x0F;
+  lines.push("FWI  "+fwi+" (FWT~"+(302*(1<<fwi)/1000).toFixed(1)+" ms)");
+  lines.push("App.Data coding  "+(fo & 0x04 ? "standard" : "proprietary"));
+  lines.push("NAD  "+(fo & 0x02 ? "supported" : "not supported")+"   CID  "+(fo & 0x01 ? "supported" : "not supported"));
+  if(attrib !== null){
+    const mbli = (attrib>>4)&0x0F;
+    const mbl = mbli && typeof maxFrame === "number" ? (maxFrame*(1<<(mbli-1)))+" bytes" : "chained frames not supported";
+    lines.push("ATTRIB  MBLI "+mbli+" ("+mbl+")   CID "+(attrib&0x0F));
+  }else if(iso4) lines.push("ATTRIB  no answer");
+  return lines;
+}
+
+// uid[2] (product code) -> model. Mirrors st25tb_reader.c's tables, display only.
+const ST25TB_EXACT_MODEL = {0x1b:"ST25TB512-AC", 0x33:"ST25TB512-AT", 0x3f:"ST25TB02K", 0x1f:"ST25TB04K"};
+const ST25TB_LEGACY_MODEL = {0:"SRI4K(s)", 3:"SRIX4K", 4:"SRIX512", 6:"SRI512", 7:"SRI4K", 12:"SRT512", 15:"SRI2K"};
+const st25tbModel = pc => ST25TB_EXACT_MODEL[pc] || ST25TB_LEGACY_MODEL[pc>>2] || null;
+
+// Intertic transit data (port of intertic_info.py).
+const Intertic = (function(){
+  const COUNTRIES = {0x250:"France", 0x504:"Maroc"};
+  const TISSEO = "592,2326,1";
+  const NETWORKS = {[TISSEO]:"Toulouse, Tisseo"};
+  const MODES = {1:"urban bus", 2:"interurban bus", 3:"metro", 4:"tramway", 5:"train", 8:"parking"};
+  const EVENTS = {1:"entry validation", 2:"exit validation", 4:"ticket inspection",
+    6:"connection entry validation", 0x14:"test validation", 0x15:"connection exit validation",
+    0x16:"canceled validation", 0x17:"invalidation", 0x18:"distribution"};
+  const DIRECTIONS = {0:"undefined", 1:"outward", 2:"inward", 3:"circular"};
+  function Bits(chunks){
+    let value = 0n, left = 0;
+    for(const [v,n] of chunks){ value = (value << BigInt(n)) | BigInt(v); left += n; }
+    return { get zero(){ return value === 0n; },
+      take(n){ left -= n; return Number((value >> BigInt(left)) & ((1n << BigInt(n)) - 1n)); } };
+  }
+  const day = d => new Date(Date.UTC(1997,0,1) + d*86400000).toISOString().slice(0,10);
+  const hx = (v,w) => v.toString(16).toUpperCase().padStart(w,"0");
+  function usage(name, words, endDate, tisseo){
+    const last = words[words.length-1];
+    const bits = Bits([...words.slice(0,-1).map(w=>[w,32]), [last>>>16,16]]);
+    const sig = last & 0xFFFF;
+    if(bits.zero) return ["Usage "+name+"     empty (sig "+hx(sig,4)+")"];
+    const d = bits.take(10), m = bits.take(11);
+    const lines = ["Usage "+name+"     "+day(endDate-d)+" "+String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")+" (sig "+hx(sig,4)+")"];
+    if(tisseo){
+      const op = bits.take(8), mode = bits.take(5), ev = bits.take(5);
+      bits.take(11);
+      const line = bits.take(14), dir = bits.take(2);
+      lines.push("  Operator  "+op, "  Mode      "+mode+" ("+(MODES[mode]||"?")+")",
+        "  Event     "+ev+" ("+(EVENTS[ev]||"?")+")", "  Line      "+line,
+        "  Direction "+dir+" ("+DIRECTIONS[dir]+")");
+    }
+    return lines;
+  }
+  function decode(blocks){
+    if(blocks.length < 16) return null;
+    const w = blocks.slice(0,16).map(b => (b[0] | (b[1]<<8) | (b[2]<<16) | (b[3]<<24)) >>> 0);
+    const pid = w[0] & 0x1F, keyId = (w[0]>>>5) & 0x0F;
+    let dist, ua, ub;
+    if(pid === 0x10){ dist = w.slice(1,3); ua = [w[3],w[4],w[7],w[8],w[9]]; ub = w.slice(10,15); }
+    else if(pid === 0x11 || pid === 0x19){ dist = w.slice(1,5); ua = w.slice(7,11); ub = w.slice(11,15); }
+    else return null;
+    const db = Bits([...dist.map(x=>[x,32]), [w[0]>>>9,23]]);
+    const country = db.take(12), authority = db.take(12);
+    if(!(country in COUNTRIES)) return null;
+    db.take(6);
+    const provider = db.take(8), tariff = db.take(16), endDate = db.take(14);
+    const net = country+","+authority+","+provider;
+    const lines = [
+      "Product     0x"+hx(pid,2)+"  KeyId "+keyId,
+      "Country     "+hx(country,3)+" ("+COUNTRIES[country]+")",
+      "Network     "+hx(authority,3)+" provider "+provider+(NETWORKS[net] ? " ("+NETWORKS[net]+")" : ""),
+      "Tariff      "+tariff,
+      "Valid until "+day(endDate),
+      "Counter     "+(w[5] & 0xFFFFFF)+"  reloads "+(w[5]>>>24),
+      "Last usage  "+(w[6] & 1 ? "B" : "A")+" (swap "+hx(w[6],8)+")",
+    ];
+    lines.push(...usage("A", ua, endDate, net === TISSEO), ...usage("B", ub, endDate, net === TISSEO));
+    lines.push("Dist. sig   "+hx(w[15],8));
+    return lines;
+  }
+  return {decode};
+})();
+
+// uid[8] chip_id known total blocks[4*n]; uid is display order (st25tb_reader.c).
+async function st25tbScan(){
+  const f = await request(CU.ST25TB_SCAN, [], 15000);
+  if(f.status !== 0x00) return null;
+  const d = f.data, blocks = [];
+  for(let o=11; o+4<=d.length; o+=4) blocks.push(d.slice(o,o+4));
+  return {uid:d.slice(0,8), chipId:d[8], known:!!d[9], total:d[10], blocks};
+}
+function st25tbLines(r){
+  const model = st25tbModel(r.uid[2]);
+  const lines = ["-- ST25TB Tag --", "UID       "+hexU(r.uid),
+    "Chip ID   0x"+hexU([r.chipId])+(model ? "  "+model : "")];
+  if(!r.known){ lines.push("  unrecognized ST25TB product, no block dump"); return lines; }
+  lines.push("-- "+(model ? model+" Memory" : "ST25TB Memory")+" --");
+  r.blocks.forEach((b,i) => {
+    const label = (i === r.blocks.length-1 && r.blocks.length === r.total) ? "Sys " : String(i).padStart(2,"0")+"  ";
+    lines.push("Block "+label+hexU(b));
+  });
+  if(r.blocks.length < r.total) lines.push("stopped after "+r.blocks.length+" of "+r.total+" blocks");
+  const it = Intertic.decode(r.blocks);
+  if(it) lines.push("-- Intertic --", ...it);
+  return lines;
+}
+
+hf14b.command("scan", "Scan for an ISO14443-B tag (ATQB), then an ST25TB tag (UID and block dump of known products). Read-only.", [], async () => {
+  await needReader();
+  const f = await request(CU.HF14B_SCAN, [], 6000);
+  if(f.status === 0x00){
+    const n = f.data[0], atqb = f.data.slice(1, 1+n);
+    const attrib = f.data.length > 1+n ? f.data[1+n] : null;
+    return ["-- ISO14443-B Tag --", ...decodeAtqb(atqb, attrib)];
+  }
+  const r = await st25tbScan();
+  if(r) return st25tbLines(r);
+  return ["ISO14443-B / ST25TB Tag no found"];
+});
+
+// Saved-dump (-f) mode not ported: no filesystem.
+hf14b.command("eload", "Re-scan the ST25TB card in the field and load it into a slot for emulation (sets the slot's HF type to ST25TB512_AT and enables HF). Real ChameleonUltra hardware only.", [slotFlag(false)], async (a) => {
+  await needReader();
+  const r = await st25tbScan();
+  if(!r) return ["No ST25TB tag found in the field."];
+  if(!r.known || r.blocks.length !== 17)
+    throw new Error("Incomplete scan: need a known product and all 17 blocks (got known="+r.known+", "+r.blocks.length+"/17 blocks)");
+  const img = new Uint8Array(77);
+  img.set(Array.from(r.uid).reverse(), 0);
+  for(let i=0;i<17;i++) img.set(r.blocks[i], 8+i*4);
+  img[76] = r.chipId;
+  return await withSlot(a.slot, async (slot) => {
+    const tt = [0x0F, 0xA0]; // 4000 = ST25TB512_AT
+    okOrThrow(await request(CU.SET_SLOT_TAG_TYPE, [slot-1, ...tt]));
+    okOrThrow(await request(CU.SET_SLOT_DATA_DEFAULT, [slot-1, ...tt]));
+    okOrThrow(await request(CU.SET_SLOT_ENABLE, [slot-1, 1, 1]));
+    okOrThrow(await request(CU.ST25TB_SET_EMU_DATA, Array.from(img)));
+    return ["Loaded into slot "+slot+": UID "+hexU(r.uid)+", chip ID 0x"+hexU([r.chipId])];
+  });
+});
 
 // one tag: uid_len(1) uid(uid_len) atqa(2) sak(1) ats_len(1) ats(ats_len) --
 // uid is exactly uid_len bytes on the wire, NOT padded (app_cmd.c
@@ -2192,6 +2361,123 @@ lf.command("search", "Search for any supported LF tag -- tries every decoder in 
   if(!OK_STATUSES.has(f.status)) return ["No known LF tag found"];
   const type = (f.data[0]<<8)|f.data[1];
   return ["- "+tagTypeName(type)+" : "+bhex(f.data.slice(2))];
+});
+
+/* ================= lf pyramid (port of LFPyramidRead / pyramid_decode, cli_lf.py) ================= */
+const lfPyramid = lf.subgroup("pyramid", "Farpointe/Pyramid commands");
+function pyramidDecode(raw){
+  const bits = [];
+  for(let i=0;i<128;i++) bits.push((raw[i>>3] >> (7-(i&7))) & 1);
+  const dep = [];
+  for(let w=8; w<128; w+=8) dep.push(...bits.slice(w, w+7)); // drop odd-parity bit
+  const d2i = (off,n) => { let v=0; for(let i=0;i<n;i++) v = v*2 + dep[off+i]; return v; };
+  let j = dep.indexOf(1); if(j < 0) j = dep.length;
+  const fmtLen = dep.length - j - 8;
+  if(fmtLen === 26) return [fmtLen, d2i(73,8), d2i(81,16)];
+  if(fmtLen === 45) return [42, d2i(53,10), d2i(63,32)];
+  return [fmtLen, null, d2i(81,16)];
+}
+lfPyramid.command("read", "Scan a Farpointe/Pyramid tag and print card number and raw frame", [], async () => {
+  await needReader();
+  const f = await request(CU.PYRAMID_SCAN);
+  if(f.status !== 0x40) return ["Pyramid scan failed: "+stname(f.status)];
+  const raw = f.data.slice(0,16);
+  const [fmtLen, fc, card] = pyramidDecode(raw);
+  const lines = ["Farpointe/Pyramid", "   Format length: "+fmtLen];
+  if(fc !== null) lines.push("   Facility:      "+fc+" [0x"+fc.toString(16).toUpperCase().padStart(2,"0")+"]");
+  lines.push("   Card number:   "+card, "   Raw:           "+bhex(raw).toUpperCase());
+  return lines;
+});
+
+/* ================= lf xtal (port of cli_lf_xtal.py) ================= */
+// No NTP from a browser (UDP), so this is always the raw, host-relative figure.
+const lfXtal = lf.subgroup("xtal", "LF crystal ppm measurement / tag-emulation timing trim");
+const XTAL_NOMINAL_HZ = 16000000, XTAL_WRAP = 2**32;
+function xtalRead(f){ // raw_ticks(be32) hfclk_lapsed running
+  const d = f.data;
+  return {raw:((d[0]<<24)|(d[1]<<16)|(d[2]<<8)|d[3])>>>0, lapsed:!!d[4], running:!!d[5]};
+}
+function linregSlope(xs, ys){
+  const n = xs.length, mx = xs.reduce((a,b)=>a+b,0)/n, my = ys.reduce((a,b)=>a+b,0)/n;
+  let num = 0, den = 0;
+  for(let i=0;i<n;i++){ num += (xs[i]-mx)*(ys[i]-my); den += (xs[i]-mx)**2; }
+  return den ? num/den : null;
+}
+lfXtal.command("measure", "Measure this device's crystal offset in ppm against this computer's clock (raw, no NTP correction here). Keep the page in the foreground for the whole run.", [
+  {names:["--minutes"], takesValue:true, dest:"minutes", choices:["5","15","30","60"]},
+  {names:["--interval"], takesValue:true, dest:"interval"},
+], async (a) => {
+  need();
+  const minutes = Number(a.minutes || 30);
+  const interval = Math.max(0.5, Math.min(Number(a.interval || 5), 120));
+  if(!isFinite(interval)) throw new ArgError("--interval must be a number");
+  const duration = minutes*60;
+  const st = await request(CU.LF_XTAL_START);
+  if(st.status === 0x66) return [" TIMER1 is busy (an hf 14a sniff --tap capture is probably running) -- try again after it finishes."];
+  okOrThrow(st);
+  printLines([" Measuring for "+minutes+" min (every "+interval.toFixed(1)+"s). Keep the device away from LF/HF readers."]);
+  const r0 = await request(CU.LF_XTAL_READ);
+  if(r0.status === 0x60) return [" Device reports the counter is not running right after start -- aborting."];
+  let {raw:prev, lapsed} = xtalRead(okOrThrow(r0));
+  const t0 = performance.now();
+  const xs = [0], ys = [prev];
+  let offset = 0, lastShown = 0;
+  try{
+    while((performance.now()-t0)/1000 < duration){
+      await new Promise(res => setTimeout(res, interval*1000));
+      const f = await request(CU.LF_XTAL_READ);
+      if(f.status === 0x60) return [" Device reports the counter stopped mid-run -- aborting."];
+      const s = xtalRead(okOrThrow(f));
+      if(s.raw < prev) offset += XTAL_WRAP;
+      prev = s.raw; lapsed = lapsed || s.lapsed;
+      const el = (performance.now()-t0)/1000;
+      xs.push(el); ys.push(offset + s.raw);
+      if(xs.length >= 3 && el - lastShown >= 60){
+        const sl = linregSlope(xs, ys);
+        if(sl){ lastShown = el; printLines(["   "+el.toFixed(0)+"s / "+duration+"s  running estimate: "+((sl/XTAL_NOMINAL_HZ-1)*1e6).toFixed(2)+" ppm"]); }
+      }
+    }
+  }finally{
+    const f = await request(CU.LF_XTAL_STOP).catch(()=>null);
+    if(f && f.status === 0x68) lapsed = lapsed || xtalRead(f).lapsed;
+  }
+  if(lapsed) return [" HFXO was reported not-running at some point during this run -- the sample is unreliable. Discarding; try again."];
+  if(xs.length < 3) return [" Not enough samples to get a slope -- try a longer --minutes or shorter --interval."];
+  const slope = linregSlope(xs, ys);
+  if(!slope) return [" Could not compute a slope (no elapsed-time spread in the samples)."];
+  const ppm = (slope/XTAL_NOMINAL_HZ - 1)*1e6;
+  return [
+    "-- Crystal Measurement --",
+    "Samples        "+xs.length,
+    "Duration       "+xs[xs.length-1].toFixed(0)+" s",
+    "Measured       "+slope.toLocaleString("en-US",{minimumFractionDigits:1,maximumFractionDigits:1})+" Hz (nominal 16,000,000 Hz)",
+    "Offset         "+(ppm>=0?"+":"")+ppm.toFixed(2)+" ppm  ("+(ppm>=0?"runs fast":"runs slow")+", uncorrected -- no NTP)",
+    "",
+    " To cancel out this device's own crystal error (make its LF emulation",
+    " timing match nominal), set a trim of about "+(ppm>=0?"+":"")+(ppm*10).toFixed(0)+" (tenths of a ppm):",
+    "   lf xtal trim --set "+(ppm*10).toFixed(0),
+    " To instead match a specific reader with its own known offset, use",
+    " (this device's own ppm - that reader's own ppm) instead, same sign",
+    " convention as above (positive = runs fast).",
+  ];
+});
+lfXtal.command("trim", "Show, set, or clear the stored LF tag-emulation timing trim (tenths of a ppm; positive slows, negative speeds; 0 = none)", [
+  {names:["--set"], takesValue:true, dest:"set"},
+  {names:["--clear"], takesValue:false, dest:"clear"},
+], async (a) => {
+  need();
+  if(a.clear && a.set !== undefined) throw new ArgError("--set and --clear are mutually exclusive");
+  const store = " Do not forget to store your settings in flash! (hw settings store)";
+  if(a.clear){ okOrThrow(await request(CU.SET_LF_XTAL_TRIM, [0,0])); return [" Trim cleared.", store]; }
+  if(a.set !== undefined){
+    if(!/^-?\d+$/.test(a.set)) throw new ArgError("--set takes an integer (tenths of a ppm)");
+    const v = Math.max(-32768, Math.min(32767, Number(a.set)));
+    okOrThrow(await request(CU.SET_LF_XTAL_TRIM, [(v>>8)&0xFF, v&0xFF]));
+    return [" Trim set to "+v+" tenths of a ppm ("+(v>=0?"+":"")+(v/10).toFixed(1)+" ppm).", store];
+  }
+  const d = okOrThrow(await request(CU.GET_LF_XTAL_TRIM)).data;
+  let v = (d[0]<<8)|d[1]; if(v & 0x8000) v -= 0x10000;
+  return [" Current LF emulation timing trim: "+v+" tenths of a ppm ("+(v>=0?"+":"")+(v/10).toFixed(1)+" ppm)"];
 });
 
 /* ================= lf sniff ================= */
