@@ -76,6 +76,8 @@ class Parser{
 }
 
 /* ---- state ---- */
+// usbPort/usbWriter: Web Serial link, used instead of BLE when set.
+let usbPort=null, usbWriter=null, usbReader=null;
 let device=null, tx=null, rx=null, pending=null, parser=new Parser(), lastSeq=null, wake=null, wantConn=false, retry=null;
 // Opcodes this connected device's firmware build actually declares support
 // for (GET_DEVICE_CAPABILITIES / app_cmd.c's m_data_cmd_map dump) -- mirrors
@@ -241,6 +243,7 @@ async function openLink(){
   await tx.startNotifications();
   setStatus("on","Listening",(device.name||"Chameleon")+" · alerts will appear below");
   $("btn").textContent="Disconnect";
+  $("btnUsb").hidden=true;
   showErr("");
   readState().catch(()=>{});
   fetchDeviceCapabilities().catch(()=>{});
@@ -267,6 +270,7 @@ async function connect(){
 }
 function onDrop(){
   $("btn").textContent="Connect";
+  $("btnUsb").hidden=!("serial" in navigator);
   rawRspSink=null;   // the gdb session, if any, died with the link
   deviceCommands=new Set();
   if(typeof clearCapabilityGating==="function") clearCapabilityGating();
@@ -285,6 +289,65 @@ function disconnect(){
   wantConn=false; clearTimeout(retry);
   if(device&&device.gatt.connected) device.gatt.disconnect();
   releaseWake(); setStatus("","Not connected",""); $("btn").textContent="Connect";
+  $("btnUsb").hidden=!("serial" in navigator);
+}
+
+/* ---- USB (Web Serial) ---- */
+// Same framed protocol as NUS, over the app's CDC ACM port (VID/PID from
+// firmware/application/src/sdk_config.h). PORT_OPEN on the device needs DTR.
+const USB_FILTERS=[{usbVendorId:0x6868, usbProductId:0x8686}];
+async function connectUsb(){
+  showErr("");
+  if(!("serial" in navigator)){ showErr("Web Serial isn't available here. Use Chrome or Edge on desktop."); return; }
+  try{
+    const p=await navigator.serial.requestPort({filters:USB_FILTERS});
+    setStatus("wait","Connecting…","USB");
+    await p.open({baudRate:115200});
+    await p.setSignals({dataTerminalReady:true, requestToSend:true});
+    usbPort=p; usbWriter=p.writable.getWriter();
+    parser=new Parser(); lastSeq=null;
+    usbReadLoop(p);
+    setStatus("on","Listening","Chameleon · USB");
+    $("btn").textContent="Disconnect"; $("btnUsb").hidden=true;
+    readState().catch(()=>{});
+    fetchDeviceCapabilities().catch(()=>{});
+    await keepAwake();
+  }catch(e){
+    if(e.name==="NotFoundError"){ setStatus("","Not connected","No device chosen."); return; }
+    showErr("Could not open USB: "+e.message+" Close the CLI or any other program using the port.");
+    await closeUsb(); setStatus("","Not connected","");
+  }
+}
+async function usbReadLoop(p){
+  try{
+    usbReader=p.readable.getReader();
+    for(;;){
+      const {value,done}=await usbReader.read();
+      if(done) break;
+      if(value && value.length) handleDeviceBytes(value);
+    }
+  }catch(e){}
+  if(usbPort===p) onUsbDrop();
+}
+async function closeUsb(){
+  const p=usbPort, r=usbReader, w=usbWriter;
+  usbPort=null; usbReader=null; usbWriter=null;
+  try{ if(r) await r.cancel(); }catch(e){}
+  try{ if(r) r.releaseLock(); }catch(e){}
+  try{ if(w) w.releaseLock(); }catch(e){}
+  try{ if(p) await p.close(); }catch(e){}
+}
+async function onUsbDrop(){
+  await closeUsb();
+  rawRspSink=null;
+  deviceCommands=new Set();
+  if(typeof clearCapabilityGating==="function") clearCapabilityGating();
+  if(pending){ pending.reject(new Error("connection lost")); pending=null; }
+  releaseWake(); setStatus("","Not connected","USB link closed.");
+  $("btn").textContent="Connect"; $("btnUsb").hidden=!("serial" in navigator);
+}
+if("serial" in navigator){
+  navigator.serial.addEventListener("disconnect",e=>{ if(e.target===usbPort) onUsbDrop(); });
 }
 async function keepAwake(){
   if(!$("oWake").checked || !("wakeLock" in navigator)) return;
@@ -318,6 +381,10 @@ async function rawWrite(bytes){
     rsessWs.send(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
     return;
   }
+  if(usbWriter){
+    await usbWriter.write(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+    return;
+  }
   for(let o=0;o<bytes.length;o+=BLE_WRITE_CHUNK){
     await rx.writeValueWithResponse(bytes.slice(o, o+BLE_WRITE_CHUNK));
   }
@@ -334,7 +401,7 @@ function request(cmd,data=[],timeoutMs=6000){
     return Promise.reject(new Error("This device doesn't declare that it can support this command: "+cmd+". Make sure firmware is up to date and matches client"));
   }
   return withDeviceLock(() => new Promise(async (resolve,reject)=>{
-    const t=setTimeout(()=>{ pending=null; reject(new Error("no reply over Bluetooth. If a USB serial session (the CLI, a terminal) is open, the device sends its answer there instead. Close it and try again.")); },timeoutMs);
+    const t=setTimeout(()=>{ pending=null; reject(new Error(usbWriter ? "no reply over USB." : "no reply over Bluetooth. If a USB serial session (the CLI, a terminal) is open, the device sends its answer there instead. Close it and try again.")); },timeoutMs);
     pending={cmd,resolve:f=>{clearTimeout(t);resolve(f);},reject:e=>{clearTimeout(t);reject(e);}};
     try{ await rawWrite(makeFrame(cmd,data)); }
     catch(e){ clearTimeout(t); pending=null; reject(e); }
@@ -892,7 +959,7 @@ $("fetch").addEventListener("click",fetchSaved);
 
 /* ---- arm / disarm / test (7000 GET_MODE, 7006 TRIGGER, 7009 DISARM) ---- */
 let devState=null, devMode=null, devFlags=0;
-const connected=()=>!!(device&&device.gatt.connected&&rx) || (rsessRole==="peer" && !!rsessWs && rsessWs.readyState===1);
+const connected=()=>!!usbWriter || !!(device&&device.gatt.connected&&rx) || (rsessRole==="peer" && !!rsessWs && rsessWs.readyState===1);
 function cmsg(t){ $("cstat").textContent=t; }
 async function readState(){
   const f=await request(CMD_GET_MODE);
@@ -991,7 +1058,9 @@ $("test").addEventListener("click",()=>guarded(async()=>{
   }
   cmsg(devMode===MODE_EMUL ? "Commit requested. Press Fetch saved events to see the session." : ACTION_MODES.includes(devMode) ? "Triggered. Press Fetch saved events to see the result." : "Test event sent. It should appear in the live list.");
 }));
-$("btn").addEventListener("click",()=>{ (wantConn||(device&&device.gatt.connected)) ? disconnect() : connect(); });
+$("btn").addEventListener("click",()=>{ usbPort ? onUsbDrop() : (wantConn||(device&&device.gatt.connected)) ? disconnect() : connect(); });
+$("btnUsb").hidden=!("serial" in navigator);
+$("btnUsb").addEventListener("click",()=>connectUsb());
 $("clr").addEventListener("click",()=>{ events=[]; save(); render(); });
 
 /* ---- remote session wiring (see the "rsess" block near the top) ---- */
@@ -1071,7 +1140,7 @@ function rsessHostHandleBinary(bytes){
 async function rsessShare(){
   showErr("");
   $("relayErr").textContent="";
-  if(!(device && device.gatt.connected && rx)){ $("relayErr").textContent="Connect over Bluetooth first -- sharing mirrors a connection that already exists."; return; }
+  if(!(usbWriter || (device && device.gatt.connected && rx))){ $("relayErr").textContent="Connect first -- sharing mirrors a connection that already exists."; return; }
   const url = $("relayUrl").value.trim();
   if(!url){ $("relayErr").textContent="Enter the remote-session server's ws(s):// address first."; return; }
   // A typed session id makes the join link fully static -- same link works

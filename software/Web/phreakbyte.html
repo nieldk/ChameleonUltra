@@ -135,6 +135,7 @@ code { font-family:var(--mono); font-size:12px; background:var(--bg-code); borde
 .status b { display:block; font-family:var(--mono); font-size:13px; font-weight:500; color:var(--text-bright); }
 .status span { font-size:13.5px; color:var(--text); }
 .status button { margin-left:auto; }
+.status button + button { margin-left:0; }
 
 /* Buttons default to an outlined/glow treatment (dark fill, neon border,
    soft glow on hover) per the reference mockup — most buttons there read as
@@ -298,7 +299,7 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
 
   <div class="eyebrow">
     <span>Firmware</span><span class="eyebrow-sep">/</span>
-    <span>Web Bluetooth</span><span class="eyebrow-sep">/</span>
+    <span>Web Bluetooth + Web Serial</span><span class="eyebrow-sep">/</span>
     <span>HF 13.56MHz + LF 125kHz</span>
   </div>
 
@@ -307,7 +308,7 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
 
   <p class="lead">
     Full command surface for Niel's Phreakbyte fork: standalone modes, device &amp; slot management,
-    HF14A / MIFARE Classic, LF read/write/emulation, and MF0/NTAG emulation — all over Web Bluetooth.<br>
+    HF14A / MIFARE Classic, LF read/write/emulation, and MF0/NTAG emulation — over Web Bluetooth, or USB (Web Serial) on desktop.<br>
     Connect once, then switch tabs; every tab shares the same connection.
   </p>
 
@@ -321,7 +322,7 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
   <div class="meta-grid">
     <div class="meta-item"><div class="meta-label">Author</div><div class="meta-val">Niel Nielsen</div></div>
     <div class="meta-item"><div class="meta-label">Platform</div><div class="meta-val">ChameleonUltra</div></div>
-    <div class="meta-item"><div class="meta-label">Transport</div><div class="meta-val">Web Bluetooth</div></div>
+    <div class="meta-item"><div class="meta-label">Transport</div><div class="meta-val">BLE / USB</div></div>
     <div class="meta-item"><div class="meta-label">Commands</div><div class="meta-val">~90 wired</div></div>
   </div>
 
@@ -331,6 +332,7 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
     <div class="lamp" id="lamp"></div>
     <div><b id="st">Not connected</b><span id="stsub">Connect once — every tab below shares this link.</span></div>
     <button id="btn">Connect</button>
+    <button id="btnUsb" class="ghost" hidden>Connect USB</button>
   </div>
   <div class="msg" id="err" role="alert"></div>
 
