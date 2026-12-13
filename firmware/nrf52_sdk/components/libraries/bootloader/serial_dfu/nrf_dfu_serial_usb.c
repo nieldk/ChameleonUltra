@@ -134,7 +134,9 @@ static uint32_t usb_dfu_transport_init(nrf_dfu_observer_t observer);
 static uint32_t usb_dfu_transport_close(nrf_dfu_transport_t const * p_exception);
 
 
-DFU_TRANSPORT_REGISTER(nrf_dfu_transport_t const usb_dfu_transport) =
+/* Ordered: USB must init before BLE. nrf_drv_power_init() fails once the
+ * SoftDevice is enabled, and LTO does not keep the link order. */
+NRF_SECTION_ITEM_REGISTER(dfu_trans0, nrf_dfu_transport_t const usb_dfu_transport) =
 {
     .init_func  = usb_dfu_transport_init,
     .close_func = usb_dfu_transport_close,

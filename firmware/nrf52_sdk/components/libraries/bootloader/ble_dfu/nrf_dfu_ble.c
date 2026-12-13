@@ -104,7 +104,8 @@ NRF_LOG_MODULE_REGISTER();
 #endif
 
 
-DFU_TRANSPORT_REGISTER(nrf_dfu_transport_t const ble_dfu_transport) =
+/* Ordered after USB, see nrf_dfu_serial_usb.c. */
+NRF_SECTION_ITEM_REGISTER(dfu_trans1, nrf_dfu_transport_t const ble_dfu_transport) =
 {
     .init_func  = ble_dfu_transport_init,
     .close_func = ble_dfu_transport_close,
