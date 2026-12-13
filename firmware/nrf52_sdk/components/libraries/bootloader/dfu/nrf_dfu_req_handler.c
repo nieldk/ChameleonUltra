@@ -73,6 +73,8 @@ NRF_LOG_MODULE_REGISTER();
 
 STATIC_ASSERT(DFU_SIGNED_COMMAND_SIZE <= INIT_COMMAND_MAX_SIZE);
 
+extern void bl_recovery_wdt_feed(void);   /* bootloader/src/bl_recovery.c */
+
 static uint32_t m_firmware_start_addr;          /**< Start address of the current firmware image. */
 static uint32_t m_firmware_size_req;            /**< The size of the entire firmware image. Defined by the init command. */
 
@@ -507,6 +509,11 @@ static void on_data_obj_write_request(nrf_dfu_request_t * p_req, nrf_dfu_respons
         p_req->callback.write((void*)p_req->write.p_data);
         return;
     }
+
+    /* The observer only fires once per object (on execute), and an object
+     * can be larger than the inherited WDT's timeout covers; feed on every
+     * write packet instead of waiting for that. */
+    bl_recovery_wdt_feed();
 
     /* Update the CRC of the firmware image. */
     s_dfu_settings.write_offset                   += p_req->write.len;
