@@ -249,10 +249,11 @@ class ChameleonCMD:
         """
         resp = self.device.send_cmd_sync(Command.HF14B_SCAN)
         if resp.status == Status.HF_TAG_OK:
-            # atqblen[1]|atqb[atqblen]
+            # atqblen[1]|atqb[atqblen]|[attrib answer MBLI|CID [1], if ATTRIB was answered]
             atqblen, = struct.unpack_from('!B', resp.data, 0)
             atqb, = struct.unpack_from(f'!{atqblen}s', resp.data, 1)
-            resp.parsed = {'atqb': atqb}
+            attrib = resp.data[1 + atqblen] if len(resp.data) > 1 + atqblen else None
+            resp.parsed = {'atqb': atqb, 'attrib': attrib}
         return resp
 
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])

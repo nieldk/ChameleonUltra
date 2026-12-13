@@ -377,9 +377,8 @@ void nfcb_close(void) {
     NFCB_LOG("14b: close done");
 }
 
-/* payload_len + 2 (CRC-B) must fit; REQB/WUPB's 3-byte payload is the
- * longest either caller builds. */
-#define NFCB_PCD_FRAME_BYTES 5u
+/* payload_len + 2 (CRC-B) must fit; ATTRIB's 9-byte payload is the longest. */
+#define NFCB_PCD_FRAME_BYTES 11u
 
 static struct {
     const uint8_t *frame;
@@ -444,7 +443,22 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
     return true;
 }
 
-uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len) {
+#define NFCB_ATTRIB_REPLY_BYTES 3u /* MBLI|CID + CRC-B */
+
+/* ATTRIB with no higher-layer INF: 106 kbit/s both ways, 256-byte PCD frame,
+ * CID 0. Only for ISO14443-4 tags; leaves the tag selected until field off. */
+static bool nfcb_attrib(const uint8_t *atqb, uint8_t *out_mbli_cid) {
+    uint8_t frame[9] = {0x1D, atqb[1], atqb[2], atqb[3], atqb[4], 0x00, 0x08,
+                        (uint8_t)(atqb[10] & 0x0F), 0x00};
+    uint8_t reply[NFCB_ATTRIB_REPLY_BYTES];
+    if (!nfcb_pcd_exchange(frame, sizeof(frame), NFCB_ATQB_IQ_SAMPLES, sizeof(reply), reply)) {
+        return false;
+    }
+    *out_mbli_cid = reply[0];
+    return true;
+}
+
+uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len, uint8_t *out_attrib, bool *out_has_attrib) {
     static const uint8_t params[2] = {0x00, 0x08}; /* REQB, WUPB */
     /* Weakest first; 0 is near 100% ASK. */
     static const uint8_t depths[3] = {RC522_ASK_SHALLOW, RC522_ASK_DEEP, 0};
@@ -460,6 +474,7 @@ uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len) {
         found = nfcb_pcd_exchange(frame, sizeof(frame), NFCB_ATQB_IQ_SAMPLES, NFCB_ATQB_BYTES,
                 out_atqb) && out_atqb[0] == 0x50;
     }
+    *out_has_attrib = found && (out_atqb[10] & 0x01) && nfcb_attrib(out_atqb, out_attrib);
     uint16_t status = !spi_ok ? STATUS_HF_ERR_STAT : found ? STATUS_HF_TAG_OK : STATUS_HF_TAG_NO;
     NFCB_LOG("14b: scan status=0x%04x found=%d spi_ok=%d", status, found, spi_ok);
     nfcb_close();

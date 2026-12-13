@@ -782,8 +782,9 @@ class HFSearch(HF14AScan):
 _HF14B_MAX_FRAME = {0: 16, 1: 24, 2: 32, 3: 40, 4: 48, 5: 64, 6: 96, 7: 128, 8: 256}
 
 
-def _decode_atqb(atqb):
-    """ISO14443-3 Type B ATQB field breakdown. atqb includes its 2 CRC_B bytes."""
+def _decode_atqb(atqb, attrib=None):
+    """ISO14443-3 Type B ATQB field breakdown. atqb includes its 2 CRC_B bytes.
+    attrib is the MBLI|CID byte of the ATTRIB answer, or None if there was none."""
     lines = [f"ATQB  {atqb.hex().upper()}"]
     if len(atqb) != 14 or atqb[0] != 0x50:
         lines.append(f"  {CR}unexpected ATQB shape, not decoding further{C0}")
@@ -791,15 +792,29 @@ def _decode_atqb(atqb):
     pupi, app_data, proto = atqb[1:5], atqb[5:9], atqb[9:12]
     lines.append(f"PUPI  {pupi.hex().upper()}")
     lines.append(f"App.Data  {app_data.hex().upper()}")
+    lines.append(f"Protocol  {proto.hex().upper()}")
     bit_rate, max_proto, fo = proto[0], proto[1], proto[2]
-    same = "same divisor both dirs" if bit_rate & 0x80 else "DR!=DS allowed"
-    lines.append(f"Bit rate  0x{bit_rate:02X}  {same}")
+    to_pcd = [r for bit, r in ((0x10, 212), (0x20, 424), (0x40, 847)) if bit_rate & bit]
+    to_picc = [r for bit, r in ((0x01, 212), (0x02, 424), (0x04, 847)) if bit_rate & bit]
+    lines.append("Bit rate PICC->PCD  " + "/".join(str(r) for r in [106] + to_pcd) + " kbit/s")
+    lines.append("Bit rate PCD->PICC  " + "/".join(str(r) for r in [106] + to_picc) + " kbit/s")
+    lines.append("Bit rate  " + ("same both directions only" if bit_rate & 0x80 else "may differ per direction"))
     max_frame = _HF14B_MAX_FRAME.get((max_proto >> 4) & 0x0F, "RFU")
-    iso14443_4 = "yes" if max_proto & 0x01 else "no"
-    lines.append(f"Max frame  {max_frame} bytes  ISO14443-4: {iso14443_4}")
+    iso14443_4 = bool(max_proto & 0x01)
+    lines.append(f"Max frame  {max_frame} bytes  ISO14443-4: {'yes' if iso14443_4 else 'no'}")
     fwi = (fo >> 4) & 0x0F
     fwt = 302 * (1 << fwi)  # ~ (256*16/fc) * 2^FWI, in us
     lines.append(f"FWI  {fwi} (FWT~{fwt/1000:.1f} ms)")
+    lines.append(f"App.Data coding  {'standard' if fo & 0x04 else 'proprietary'}")
+    lines.append(f"NAD  {'supported' if fo & 0x02 else 'not supported'}"
+                 f"   CID  {'supported' if fo & 0x01 else 'not supported'}")
+    if attrib is not None:
+        mbli = (attrib >> 4) & 0x0F
+        mbl = f"{max_frame * (1 << (mbli - 1))} bytes" if mbli and isinstance(max_frame, int) \
+            else "chained frames not supported"
+        lines.append(f"ATTRIB  MBLI {mbli} ({mbl})   CID {attrib & 0x0F}")
+    elif iso14443_4:
+        lines.append("ATTRIB  no answer")
     return lines
 
 
@@ -887,7 +902,7 @@ class HF14BScan(ReaderRequiredUnit):
 def _scan_14b(cmd):
     resp = cmd.hf14b_scan()
     if resp is not None:
-        for line in _box("ISO14443-B Tag", _decode_atqb(resp["atqb"]), color=CC, min_width=34):
+        for line in _box("ISO14443-B Tag", _decode_atqb(resp["atqb"], resp.get("attrib")), color=CC, min_width=34):
             print(line)
         return
     resp = cmd.st25tb_scan()

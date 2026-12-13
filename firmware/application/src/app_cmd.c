@@ -652,15 +652,21 @@ static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, 
 static data_frame_tx_t *cmd_processor_hf14b_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     uint8_t atqb[14];
     uint8_t atqb_len = 0;
-    status = nfcb_reader_scan(atqb, &atqb_len);
+    uint8_t attrib = 0;
+    bool has_attrib = false;
+    status = nfcb_reader_scan(atqb, &atqb_len, &attrib, &has_attrib);
     if (status != STATUS_HF_TAG_OK) {
         return data_frame_make(cmd, status, 0, NULL);
     }
-    // atqblen[1]|atqb[atqblen]
-    uint8_t payload[1 + sizeof(atqb)];
+    // atqblen[1]|atqb[atqblen]|[attrib answer MBLI|CID [1], only if ATTRIB was answered]
+    uint8_t payload[1 + sizeof(atqb) + 1];
+    uint16_t payload_len = 1 + atqb_len;
     payload[0] = atqb_len;
     memcpy(&payload[1], atqb, atqb_len);
-    return data_frame_make(cmd, STATUS_HF_TAG_OK, 1 + atqb_len, payload);
+    if (has_attrib) {
+        payload[payload_len++] = attrib;
+    }
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, payload_len, payload);
 }
 
 /**
