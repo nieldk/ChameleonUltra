@@ -33,6 +33,7 @@
 #include "app_scheduler.h"
 #include "nrf_drv_clock.h"
 #include "nrf_drv_power.h"
+#include "nrf_sdh.h"
 
 #define NRF_LOG_MODULE_NAME nrf_dfu_uf2
 #include "nrf_log.h"
@@ -81,7 +82,20 @@ void uf2_ping_observer(void) {
     if (m_observer) m_observer(NRF_DFU_EVT_OBJECT_RECEIVED);
 }
 
+/* Direct NVMC access is not allowed while the SoftDevice runs. Close the BLE
+ * transport (which disables the SoftDevice) before the first write. */
+static bool flash_claim(void) {
+    extern uint32_t ble_dfu_transport_close(nrf_dfu_transport_t const *) __attribute__((weak));
+    if (nrf_sdh_is_enabled() && ble_dfu_transport_close) {
+        (void) ble_dfu_transport_close(NULL);
+    }
+    return !nrf_sdh_is_enabled();
+}
+
 bool uf2_flash_write(uint32_t addr, const void *data, uint32_t len) {
+    if (!flash_claim()) {
+        return false;
+    }
     if (addr < UF2_FLASH_APP_START || addr + len > UF2_FLASH_APP_END) {
         NRF_LOG_WARNING("UF2 write outside app region 0x%08x", addr);
         return false;
@@ -105,6 +119,9 @@ bool uf2_flash_write(uint32_t addr, const void *data, uint32_t len) {
 
 /* Write bank_0 + settings and backup pages (bank_0 fields set by caller). */
 void uf2_settings_store(void) {
+    if (!flash_claim()) {
+        return;
+    }
     /* UF2 images are unsigned and carry no app CRC, so mark the app as needing
      * no boot-time validation. Otherwise a stale VALIDATE_CRC left in the
      * settings by an earlier serial-DFU flash makes app_is_valid() recompute
