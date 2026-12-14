@@ -737,7 +737,7 @@ def _t55_try_detect_p1(cmd, rates):
                 n, items = cmd.lf_t55xx_read(1, rf, None, True, modulation=modcode)
                 if items:
                     srcs.append("".join("1" if b else "0" for b in items))
-                if modcode == 0 and rf <= 32:
+                if modcode == 0:
                     n, samples = cmd.lf_t55xx_read(1, rf, None, True, adc=True)
                     b = _t55_amplitude_bits(samples, rf) if n else ""
                     if b:
@@ -1610,7 +1610,7 @@ class LFT55xxDetect(ReaderRequiredUnit):
                     bits = _t55_decode_bits(self.cmd, 1, rf, None, True,
                                             modulation=modcode, dl=dl)
                     period, unit = _t55_stream_block(bits) if bits else (None, None)
-                    if period == 32:
+                    if period == 32 or (bits and _t55_trace_match(bits)):
                         print(f"{CG} - page 1 answers at RF/{rf} ({modname}, "
                               f"{_T55_DL_NAMES[dl]}) - this is a T55xx chip.{C0}")
                         print(f"{CY}   Block 0 (config) gave no response - likely "
@@ -1719,15 +1719,27 @@ class LFT55xxP1Detect(ReaderRequiredUnit):
 
     def on_exec(self, args: argparse.Namespace):
         dl = _t55_dl(args)
-        rf = _T55_DETECTED["rf"] or 32
-        for modname, modcode in (("manchester", 0), ("biphase", 1)):
-            bits = _t55_decode_bits(self.cmd, 1, rf, None, True, modulation=modcode, dl=dl)
-            period, unit = _t55_stream_block(bits) if bits else (None, None)
-            if period == 32:
-                print(f"{CG} - page 1 data found ({modname}, block 1 = {int(unit, 2):08X}).{C0}")
-                print(f"{CY}   Not confirmed as ISO11784/85 trace - FSK/PSK/NRZ demod "
-                      f"isn't ported, so pm3's preamble check couldn't run.{C0}")
-                return
+        rates = []
+        for r in (_T55_DETECTED["rf"], 64, 32):
+            if r and r not in rates:
+                rates.append(r)
+        seen = None
+        for rf in rates:
+            for modname, modcode in (("manchester", 0), ("biphase", 1)):
+                bits = _t55_decode_bits(self.cmd, 1, rf, None, True, modulation=modcode, dl=dl)
+                if not bits:
+                    continue
+                if _t55_trace_match(bits):
+                    print(f"{CG} - page 1 trace preamble found (RF/{rf}, {modname}).{C0}")
+                    return
+                period, unit = _t55_stream_block(bits)
+                if period == 32 and seen is None:
+                    seen = (rf, modname, unit)
+        if seen:
+            rf, modname, unit = seen
+            print(f"{CG} - page 1 data found (RF/{rf}, {modname}, block 1 = {int(unit, 2):08X}).{C0}")
+            print(f"{CY}   Not confirmed as ISO11784/85 trace (no preamble match).{C0}")
+            return
         print(f"{CR} - no page 1 data found (tried manchester/biphase).{C0}")
 
 
