@@ -727,21 +727,28 @@ def _t55_trace_match(bits):
     return False
 
 
+def _t55_p1_sources(cmd, rf, modcode, dl=0):
+    """Page 1 block 1 bit strings at this rate: firmware edge decode, plus the
+    amplitude decode for Manchester."""
+    srcs = []
+    n, items = cmd.lf_t55xx_read(1, rf, None, True, modulation=modcode, dl_mode=dl)
+    if items:
+        srcs.append("".join("1" if b else "0" for b in items))
+    if modcode == 0:
+        n, samples = cmd.lf_t55xx_read(1, rf, None, True, adc=True, dl_mode=dl)
+        b = _t55_amplitude_bits(samples, rf) if n else ""
+        if b:
+            srcs.append(b)
+    return srcs
+
+
 def _t55_try_detect_p1(cmd, rates):
     """pm3 tryDetectP1(): read page 1 block 1 (trace data), no password, and match
     the trace preamble. Manchester and biphase only; FSK/PSK/NRZ tags are missed."""
     for rf in rates:
         for modcode in (0, 1):
-            srcs = []
             try:
-                n, items = cmd.lf_t55xx_read(1, rf, None, True, modulation=modcode)
-                if items:
-                    srcs.append("".join("1" if b else "0" for b in items))
-                if modcode == 0:
-                    n, samples = cmd.lf_t55xx_read(1, rf, None, True, adc=True)
-                    b = _t55_amplitude_bits(samples, rf) if n else ""
-                    if b:
-                        srcs.append(b)
+                srcs = _t55_p1_sources(cmd, rf, modcode)
             except UnexpectedResponseError:
                 continue
             if any(_t55_trace_match(b) for b in srcs):
@@ -786,7 +793,7 @@ def _lf_check_chiptype(cmd, rates):
         return True
     except UnexpectedResponseError:
         pass
-    if _t55_try_detect_b0(cmd, rates) or _t55_try_detect_p1(cmd, [r for r in rates if r in (32, 64)]):
+    if _t55_try_detect_p1(cmd, [r for r in rates if r in (32, 64)]) or _t55_try_detect_b0(cmd, rates):
         print(f"Chipset... {color_string((CG, 'T55xx'))}")
         print("Hint: Try `lf t55xx` commands")
         return True
@@ -1726,15 +1733,13 @@ class LFT55xxP1Detect(ReaderRequiredUnit):
         seen = None
         for rf in rates:
             for modname, modcode in (("manchester", 0), ("biphase", 1)):
-                bits = _t55_decode_bits(self.cmd, 1, rf, None, True, modulation=modcode, dl=dl)
-                if not bits:
-                    continue
-                if _t55_trace_match(bits):
-                    print(f"{CG} - page 1 trace preamble found (RF/{rf}, {modname}).{C0}")
-                    return
-                period, unit = _t55_stream_block(bits)
-                if period == 32 and seen is None:
-                    seen = (rf, modname, unit)
+                for bits in _t55_p1_sources(self.cmd, rf, modcode, dl):
+                    if _t55_trace_match(bits):
+                        print(f"{CG} - page 1 trace preamble found (RF/{rf}, {modname}).{C0}")
+                        return
+                    period, unit = _t55_stream_block(bits)
+                    if period == 32 and seen is None:
+                        seen = (rf, modname, unit)
         if seen:
             rf, modname, unit = seen
             print(f"{CG} - page 1 data found (RF/{rf}, {modname}, block 1 = {int(unit, 2):08X}).{C0}")
