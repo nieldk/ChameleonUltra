@@ -5017,6 +5017,8 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
         all_search_data, 0x5A, 0x56, 0x57, 0x5F24, 0x5F20, 0x5F28,
         0x82, 0x94, 0x5F34, 0x9F07, 0x9F08, 0x8E, 0x9F10, 0x5F25,
         0x8C, 0x8D,
+        # Label/name tags
+        0x9F12, 0x50,
         # Object lists (terminal-side, no values)
         0x9F38, 0x9F49,
         # Offline data auth chain (raw -- needs CA/issuer keys to verify,
@@ -5027,9 +5029,6 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
         # Counters and logs (only present if the loaded record set has them)
         0x9F36, 0x9F13, 0x9F17, 0x9F4F, 0x9F4D,
     )
-    app_tags = tlv_find(all_search_data, 0x9F12, 0x50)
-    tags[0x9F12] = app_tags[0x9F12]
-    tags[0x50] = app_tags[0x50]
 
     lw = 20   # longest label: "Issuer PK Remainder"
     # Content width for wrapped continuation lines, sized to the actual
@@ -5039,7 +5038,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
 
     # App label — show first unique label only
     seen_labels = set()
-    for v in tags.get(0x50, []) + app_tags.get(0x50, []):
+    for v in tags.get(0x50, []):
         try:
             lbl = v.decode('ascii', errors='replace').strip()
             if lbl and lbl not in seen_labels:
@@ -5168,12 +5167,15 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
             dec['Track1_ServiceCode'] = t1_svc
         break
 
-    # Cardholder Name (tag 5F20: printable ASCII only)
+    # Cardholder Name (tag 5F20: printable ASCII only). EMV formats this as
+    # "SURNAME/GIVEN NAMES" -- a degenerate value with nothing but the
+    # separator and padding (e.g. "/" or " / ") carries no actual name, so
+    # reject it rather than printing the bare separator as a cardholder.
     for v in tags[0x5F20]:
         try:
             if v and all(0x20 <= b <= 0x7E for b in v):
                 name = v.decode('ascii').strip()
-                if name:
+                if name and name.strip('/ '):
                     details.append(f"{'Cardholder':<{lw}} {CY}{name}{C0}")
                     result.setdefault('Decoded', {})['CardholderName'] = name
         except Exception:
@@ -5202,6 +5204,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
             name = v.decode('ascii', errors='replace').strip()
             if name and name not in seen_labels:
                 details.append(f"{'App Name':<{lw}} {CY}{name}{C0}")
+                result.setdefault('Decoded', {})['AppName'] = name
         except Exception:
             pass
 
