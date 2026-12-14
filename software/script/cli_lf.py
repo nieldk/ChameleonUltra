@@ -773,6 +773,10 @@ _T55_CLONE_RATE = {
 }
 
 
+# `lf t55xx detect` rates, most common first
+_T55_SEARCH_RATES = (32, 64, 16, 50, 40, 128, 100, 8)
+
+
 def _lf_check_chiptype(cmd, rates):
     """pm3 check_chiptype(): EM4x05/EM4x69 first, then T55xx."""
     try:
@@ -782,7 +786,7 @@ def _lf_check_chiptype(cmd, rates):
         return True
     except UnexpectedResponseError:
         pass
-    if _t55_try_detect_p1(cmd, rates) or _t55_try_detect_b0(cmd, rates):
+    if _t55_try_detect_b0(cmd, rates) or _t55_try_detect_p1(cmd, [r for r in rates if r in (32, 64)]):
         print(f"Chipset... {color_string((CG, 'T55xx'))}")
         print("Hint: Try `lf t55xx` commands")
         return True
@@ -799,7 +803,7 @@ class LFSearch(ReaderRequiredUnit):
     def on_exec(self, args: argparse.Namespace):
         tag_type, id_bytes = self.cmd.lf_search()
         if tag_type is None:
-            if not _lf_check_chiptype(self.cmd, (32, 64, 50, 40)):
+            if not _lf_check_chiptype(self.cmd, _T55_SEARCH_RATES):
                 print(color_string((CR, "No known LF tag found")))
             return
         self._print_tag(tag_type, id_bytes)

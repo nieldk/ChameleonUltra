@@ -2612,15 +2612,17 @@ async function t55TryDetectB0(rates){
 }
 // T5577 rates this firmware clones each type at (t55xx.h), Manchester/biphase only.
 const T55_CLONE_RATE = {100:64, 101:64, 102:64, 103:64, 104:64, 170:32, 180:64, 105:32};
+// `lf t55xx detect` rates, most common first
+const T55_SEARCH_RATES = [32, 64, 16, 50, 40, 128, 100, 8];
 async function lfCheckChiptype(rates){ // pm3 check_chiptype()
   const em = await request(CU.EM4X05_SCAN, [0,0,0,0]);
   if(OK_STATUSES.has(em.status)) return ["Chipset... EM4x05 / EM4x69", "Hint: Try `lf em 4x05` commands"];
-  if(await t55TryDetectP1(rates) || await t55TryDetectB0(rates)) return ["Chipset... T55xx", "Hint: Try `lf t55xx` commands"];
+  if(await t55TryDetectB0(rates) || await t55TryDetectP1(rates.filter(r => r===32 || r===64))) return ["Chipset... T55xx", "Hint: Try `lf t55xx` commands"];
   return null;
 }
 async function lfSearchLines(){
   const f = await request(CU.LF_SEARCH);
-  if(!OK_STATUSES.has(f.status)) return (await lfCheckChiptype([32,64,50,40])) || ["No known LF tag found"];
+  if(!OK_STATUSES.has(f.status)) return (await lfCheckChiptype(T55_SEARCH_RATES)) || ["No known LF tag found"];
   const type = (f.data[0]<<8)|f.data[1], rf = T55_CLONE_RATE[type];
   const lines = lfDecodeLines(type, f.data.slice(2));
   return rf ? [...lines, ...((await lfCheckChiptype([rf])) || [])] : lines;
