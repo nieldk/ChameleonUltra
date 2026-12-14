@@ -1438,9 +1438,19 @@ def _t55_expect_match(bits, want):
 
 @hw_slot.command("list")
 class HWSlotList(DeviceRequiredUnit):
+    show_lf = True
+
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Get information about slots"
+        parser.add_argument(
+            "-s",
+            "--slot",
+            type=int,
+            choices=[x.value for x in SlotNumber],
+            metavar="<1-8>",
+            help="Show only this slot (default: all)",
+        )
         parser.add_argument(
             "--short",
             action="store_true",
@@ -1495,6 +1505,8 @@ class HWSlotList(DeviceRequiredUnit):
             slotnames.append({"hf": hfn, "lf": lfn})
 
         for slot in SlotNumber:
+            if args.slot is not None and slot != args.slot:
+                continue
             fwslot = SlotNumber.to_fw(slot)
             is_active = slot == selected
             status = f"({color_string((CG, 'active'))})" if is_active else ""
@@ -1828,89 +1840,90 @@ class HWSlotList(DeviceRequiredUnit):
                         f'    {"Data:":36}{color_string((CR, f"none loaded ({e})"))}'
                     )
 
-            # LF
-            field_length = maxnamelength + slotnames[fwslot]["lf"]["metalen"] + 1
-            lf_status = (
-                f"({color_string((CR, 'disabled'))})"
-                if not enabled[fwslot]["lf"]
-                else ""
-            )
-            lf_name_str = f'{slotnames[fwslot]["lf"]["name"]:{field_length}}'
-            if lf_unknown is not None:
-                lf_type_str = color_string((CR, f"Unknown ({lf_unknown})"))
-            elif lf_tag_type != TagSpecificType.UNDEFINED:
-                color = CY if enabled[fwslot]["lf"] else C0
-                lf_type_str = color_string((color, lf_tag_type))
-            else:
-                lf_type_str = "undef"
-            lines.append(f"LF: {lf_name_str}{lf_status}{lf_type_str}")
-            if (
-                (not args.short)
-                and enabled[fwslot]["lf"]
-                and lf_tag_type != TagSpecificType.UNDEFINED
-                and lf_unknown is None
-            ):
-                if current != slot:
-                    self.cmd.set_active_slot(slot)
-                    current = slot
-                if lf_tag_type == TagSpecificType.EM410X:
-                    id = self.cmd.em410x_get_emu_id()
-                    lines.append(f'    {"ID:":36}{color_string((CY, id.hex().upper()))}')
-                if lf_tag_type == TagSpecificType.HIDProx:
-                    (format, fc, cn1, cn2, il, oem) = self.cmd.hidprox_get_emu_id()
-                    cn = (cn1 << 32) + cn2
-                    lines.append(
-                        f"    {'Format:':36}{color_string((CY, HIDFormat(format)))}"
-                    )
-                    if fc > 0:
+            if self.show_lf:
+                # LF
+                field_length = maxnamelength + slotnames[fwslot]["lf"]["metalen"] + 1
+                lf_status = (
+                    f"({color_string((CR, 'disabled'))})"
+                    if not enabled[fwslot]["lf"]
+                    else ""
+                )
+                lf_name_str = f'{slotnames[fwslot]["lf"]["name"]:{field_length}}'
+                if lf_unknown is not None:
+                    lf_type_str = color_string((CR, f"Unknown ({lf_unknown})"))
+                elif lf_tag_type != TagSpecificType.UNDEFINED:
+                    color = CY if enabled[fwslot]["lf"] else C0
+                    lf_type_str = color_string((color, lf_tag_type))
+                else:
+                    lf_type_str = "undef"
+                lines.append(f"LF: {lf_name_str}{lf_status}{lf_type_str}")
+                if (
+                    (not args.short)
+                    and enabled[fwslot]["lf"]
+                    and lf_tag_type != TagSpecificType.UNDEFINED
+                    and lf_unknown is None
+                ):
+                    if current != slot:
+                        self.cmd.set_active_slot(slot)
+                        current = slot
+                    if lf_tag_type == TagSpecificType.EM410X:
+                        id = self.cmd.em410x_get_emu_id()
+                        lines.append(f'    {"ID:":36}{color_string((CY, id.hex().upper()))}')
+                    if lf_tag_type == TagSpecificType.HIDProx:
+                        (format, fc, cn1, cn2, il, oem) = self.cmd.hidprox_get_emu_id()
+                        cn = (cn1 << 32) + cn2
+                        lines.append(
+                            f"    {'Format:':36}{color_string((CY, HIDFormat(format)))}"
+                        )
+                        if fc > 0:
+                            lines.append(f"    {'FC:':36}{color_string((CG, fc))}")
+                        if il > 0:
+                            lines.append(f"    {'IL:':36}{color_string((CG, il))}")
+                        if oem > 0:
+                            lines.append(f"    {'OEM:':36}{color_string((CG, oem))}")
+                        lines.append(f"    {'CN:':36}{color_string((CG, cn))}")
+                    if lf_tag_type == TagSpecificType.ioProx:
+                        ver, fc, cn, raw8, *futureuse = self.cmd.ioprox_get_emu_id()
+                        lines.append(f"    {'Version:':36}{color_string((CG, ver))}")
+                        lines.append(f"    {'Facility:':36}{color_string((CG, f'{fc} [0x{fc:02X}]'))}")
+                        lines.append(f"    {'ID:':36}{color_string((CY, cn))}")
+                        lines.append(f"    {'Raw:':36}{color_string((CY, raw8.hex().upper()))}")
+                    if lf_tag_type == TagSpecificType.Viking:
+                        id = self.cmd.viking_get_emu_id()
+                        lines.append(f"    {'ID:':36}{color_string((CY, id.hex().upper()))}")
+                    if lf_tag_type == TagSpecificType.Jablotron:
+                        id = self.cmd.jablotron_get_emu_id()
+                        card_id = jablotron_card_id(id)
+                        lines.append(f"    {'ID:':36}{color_string((CY, id.hex().upper()))}")
+                        lines.append(f"    {'Card:':36}{color_string((CG, str(card_id)))}")
+                    if lf_tag_type == TagSpecificType.FDXB:
+                        frame = self.cmd.fdxb_get_emu_id()
+                        v = int.from_bytes(frame[0:8], "little")
+                        lines.append(f"    {'Country:':36}{color_string((CG, (v >> 38) & 0x3FF))}")
+                        lines.append(f"    {'National ID:':36}{color_string((CG, v & ((1 << 38) - 1)))}")
+                        lines.append(f"    {'Frame:':36}{color_string((CY, frame.hex().upper()))}")
+                    if lf_tag_type == TagSpecificType.PAC:
+                        id = self.cmd.pac_get_emu_id()
+                        id_ascii = ''.join(chr(b) if 0x20 <= b < 0x7f else '.' for b in id)
+                        raw = pac_encode_raw(id)
+                        lines.append(f"    {'CN:':36}{color_string((CY, id_ascii))}")
+                        lines.append(f"    {'Raw:':36}{color_string((CY, raw.hex().upper()))}")
+                    if lf_tag_type == TagSpecificType.IDTECK:
+                        frame = self.cmd.idteck_get_emu_id()
+                        info = _idteck_frame_info(frame)
+                        card_id_str = f"{info['card_id']} (0x{info['card_id']:06X})"
+                        lines.append(f"    {'Frame:':36}{color_string((CY, frame.hex().upper()))}")
+                        lines.append(f"    {'Card ID:':36}{color_string((CG, card_id_str))}")
+                    if lf_tag_type == TagSpecificType.Indala:
+                        frame = self.cmd.indala_get_emu_id()
+                        fc, cn = indala_decode_raw(frame)
+                        lines.append(f"    {'Frame:':36}{color_string((CY, frame.hex().upper()))}")
                         lines.append(f"    {'FC:':36}{color_string((CG, fc))}")
-                    if il > 0:
-                        lines.append(f"    {'IL:':36}{color_string((CG, il))}")
-                    if oem > 0:
-                        lines.append(f"    {'OEM:':36}{color_string((CG, oem))}")
-                    lines.append(f"    {'CN:':36}{color_string((CG, cn))}")
-                if lf_tag_type == TagSpecificType.ioProx:
-                    ver, fc, cn, raw8, *futureuse = self.cmd.ioprox_get_emu_id()
-                    lines.append(f"    {'Version:':36}{color_string((CG, ver))}")
-                    lines.append(f"    {'Facility:':36}{color_string((CG, f'{fc} [0x{fc:02X}]'))}")
-                    lines.append(f"    {'ID:':36}{color_string((CY, cn))}")
-                    lines.append(f"    {'Raw:':36}{color_string((CY, raw8.hex().upper()))}")
-                if lf_tag_type == TagSpecificType.Viking:
-                    id = self.cmd.viking_get_emu_id()
-                    lines.append(f"    {'ID:':36}{color_string((CY, id.hex().upper()))}")
-                if lf_tag_type == TagSpecificType.Jablotron:
-                    id = self.cmd.jablotron_get_emu_id()
-                    card_id = jablotron_card_id(id)
-                    lines.append(f"    {'ID:':36}{color_string((CY, id.hex().upper()))}")
-                    lines.append(f"    {'Card:':36}{color_string((CG, str(card_id)))}")
-                if lf_tag_type == TagSpecificType.FDXB:
-                    frame = self.cmd.fdxb_get_emu_id()
-                    v = int.from_bytes(frame[0:8], "little")
-                    lines.append(f"    {'Country:':36}{color_string((CG, (v >> 38) & 0x3FF))}")
-                    lines.append(f"    {'National ID:':36}{color_string((CG, v & ((1 << 38) - 1)))}")
-                    lines.append(f"    {'Frame:':36}{color_string((CY, frame.hex().upper()))}")
-                if lf_tag_type == TagSpecificType.PAC:
-                    id = self.cmd.pac_get_emu_id()
-                    id_ascii = ''.join(chr(b) if 0x20 <= b < 0x7f else '.' for b in id)
-                    raw = pac_encode_raw(id)
-                    lines.append(f"    {'CN:':36}{color_string((CY, id_ascii))}")
-                    lines.append(f"    {'Raw:':36}{color_string((CY, raw.hex().upper()))}")
-                if lf_tag_type == TagSpecificType.IDTECK:
-                    frame = self.cmd.idteck_get_emu_id()
-                    info = _idteck_frame_info(frame)
-                    card_id_str = f"{info['card_id']} (0x{info['card_id']:06X})"
-                    lines.append(f"    {'Frame:':36}{color_string((CY, frame.hex().upper()))}")
-                    lines.append(f"    {'Card ID:':36}{color_string((CG, card_id_str))}")
-                if lf_tag_type == TagSpecificType.Indala:
-                    frame = self.cmd.indala_get_emu_id()
-                    fc, cn = indala_decode_raw(frame)
-                    lines.append(f"    {'Frame:':36}{color_string((CY, frame.hex().upper()))}")
-                    lines.append(f"    {'FC:':36}{color_string((CG, fc))}")
-                    lines.append(f"    {'CN:':36}{color_string((CG, cn))}")
-                if lf_tag_type == TagSpecificType.HITAG2:
-                    pages = self.cmd.hitag2_get_emu_id()
-                    lines.append(f"    {'UID:':36}{color_string((CY, bytes(pages[0]).hex().upper()))}")
-                    lines.append(f"    {'Password:':36}{color_string((CY, bytes(pages[1]).hex().upper()))}")
+                        lines.append(f"    {'CN:':36}{color_string((CG, cn))}")
+                    if lf_tag_type == TagSpecificType.HITAG2:
+                        pages = self.cmd.hitag2_get_emu_id()
+                        lines.append(f"    {'UID:':36}{color_string((CY, bytes(pages[0]).hex().upper()))}")
+                        lines.append(f"    {'Password:':36}{color_string((CY, bytes(pages[1]).hex().upper()))}")
 
             title = f"Slot {slot}" + ("  (active)" if is_active else "")
             box_color = CG if is_active else CC
@@ -1918,6 +1931,16 @@ class HWSlotList(DeviceRequiredUnit):
                 print(line)
         if current != selected:
             self.cmd.set_active_slot(selected)
+
+
+@hf_slot.command("list")
+class HFSlotList(HWSlotList):
+    show_lf = False
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = super().args_parser()
+        parser.description = "Get information about the HF side of the slots"
+        return parser
 
 
 @hw_slot.command("prng")

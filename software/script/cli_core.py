@@ -819,6 +819,7 @@ hw_slot = hw.subgroup("slot", "Emulation slots commands")
 hw_settings = hw.subgroup("settings", "Chameleon settings commands")
 
 hf = root.subgroup("hf", "High Frequency commands")
+hf_slot = hf.subgroup("slot", "HF emulation slot commands")
 hf_14a = hf.subgroup("14a", "ISO14443-a commands")
 hf_14b = hf.subgroup("14b", "ISO14443-b commands")
 hf_mf = hf.subgroup("mf", "MIFARE Classic commands")
