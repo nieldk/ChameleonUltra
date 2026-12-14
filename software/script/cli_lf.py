@@ -35,6 +35,7 @@ from cli_core import (
     SlotNumber,
     Status,
     TagSpecificType,
+    UnexpectedResponseError,
     Union,
     _box,
     _fdxb_build_frame,
@@ -701,6 +702,79 @@ def _print_ioprox(ver, fc, cn, raw8):
         ok=lambda x: color_string((CG, x)), bad=lambda x: color_string((CR, x))))
 
 
+
+# pm3 t55xx_trace_mfc[]: Atmel, Silicon Craft, Tendyron
+_T55_TRACE_MFC = (0x15, 0x39, 0x65)
+
+
+def _t55_trace_match(bits):
+    """pm3 t55xx_trace_preamble_match(): ACL 0xE0 + MFC, repeating every 32 or 64
+    bits. A single hit also counts if the stream is periodic at 32/64 (a 2048
+    sample capture at RF/32 holds only 64 bits)."""
+    inv = "".join("1" if c == "0" else "0" for c in bits)
+    n = len(bits)
+    for s in (bits, inv):
+        for mfc in _T55_TRACE_MFC:
+            pre = f"11100000{mfc:08b}"
+            i = s.find(pre)
+            if i < 0:
+                continue
+            if s.find(pre, i + 1) - i in (32, 64):
+                return True
+            for p in (32, 64):
+                if n - p >= 16 and all(s[k] == s[k + p] for k in range(n - p)):
+                    return True
+    return False
+
+
+def _t55_try_detect_p1(cmd, rates):
+    """pm3 tryDetectP1(): read page 1 block 1 (trace data), no password, and match
+    the trace preamble. Manchester and biphase only; FSK/PSK/NRZ tags are missed."""
+    for rf in rates:
+        for modcode in (0, 1):
+            srcs = []
+            try:
+                n, items = cmd.lf_t55xx_read(1, rf, None, True, modulation=modcode)
+                if items:
+                    srcs.append("".join("1" if b else "0" for b in items))
+                if modcode == 0 and rf <= 32:
+                    n, samples = cmd.lf_t55xx_read(1, rf, None, True, adc=True)
+                    b = _t55_amplitude_bits(samples, rf) if n else ""
+                    if b:
+                        srcs.append(b)
+            except UnexpectedResponseError:
+                continue
+            if any(_t55_trace_match(b) for b in srcs):
+                return True
+    return False
+
+
+# T5577 rates this firmware clones each type at, Manchester/biphase only
+# (t55xx.h); FSK/PSK/NRZ types have no entry.
+_T55_CLONE_RATE = {
+    TagSpecificType.EM410X: 64, TagSpecificType.EM410X_16: 64,
+    TagSpecificType.EM410X_32: 64, TagSpecificType.EM410X_64: 64,
+    TagSpecificType.EM410X_ELECTRA: 64, TagSpecificType.Viking: 32,
+    TagSpecificType.Jablotron: 64, TagSpecificType.FDXB: 32,
+}
+
+
+def _lf_check_chiptype(cmd, rates):
+    """pm3 check_chiptype(): EM4x05/EM4x69 first, then T55xx."""
+    try:
+        cmd.em4x05_scan(0)
+        print(f"Chipset... {color_string((CG, 'EM4x05 / EM4x69'))}")
+        print("Hint: Try `lf em 4x05` commands")
+        return True
+    except UnexpectedResponseError:
+        pass
+    if _t55_try_detect_p1(cmd, rates):
+        print(f"Chipset... {color_string((CG, 'T55xx'))}")
+        print("Hint: Try `lf t55xx` commands")
+        return True
+    return False
+
+
 @lf.command("search")
 class LFSearch(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -711,8 +785,15 @@ class LFSearch(ReaderRequiredUnit):
     def on_exec(self, args: argparse.Namespace):
         tag_type, id_bytes = self.cmd.lf_search()
         if tag_type is None:
-            print(color_string((CR, "No known LF tag found")))
+            if not _lf_check_chiptype(self.cmd, (32, 64, 50, 40)):
+                print(color_string((CR, "No known LF tag found")))
             return
+        self._print_tag(tag_type, id_bytes)
+        rf = _T55_CLONE_RATE.get(tag_type)
+        if rf:
+            _lf_check_chiptype(self.cmd, (rf,))
+
+    def _print_tag(self, tag_type, id_bytes):
         # HID Prox does not report a raw id: the firmware hands back the already
         # decoded wiegand card (see hidprox_get_data()), so print the same fields
         # as 'lf hid prox read' instead of hexdumping the struct.
