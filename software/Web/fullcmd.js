@@ -41,7 +41,7 @@ const CU = {
   GET_DFU_SETTINGS_VERSION:1054, SET_DFU_SETTINGS_VERSION:1055, BL_STAGE_COMMIT_RAW:1056,
   BL_INFO:1057, FDS_LIST:1058, FDS_READ:1059, U2F_SET_ATTESTATION:1060,
   GET_BOOTLOADER_VERSION:1061, GET_FREE_MEMORY:1062,
-  GET_BATTERY_INFO_EX:1063, GET_LF_XTAL_TRIM:1064, SET_LF_XTAL_TRIM:1065,
+  GET_BATTERY_INFO_EX:1063,  GET_LF_XTAL_TRIM:1064, SET_LF_XTAL_TRIM:1065,
   HF14B_SCAN:2024, ST25TB_SCAN:2025, PYRAMID_SCAN:3041,
   LF_XTAL_START:3042, LF_XTAL_READ:3043, LF_XTAL_STOP:3044,
   ST25TB_SET_EMU_DATA:4053, ST25TB_GET_EMU_DATA:4054,
@@ -59,6 +59,7 @@ const CU = {
   // nested, hardnested), no crypto1 math reimplemented here.
   MF1_STATIC_NESTED_ACQUIRE:2003, MF1_DARKSIDE_ACQUIRE:2004, MF1_DETECT_NT_DIST:2005,
   MF1_NESTED_ACQUIRE:2006, MF1_HARDNESTED_ACQUIRE:2013, MF1_ENC_NESTED_ACQUIRE:2014,
+  MF0_ULC_AUTH:2018, MF0_ULC_READ:2019, MF0_ULC_WRITE:2021, MF0_ULC_SET_KEY:2022,
   HF14A_SNIFF:2020, HF14A_PASSIVE_RECV:2023,
 
   EM410X_SCAN:3000, EM410X_WRITE_TO_T55XX:3001, HIDPROX_SCAN:3002, HIDPROX_WRITE_TO_T55XX:3003,
@@ -67,7 +68,7 @@ const CU = {
   IOPROX_SCAN:3010, IOPROX_WRITE_TO_T55XX:3011, IOPROX_DECODE_RAW:3012, IOPROX_COMPOSE_ID:3013,
   PAC_SCAN:3014, PAC_WRITE_TO_T55XX:3015, LF_T55XX_WRITE:3016, LF_T55XX_READ:3017,
   IDTECK_WRITE_TO_T55XX:3018, JABLOTRON_SCAN:3019, JABLOTRON_WRITE_TO_T55XX:3020,
-  FDXB_SCAN:3021, FDXB_WRITE_TO_T55XX:3022, EM4X05_SCAN:3030, LF_SNIFF:3031, LF_SEARCH:3033,
+  FDXB_SCAN:3021, FDXB_WRITE_TO_T55XX:3022, EM4X05_SCAN:3030, LF_SNIFF:3031, EM4X05_READSNIFF:3032, LF_SEARCH:3033,
   LOGIC_ARM:3037, LOGIC_READ:3038, LOGIC_STOP:3039, LOGIC_SPI_READ:3040,
   INDALA_SCAN:3035, INDALA_WRITE_TO_T55XX:3036,
   LF_HITAG2_READ:3034, LF_HITAG2_CRYPTO_READ:3045, LF_HITAG2_RAW_CAPTURE:3046,
@@ -114,11 +115,12 @@ const CU = {
   STANDALONE_TRIGGER:7006, STANDALONE_GET_SIZES:7007, STANDALONE_RELAY_DIAG:7008,
   STANDALONE_DISARM:7009, STANDALONE_CANARY_EVENT:7010,
   STANDALONE_GET_AVAILABLE:7011, STANDALONE_GET_RESULT_FOR:7012, STANDALONE_CLEAR_RESULT_FOR:7013,
+  STANDALONE_GET_STATUS:7014, STANDALONE_ESB_INJECT_LOAD:7015,
 
   DESFIRE_SET_CREDENTIAL:6006, DESFIRE_GET_CREDENTIAL:6007, DESFIRE_GET_INFO:6008,
   DESFIRE_FACTORY_BLANK:6009, DESFIRE_GET_STATS:6011,
   DESFIRE_READER_AUTH_ISO7816:6012, DESFIRE_READER_GET_VERSION:6013,
-  HF14A_4_READER_APDU:6004, HF14A_4_EMV_SCAN:6005,
+  HF14A_4_READER_APDU:6004, HF14A_4_EMV_SCAN:6005, HF14A_4_STATIC_RESP_INFO:6014, HF14A_4_STATIC_RESP_DUMP:6015,
 };
 
 /* TagSpecificType, from chameleon_enum.py — used only to label slot info. */
@@ -2252,51 +2254,101 @@ wire("e_savejson", eCard, async () => {
         shList = $("sh_cmdlist"), shSend = $("sh_send"), shClear = $("sh_clear");
   if(!shCmd || !shData || !shLog || !shSend) return; // Shell tab not present in this build
 
-  // Payload layout per command, taken from the comments in data_cmd.h.
-  const SHELL_HINTS = {
-   "GET_DFU_APP_VERSION": "DFU application-version counter (build.sh) from settings page",
-   "RESET_DEVICE": "plain reboot into the app, no bootloader/factory wipe",
-   "LOG_GET_STATUS": "persistent debug log: level, sizes, counters",
-   "LOG_SET_LEVEL": "0 off .. 4 debug, persisted in settings",
-   "LOG_READ": "u32 offset, u16 len -> text",
-   "BL_STAGE_BEGIN": "u32 len, u32 crc32",
-   "BL_STAGE_DATA": "u32 offset, data",
-   "BL_STAGE_COMMIT": "u32 magic \"COPY\": verify, copy, reset",
-   "BL_STAGE_COMMIT_RAW": "u32 magic \"RAW!\": verify, NVMC write 0xF3000 + UICR convert, reset",
-   "BL_INFO": "read-only: NRFFW[0/1], MBR words, REGOUT0, vector@0xF3000",
-   "GET_DFU_SETTINGS_VERSION": "-> u32 app_version, u32 bootloader_version (settings page)",
-   "SET_DFU_SETTINGS_VERSION": "u8 mask (b0 app, b1 bl), u32 app, u32 bl",
-   "FDS_LIST": "-> N * {u16 file_id, u16 key, u16 len_bytes} (big-endian)",
-   "FDS_READ": "u16 file_id, u16 key, u16 offset, u16 len -> record slice (len 0 = max)",
-   "U2F_SET_ATTESTATION": "u8[32] att_priv, u8[] att_cert_der -> provision U2F attestation",
-   "HF14A_SCAN_KEEP": "scan+RATS, keep field alive for APDU exchange",
-   "HF14A_AUTH_TRACE": "full anticoll + Crypto1 auth, every frame returned for inspection",
-   "HF14A_PASSIVE_RECV": "listen-only: capture one card->reader frame under an external field (uplink sniff gate test)",
-   "MF1_GET_PRNG_TYPE": "0=static 1=weak(LFSR) 2=hard(rand)",
-   "MFPLUS_WRITE_PERSO": "in: addr_hi(1) addr_lo(1) key(16) -- was MFPLUS_SET_KEY",
-   "MFPLUS_COMMIT_PERSO": "no payload; SL0 -> SL3",
-   "HF14A_4_APDU_RECV": "non-blocking poll: firmware->host APDU",
-   "HF14A_4_APDU_SEND": "host->firmware APDU response",
-   "HF14A_4_SET_ANTI_COLL": "set UID/ATQA/SAK/ATS",
-   "HF14A_4_STATIC_RESP": "add/clear static APDU response pair",
-   "HF14A_4_READER_APDU": "select+RATS+send APDU, keep field",
-   "HF14A_4_EMV_SCAN": "full EMV scan in one call",
-   "DESFIRE_SET_CREDENTIAL": "chunked .dfcb octets -> active slot",
-   "DESFIRE_GET_CREDENTIAL": "chunked .dfcb octets <- active slot",
-   "DESFIRE_GET_INFO": "summary of the active DESFire slot",
-   "DESFIRE_FACTORY_BLANK": "re-init slot to a blank card",
-   "DESFIRE_GET_STATS": "RF frame counters + max handler us",
-   "DESFIRE_READER_AUTH_ISO7816": "reader mode: ISO 7816 mutual auth vs a physical DESFire card",
-   "DESFIRE_READER_GET_VERSION": "reader mode: full 3-frame GetVersion in one T=CL session",
-   "STANDALONE_CANARY_EVENT": "device -> host BLE notification (nfc_canary)",
-   "LF_SEARCH": "PM3-style: sweep all LF decoders, first hit"
-  };
+  // Request/reply layouts: shellspec.js.
+  const SPEC = window.SHELL_SPEC || {}, ENUMS = window.SHELL_ENUMS || {}, CUSTOM = window.SHELL_CUSTOM || {};
   const shHint = $("sh_hint");
+  function cmdName(s){
+    s = (s||"").trim().toUpperCase();
+    if(s in CU) return s;
+    const id = /^0X[0-9A-F]+$/.test(s) ? parseInt(s,16) : /^\d+$/.test(s) ? parseInt(s,10) : -1;
+    return Object.keys(CU).find(k => CU[k] === id);
+  }
   function showHint(){
     if(!shHint) return;
-    const s = shCmd.value.trim().toUpperCase();
-    const name = (s in CU) ? s : Object.keys(CU).find(k => CU[k] === (/^0x[0-9a-f]+$/i.test(s) ? parseInt(s,16) : /^\d+$/.test(s) ? parseInt(s,10) : -1));
-    shHint.textContent = name ? (name+" ("+CU[name]+"): "+(SHELL_HINTS[name] || "no layout noted in data_cmd.h")) : "";
+    const name = cmdName(shCmd.value);
+    if(!name){ shHint.textContent = ""; return; }
+    const sp = SPEC[name];
+    if(!sp){ shHint.textContent = name+" ("+CU[name]+")"; return; }
+    shHint.textContent = name+" ("+CU[name]+")  in: "+(sp[0] || "(none)")+
+      "  ->  out: "+(sp[1] === null ? "(raw)" : sp[1] || "(none)")+(sp[2] ? "  -- "+sp[2] : "");
+  }
+
+  // Tokenise "a:u8 [b:u16 c:lv] ?d:hex4" into fields and repeat groups.
+  function parseLayout(str){
+    const toks = str.replace(/\[/g," [ ").replace(/\]/g," ] ").split(/\s+/).filter(Boolean);
+    const stack = [[]];
+    for(const t of toks){
+      if(t === "["){ const g = []; stack[stack.length-1].push({repeat:g}); stack.push(g); continue; }
+      if(t === "]"){ stack.pop(); continue; }
+      const m = /^(\?)?([A-Za-z_][\w]*):([a-z]+)(\d*)(le)?(?:=(\w+))?$/.exec(t);
+      if(m) stack[stack.length-1].push({opt:!!m[1], name:m[2], type:m[3], n:m[4] ? +m[4] : null, le:!!m[5], en:m[6]});
+    }
+    return stack[0];
+  }
+  function decodeFields(fields, d, pos, out){
+    const hx = b => bhex(b);
+    const txt = b => new TextDecoder("utf-8").decode(b);
+    for(const f of fields){
+      if(f.repeat){
+        let i = 0;
+        while(pos < d.length){
+          const sub = [];
+          const np = decodeFields(f.repeat, d, pos, sub);
+          if(np === null || np === pos) break;
+          for(const l of sub) out.push("["+i+"] "+l);
+          pos = np; i++;
+        }
+        continue;
+      }
+      const left = d.length - pos;
+      if(left <= 0 && f.opt) return pos;
+      let v, w;
+      const num = (bytes, signed) => {
+        if(left < bytes) return null;
+        let x = 0;
+        for(let i=0;i<bytes;i++) x = x*256 + d[pos + (f.le ? bytes-1-i : i)];
+        if(signed && x >= 2**(bytes*8-1)) x -= 2**(bytes*8);
+        w = bytes; return x;
+      };
+      switch(f.type){
+        case "u": case "i": v = num((f.n||8)/8, f.type === "i"); break;
+        case "bool": v = num(1); if(v !== null) v = v ? "yes" : "no"; break;
+        case "hex": case "str":
+          w = f.n === null ? left : f.n;
+          if(left < w){ v = null; break; }
+          v = f.type === "hex" ? (w ? hx(d.slice(pos,pos+w)) : "(empty)") : JSON.stringify(txt(d.slice(pos,pos+w)));
+          break;
+        case "lv": case "lvs": {
+          if(left < 1){ v = null; break; }
+          const n = d[pos];
+          if(left < 1+n){ v = null; break; }
+          const b = d.slice(pos+1, pos+1+n);
+          v = f.type === "lvs" ? JSON.stringify(txt(b)) : (n ? hx(b) : "(empty)"); w = 1+n;
+          break;
+        }
+        default: v = null;
+      }
+      if(v === null) return f.opt ? pos : null;
+      if(f.en && ENUMS[f.en] && typeof v === "number") v = v+" ("+(ENUMS[f.en][v] ?? "?")+")";
+      if(f.name !== "_") out.push(f.name+" = "+v);
+      pos += w;
+    }
+    return pos;
+  }
+  function decodeReply(name, d){
+    const sp = SPEC[name];
+    if(!sp || sp[1] === null || !d || !d.length) return null;
+    d = Uint8Array.from(d); // frames carry a plain Array; TextDecoder needs a typed array
+    if(sp[1].startsWith("*")){
+      const fn = CUSTOM[sp[1].slice(1)];
+      return fn ? fn(d) : null;
+    }
+    if(!sp[1]) return null;
+    const out = [];
+    const pos = decodeFields(parseLayout(sp[1]), d, 0, out);
+    if(pos === null) return null;
+    if(pos < d.length) out.push("(+"+(d.length-pos)+" more bytes: "+bhex(d.slice(pos))+")");
+    return out;
   }
   shCmd.addEventListener("input", showHint);
   shCmd.addEventListener("change", showHint);
@@ -2345,6 +2397,12 @@ wire("e_savejson", eCard, async () => {
       logLine("status: 0x"+f.status.toString(16).padStart(2,"0")+" "+stname(f.status),
                OK_STATUSES.has(f.status) ? "sh-ok" : "sh-err");
       logLine("data: "+((f.data && f.data.length) ? bhex(f.data) : "(none)"), "sh-meta");
+      if(OK_STATUSES.has(f.status)){
+        let dec = null;
+        try{ dec = decodeReply(cmdName(String(cmdId)), f.data); }catch(e){ dec = null; }
+        if(dec) for(const l of dec) logLine("  "+l, "sh-meta");
+        else if(f.data && f.data.length && SPEC[cmdName(String(cmdId))]) logLine("  (reply does not match the documented layout; raw only)", "sh-meta");
+      }
     }catch(e){
       logLine("error: "+e.message, "sh-err");
     }

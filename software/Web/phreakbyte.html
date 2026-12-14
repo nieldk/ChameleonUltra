@@ -1356,7 +1356,7 @@ AABBCCDDEEFF</textarea></label>
   <section class="tabpanel" id="tab-shell">
     <div class="card card-amber">
       <div class="card-label">Note</div>
-      <p>Sends one raw <code>DATA_CMD_*</code> frame and shows the raw reply. Command accepts a name from <code>fullcmd.js</code>'s <code>CU</code> map (e.g. <code>GET_BATTERY_INFO</code>), a decimal id, or <code>0x</code>-hex. Payload is hex bytes, big-endian per-field as each command documents in <code>data_cmd.h</code> — this sends exactly what you type, with no per-command validation. <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> recall history, <kbd>Enter</kbd> sends.</p>
+      <p>Sends one raw <code>DATA_CMD_*</code> frame and shows the raw reply. Command accepts a name from <code>fullcmd.js</code>'s <code>CU</code> map (e.g. <code>GET_BATTERY_INFO</code>), a decimal id, or <code>0x</code>-hex. The line under the inputs shows the request and reply layout from <code>shellspec.js</code>; payload is hex bytes in that order (big-endian unless marked <code>le</code>). It sends exactly what you type, with no validation, and decodes the reply when it matches the layout. <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> recall history, <kbd>Enter</kbd> sends.</p>
     </div>
     <h2><span class="sec-num">S1</span>Console</h2>
     <div class="block">
@@ -1397,15 +1397,16 @@ AABBCCDDEEFF</textarea></label>
   </div>
 </footer>
 
-<script src="canary.js?v=28"></script>
+<script src="canary.js?v=29"></script>
 <script src="aid_database.js?v=1"></script>
 <script src="button_capabilities.js?v=1"></script>
 <script src="disasm_thumb.js?v=1"></script>
 <script src="hf14ainfo.js?v=1"></script>
 <script src="plot.js?v=1"></script>
 <script src="logic.js?v=1"></script>
-<script src="fullcmd.js?v=25"></script>
+<script src="shellspec.js?v=1"></script>
+<script src="fullcmd.js?v=26"></script>
 <script src="logic_tab.js?v=1"></script>
-<script src="terminal.js?v=19"></script>
+<script src="terminal.js?v=20"></script>
 </body>
 </html>
