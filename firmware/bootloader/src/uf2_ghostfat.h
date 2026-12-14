@@ -36,6 +36,13 @@ uint32_t uf2_ghostfat_blocks_written(void);
 bool     uf2_ghostfat_is_complete(void);
 bool     uf2_ghostfat_has_failure(void);
 
+/* Forget transfer progress so a failed image can be copied again. */
+void     uf2_ghostfat_rearm(void);
+
+/* Implemented by nrf_dfu_uf2.c: mark bank_0 invalid so an interrupted copy
+ * can never boot a half-written app. Called before the first block lands. */
+extern void uf2_app_invalidate(void);
+
 /* Implemented by the integrator (nrf_dfu_uf2.c) — actually write to flash. */
 extern bool uf2_flash_write(uint32_t addr, const void *data, uint32_t len);
 extern void uf2_flash_read(uint32_t addr,       void *data, uint32_t len);

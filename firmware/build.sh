@@ -55,6 +55,13 @@ rm -rf "objects"
 
     cp ../nrf52_sdk/components/softdevice/${softdevice}/hex/${softdevice}_nrf52_${softdevice_version}_softdevice.hex softdevice.hex
 
+    # Stamp the app's size/CRC into its identity block (the bootloader refuses
+    # an unstamped or mismatched image), then check both images for this device
+    # before anything gets packaged.
+    python3 ../tools/fwident.py stamp application.hex application.bin
+    python3 ../tools/fwident.py verify application.hex --device $device_type
+    python3 ../tools/fwident.py verify bootloader.hex --device $device_type
+
     # The app image feeds pkg generate and uf2conv. nrfutil pads hex gaps,
     # so any page at/above the bootloader (0xF3000) — e.g. a merged settings
     # or MBR-param page — makes serial DFU overwrite the running BL mid-flash

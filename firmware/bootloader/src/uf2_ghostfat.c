@@ -57,6 +57,7 @@ static logring_view_t m_log;
 static uint32_t m_blocks_written;
 static uint32_t m_num_blocks_expected;
 static bool     m_completion_signalled;
+static bool     m_app_invalidated;
 
 #pragma pack(push, 1)
 typedef struct {
@@ -160,6 +161,7 @@ void uf2_ghostfat_init(void) {
         m_blocks_written = 0;
         m_num_blocks_expected = 0;
         m_completion_signalled = false;
+        m_app_invalidated = false;
         uf2_status_init();
     }
     logring_scan(&m_log);
@@ -171,6 +173,13 @@ void uf2_ghostfat_init(void) {
 uint32_t uf2_ghostfat_blocks_written(void) { return m_blocks_written; }
 bool     uf2_ghostfat_is_complete(void)    { return m_completion_signalled; }
 bool     uf2_ghostfat_has_failure(void)    { return uf2_status_has_failure(); }
+
+void uf2_ghostfat_rearm(void) {
+    m_blocks_written = 0;
+    m_num_blocks_expected = 0;
+    m_completion_signalled = false;
+    m_app_invalidated = false;
+}
 
 int uf2_ghostfat_read_block(uint32_t lba, uint8_t *buf) {
     memset(buf, 0, UF2_SECTOR_SIZE);
@@ -301,6 +310,11 @@ int uf2_ghostfat_write_block(uint32_t lba, const uint8_t *buf) {
 
     NRF_LOG_DEBUG("Block %u/%u addr 0x%08x",
                   b->block_no, b->num_blocks, b->target_addr);
+
+    if (!m_app_invalidated) {
+        uf2_app_invalidate();
+        m_app_invalidated = true;
+    }
 
     if (!uf2_flash_write(b->target_addr, b->data, b->payload_size)) {
         NRF_LOG_ERROR("Block %u flash write FAILED at 0x%08x",

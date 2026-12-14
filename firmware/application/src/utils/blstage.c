@@ -12,6 +12,8 @@
 #include "nrf_mbr.h"
 #include "nrf_soc.h"
 #include "nrf_sdm.h"
+#include "fw_ident.h"
+#include "hw_connect.h"
 
 #define NRF_LOG_MODULE_NAME blstage
 #include "nrf_log.h"
@@ -166,6 +168,33 @@ static bool bl_acl_write_locked(uint32_t addr, uint32_t len) {
     return false;
 }
 
+extern const app_info_t g_app_info;
+
+/* The staged image must be a bootloader for this board that can still host
+ * this app: identity block present, layout known, right device, and it offers
+ * everything the running app requires. */
+static bls_err_t verify_identity(void) {
+    const uint8_t *bi = (const uint8_t *)BLSTAGE_BASE + FW_BL_INFO_OFFSET;
+    bool has_info = m_len >= FW_BL_INFO_OFFSET + 64 && fw_rd32(bi) == FW_BL_INFO_MAGIC;
+    if (!has_info) {
+        /* Stock/upstream bootloaders carry no identity block: allowed, so a
+         * downgrade stays possible (vector table is still checked). */
+        return BLS_OK;
+    }
+    uint16_t layout = fw_rd16(bi + 4);
+    uint32_t feat   = fw_rd32(bi + 12);
+    if (fw_rd32(bi) != FW_BL_INFO_MAGIC || layout < 2 || fw_rd16(bi + 6) != 64) {
+        return BLS_ERR_IDENT;
+    }
+    if (bi[44] != (uint8_t)hw_get_device_type()) {
+        return BLS_ERR_DEVICE;
+    }
+    if (layout < g_app_info.bl_layout_min || (g_app_info.bl_features & ~feat)) {
+        return BLS_ERR_IDENT;
+    }
+    return BLS_OK;
+}
+
 static bls_err_t verify_staged(void) {
     if (!m_began || m_next != m_len || m_committed) {
         return BLS_ERR_STATE;
@@ -178,7 +207,7 @@ static bls_err_t verify_staged(void) {
             (v[1] & ~1u) < BL_ADDR || (v[1] & ~1u) >= BL_ADDR + BLSTAGE_MAX_LEN) {
         return BLS_ERR_IMAGE;
     }
-    return BLS_OK;
+    return verify_identity();
 }
 
 static bls_err_t schedule_apply(app_timer_timeout_handler_t fn) {

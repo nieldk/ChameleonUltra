@@ -135,6 +135,8 @@ class ChameleonCMD:
         3: "bootloader address is not 0xF3000", 4: "flash erase/write failed",
         5: "wrong command order", 6: "CRC mismatch", 7: "image is not a bootloader", 8: "bad commit magic",
         9: "0xF3000 is ACL write-locked by the bootloader - no app-side update possible (SWD required)",
+        10: "image has no usable bootloader identity block, or cannot host the running app (layout/features)",
+        11: "bootloader image is built for the other device (Ultra vs Lite)",
     }
 
     def _bl_stage(self, cmd, payload):

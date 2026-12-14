@@ -42,6 +42,8 @@ NRF_LOG_MODULE_REGISTER();
 #include "crc32.h"
 #include "uf2_ghostfat.h"
 #include "uf2_blockdev.h"
+#include "uf2_status.h"
+#include "app_verify.h"
 
 /* Composite: CDC DFU owns interfaces 0+1 / EP1-2. MSC is interface 2 / EP3. */
 #define MSC_INTERFACE        2
@@ -151,9 +153,25 @@ void uf2_settings_store(void) {
                          sizeof(nrf_dfu_settings_t));
 }
 
+void uf2_app_invalidate(void) {
+    s_dfu_settings.bank_0.bank_code = NRF_DFU_BANK_INVALID;
+    uf2_settings_store();
+}
+
 void uf2_dfu_complete(void) {
     NRF_LOG_INFO("UF2 transfer complete (%u blocks)",
                  uf2_ghostfat_blocks_written());
+
+    /* Identity + CRC of what actually landed in flash. On failure the bank
+     * stays invalid (set before the first block), so the device stays in DFU. */
+    fw_err_t verr = app_verify();
+    if (verr != FW_OK) {
+        NRF_LOG_WARNING("UF2 image rejected: %s", fw_err_str(verr));
+        uf2_status_record_verify_failed(fw_err_str(verr));
+        uf2_ghostfat_rearm();
+        uf2_ping_observer();
+        return;
+    }
 
     s_dfu_settings.bank_0.bank_code  = NRF_DFU_BANK_VALID_APP;
     s_dfu_settings.bank_0.image_size = uf2_ghostfat_blocks_written() * 256u;

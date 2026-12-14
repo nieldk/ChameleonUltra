@@ -32,6 +32,7 @@ typedef enum {
     UF2_REJECT_WRITE  = 4,   /* NVMC operation returned failure */
     UF2_REJECT_SEQ    = 5,   /* block_no >= num_blocks, or num_blocks
                                 changed mid-transfer */
+    UF2_REJECT_VERIFY = 6,   /* written image failed identity/CRC check */
 } uf2_reject_reason_t;
 
 void uf2_status_init(void);
@@ -44,6 +45,10 @@ void uf2_status_record_rejected(uint32_t block_no,
                                 uint32_t num_blocks,
                                 uint32_t target_addr,
                                 uf2_reject_reason_t reason);
+
+/* Whole-image verification failed after the last block; `why` is shown in
+ * FAIL.TXT. The image is not activated. */
+void uf2_status_record_verify_failed(const char *why);
 
 bool uf2_status_has_failure(void);
 

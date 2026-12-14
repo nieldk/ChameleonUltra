@@ -2234,6 +2234,16 @@ class HWFlash(BaseCLIUnit):
             print(color_string((CR, f"Invalid {'image' if raw else 'DFU package'}: {e}")))
             return
 
+        # A raw image must be built for the connected board (Ultra vs Lite).
+        if raw and self.device_com.isOpen():
+            try:
+                chameleon_dfu.check_app_identity(raw_data, self.cmd.get_device_model())
+            except chameleon_dfu.DFUError as e:
+                print(color_string((CR, f"Refusing to flash: {e}")))
+                return
+            except Exception:
+                pass  # model not readable (e.g. already in DFU): the bootloader checks too
+
         # Pick the upload transport. An explicit --port overrides; otherwise
         # inherit whatever the client is already connected on (USB serial or
         # BLE). DFU entry rides that same link; the device then re-advertises

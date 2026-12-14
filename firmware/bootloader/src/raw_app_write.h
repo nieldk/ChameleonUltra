@@ -1,5 +1,6 @@
 /* Unsigned in-place app write over the CDC serial DFU port (no Secure DFU).
- * Same flash path as UF2 drag-and-drop; CRC32 readback only. */
+ * Same flash path as UF2 drag-and-drop; CRC32 readback, then the app
+ * identity check (device, bootloader compatibility, stamped CRC). */
 #ifndef RAW_APP_WRITE_H__
 #define RAW_APP_WRITE_H__
 
@@ -19,7 +20,11 @@ typedef enum
     RAW_APP_ERR_LEN,
     RAW_APP_ERR_CRC,
     RAW_APP_ERR_MAGIC,
+    RAW_APP_ERR_VERIFY,   /* identity/CRC check failed, see raw_app_verify_err() */
 } raw_app_err_t;
+
+/* fw_err_t of the last RAW_APP_ERR_VERIFY, for the transport's reply. */
+uint8_t raw_app_verify_err(void);
 
 
 /* Opcode entry: checks payload length, decodes, runs BEGIN/WRITE/COMMIT.

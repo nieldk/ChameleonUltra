@@ -76,6 +76,8 @@ static const char *reason_label(uf2_reject_reason_t r) {
             return "WRITE";
         case UF2_REJECT_SEQ:
             return "SEQ";
+        case UF2_REJECT_VERIFY:
+            return "VERIFY";
         default:
             return "UNKNOWN";
     }
@@ -101,6 +103,10 @@ static const char *reason_hint(uf2_reject_reason_t r) {
         case UF2_REJECT_SEQ:
             return "  Bad block sequence. UF2 malformed,\r\n"
                    "  regenerate it.";
+        case UF2_REJECT_VERIFY:
+            return "  Image not activated. Rebuild it for\r\n"
+                   "  this device with the matching\r\n"
+                   "  bootloader and copy it again.";
         default:
             return "  Unknown rejection reason.";
     }
@@ -170,6 +176,26 @@ void uf2_status_record_rejected(uint32_t block_no,
         if (m_fail_len > UF2_STATUS_FAIL_TXT_MAX)
             m_fail_len = UF2_STATUS_FAIL_TXT_MAX;
     }
+    m_session.blocks_rejected++;
+    m_session.has_failure = true;
+}
+
+void uf2_status_record_verify_failed(const char *why) {
+    char *p = m_fail_txt;
+    p = put_str(p, "UF2 image REJECTED\r\n");
+    p = put_str(p, "==================\r\n");
+    p = put_str(p, "Reason  : VERIFY\r\n");
+    p = put_str(p, "Detail  : ");
+    p = put_str(p, why);
+    p = put_str(p, "\r\nAccepted: ");
+    p = put_dec32(p, m_session.blocks_accepted);
+    p = put_str(p, "\r\n\r\n");
+    p = put_str(p, reason_hint(UF2_REJECT_VERIFY));
+    p = put_str(p, "\r\n");
+    m_fail_len = (uint32_t)(p - m_fail_txt);
+    if (m_fail_len > UF2_STATUS_FAIL_TXT_MAX)
+        m_fail_len = UF2_STATUS_FAIL_TXT_MAX;
+    m_session.first_fail_reason = UF2_REJECT_VERIFY;
     m_session.blocks_rejected++;
     m_session.has_failure = true;
 }

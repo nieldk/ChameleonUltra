@@ -150,6 +150,7 @@ SRC_FILES += \
   $(PROJ_DIR)/utils/syssleep.c \
   $(PROJ_DIR)/utils/timeslot.c \
   $(SDK_ROOT)/modules/nrfx/mdk/gcc_startup_nrf52840.S \
+  $(PROJ_DIR)/app_info.c \
   $(SDK_ROOT)/components/libraries/log/src/nrf_log_backend_rtt.c \
   $(SDK_ROOT)/components/libraries/log/src/nrf_log_backend_serial.c \
   $(SDK_ROOT)/components/libraries/log/src/nrf_log_default_backends.c \
@@ -782,6 +783,7 @@ BL_VERSION ?= 0
 CFLAGS += -DBL_VERSION=$(BL_VERSION)
 APP_VERSION ?= 0
 CFLAGS += -DAPP_VERSION=$(APP_VERSION)
+CFLAGS += -DAPP_GIT_REV=\"$(if $(GIT_REV),g$(GIT_REV)$(GIT_DIRTY))\"
 
 # C++ flags common to all targets
 CXXFLAGS += $(OPT)

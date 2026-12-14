@@ -44,6 +44,31 @@ def _read_hex(path):
     return bytes(mem.get(BL_BASE + i, 0xFF) for i in range(size))
 
 
+def check_bl_image(data, device=None):
+    """Same identity checks the running app repeats before it writes 0xF3000
+    (firmware/application/src/utils/blstage.c). Raises SystemExit with the reason."""
+    off = 0xAFC0
+    sp, rv = struct.unpack("<II", data[:8])
+    if not (0x20000000 <= sp <= 0x20040000 and rv & 1 and BL_BASE <= (rv & ~1) < BL_END):
+        raise SystemExit("Refusing: bad vector table (not a bootloader linked for 0xF3000)")
+    has_info = len(data) >= off + 64 and struct.unpack_from("<I", data, off)[0] == 0x4E494C42
+    if not has_info:
+        return False   # stock/upstream bootloader: valid vectors, no identity block
+    magic, layout, size, version, feat = struct.unpack_from("<IHHII", data, off)
+    dev = data[off + 44]
+    if magic != 0x4E494C42:
+        raise SystemExit("Refusing: no bootloader identity block (not a bootloader image)")
+    if layout < 2 or size != 64:
+        raise SystemExit(f"Refusing: bootloader identity layout {layout} has no device id (need >= 2)")
+    if not feat & (1 << 1):
+        raise SystemExit("Refusing: bootloader lacks the CDC DFU feature the app needs")
+    if device is not None and dev != device:
+        names = {0: "Ultra", 1: "Lite"}
+        raise SystemExit(f"Refusing: bootloader is built for {names.get(dev, dev)}, "
+                         f"connected device is {names.get(device, device)}")
+    return True
+
+
 def _load(path):
     if path.lower().endswith(".hex"):
         data = _read_hex(path)
@@ -67,10 +92,19 @@ class HWBlPush(DeviceRequiredUnit):
 
     def on_exec(self, args: argparse.Namespace):
         data = _load(args.file)
+        try:
+            model = self.cmd.get_device_model()
+        except Exception:
+            model = None
+        has_info = check_bl_image(data, model)
         crc = zlib.crc32(data) & 0xFFFFFFFF
         sp, rv = struct.unpack("<II", data[:8])
         print(f" - Image : {len(data):,} bytes, CRC32 0x{crc:08X}, SP 0x{sp:08X}, reset 0x{rv:08X}")
         print(" - Bypasses the MBR, rewrites UICR, and has no power-loss safety net.")
+        if not has_info:
+            print(" - No identity block: a stock/upstream bootloader. The device model cannot be verified")
+            print("   from the image, make sure it is for THIS board (Ultra vs Lite). The bootloader will")
+            print("   no longer check app images.")
         if not args.yes:
             if input(" - Replace the bootloader now? [y/N] ").strip().lower() != "y":
                 print(" - Aborted")

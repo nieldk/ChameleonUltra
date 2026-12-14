@@ -7,6 +7,7 @@
 #include "nrf_delay.h"
 #include "crc32.h"
 #include "bl_recovery.h"       /* bl_recovery_wdt_feed() */
+#include "app_verify.h"
 
 /* App area ends at 0xB0000; UF2_FLASH_APP_END also covers staging, log, FDS. */
 #define RAW_APP_END  0x000B0000UL
@@ -14,11 +15,17 @@
 
 static uint32_t m_len, m_crc, m_next;
 static bool     m_began;
+static uint8_t  m_verify_err;
 static nrf_dfu_observer_t m_observer;
 
 void raw_app_set_observer(nrf_dfu_observer_t observer)
 {
     m_observer = observer;
+}
+
+uint8_t raw_app_verify_err(void)
+{
+    return m_verify_err;
 }
 
 static raw_app_err_t raw_app_begin(uint32_t len, uint32_t crc32)
@@ -75,6 +82,20 @@ static raw_app_err_t raw_app_commit(uint32_t magic)
     if (crc32_compute((uint8_t const *)UF2_FLASH_APP_START, m_len, NULL) != m_crc)
     {
         return RAW_APP_ERR_CRC;
+    }
+    fw_err_t verr = app_verify();
+    if (verr != FW_OK)
+    {
+        /* begin() left bank_0 invalid, so the device stays in DFU. */
+        m_verify_err = (uint8_t)verr;
+        return RAW_APP_ERR_VERIFY;
+    }
+    /* The stamped size must be what was uploaded (the host pads to 4 bytes),
+     * else the CRC would cover flash this upload never wrote. */
+    if (((fw_rd32((uint8_t const *)APP_INFO_ADDR + offsetof(app_info_t, image_size)) + 3u) & ~3u) != m_len)
+    {
+        m_verify_err = (uint8_t)FW_ERR_SIZE;
+        return RAW_APP_ERR_VERIFY;
     }
     m_began = false;
     s_dfu_settings.bank_0.bank_code  = NRF_DFU_BANK_VALID_APP;

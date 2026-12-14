@@ -123,6 +123,28 @@ SoftDevice compatibility gate for SoftDevice-type updates, and the DFU package
 signature (`NRF_DFU_REQUIRE_SIGNED_APP_UPDATE = 1`). Packages must be signed
 with the fork's DFU key.
 
+## Image verification (app and bootloader must match)
+
+Every app build carries a 64-byte identity block (`app_info_t`, `firmware/common/fw_ident.h`) at `0x27200`, right after the vector table. `build.sh` stamps the image size and CRC32 into it (`tools/fwident.py stamp`) and then verifies both images for the target device.
+
+The bootloader re-checks what actually landed in flash before it marks the app valid, on both the UF2 drive and the raw `hw flash` path:
+
+| Check | Rejects |
+|---|---|
+| vector table | a bootloader, blank or wrongly linked image |
+| identity block | an image not built from this firmware |
+| device | an Ultra image on a Lite and the reverse |
+| bootloader compatibility | an app that needs a newer bootloader layout/feature |
+| stamped size and CRC32 | truncated, partial or corrupted copies |
+
+A UF2 rejection shows up as `FAIL.TXT` (reason `VERIFY`). The old app is invalidated before the first block is written, so an interrupted copy stays in DFU instead of booting half an image. Images from before this change have no identity block and are refused; flash a signed DFU `.zip` or a fresh build.
+
+`hw bl push` and `hw flash` run the same checks on the host first, against the connected board's model. The running app repeats the bootloader checks (identity block, layout >= 2, device, features the app needs) before it writes `0xF3000`. Signed DFU `.zip` packages are unchanged: they are covered by the signature and the `hw_version` check.
+
+Downgrading to the stock/upstream bootloader needs no flag: `hw bl push stock-bootloader.hex`. An image with no identity block is accepted if its vector table is a valid bootloader for 0xF3000 (an app image or blank file is not), and the push prints a notice. The host cannot tell an Ultra stock bootloader from a Lite one, so use the right file. An image that does carry an identity block is always checked in full. After the downgrade the bootloader no longer verifies app images.
+
+Check a file by hand: `python3 firmware/tools/fwident.py verify FILE [--device ultra|lite]` (`.hex`, `.bin`, `.uf2`).
+
 ## Updating the bootloader from the app (`hw bl push`)
 
 Secure DFU rejects a bootloader image on units that still run an older UF2

@@ -192,6 +192,14 @@ static void raw_app_respond(nrf_dfu_serial_t * p_transport, uint8_t opcode, raw_
 
     p[0] = NRF_DFU_OP_RESPONSE;
     p[1] = opcode;
+    if (err == RAW_APP_ERR_VERIFY)
+    {
+        /* Extended error: 0xA0 | fw_err_t (see common/fw_ident.h) */
+        p[2] = NRF_DFU_RES_CODE_EXT_ERROR;
+        p[3] = (uint8_t)(0xA0u | raw_app_verify_err());
+        (void)p_transport->rsp_func(p, 4);
+        return;
+    }
     p[2] = (err == RAW_APP_OK) ? NRF_DFU_RES_CODE_SUCCESS : NRF_DFU_RES_CODE_OPERATION_FAILED;
     (void)p_transport->rsp_func(p, 3);
 }

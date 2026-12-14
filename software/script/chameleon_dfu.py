@@ -72,6 +72,25 @@ class DFUTransferError(DFUError):
     """Recoverable mid-transfer error (offset/CRC mismatch) -> retry object."""
 
 
+# Raw app write verify failures: 0xA0 | fw_err_t (firmware/common/fw_ident.h)
+FW_ERRORS = {
+    1: "bad vector table (not an application image)",
+    2: "no identity block (not built for this firmware)",
+    3: "unknown identity block layout",
+    4: "built for the other device (Ultra vs Lite)",
+    5: "needs a newer bootloader than the one installed",
+    6: "image size/CRC not stamped",
+    7: "stamped size out of range or not the uploaded size",
+    8: "CRC mismatch after write (incomplete or corrupt image)",
+}
+
+
+def _ext_error_text(code: int) -> str:
+    if code & 0xF0 == 0xA0 and (code & 0x0F) in FW_ERRORS:
+        return f"bootloader rejected the image: {FW_ERRORS[code & 0x0F]}"
+    return f"DFU extended error 0x{code:02x}"
+
+
 def check_response(resp: bytes, opcode: int) -> bytes:
     """Validate a decoded control-point response, return its payload or raise."""
     if len(resp) < 3 or resp[0] != DfuOp.RESPONSE:
@@ -84,7 +103,7 @@ def check_response(resp: bytes, opcode: int) -> bytes:
     if result == 0x01:
         return resp[3:]
     if result == 0x0B and len(resp) > 3:  # extended error
-        raise DFURemoteError(f"DFU extended error 0x{resp[3]:02x}")
+        raise DFURemoteError(_ext_error_text(resp[3]))
     raise DFURemoteError(f"DFU error: {DFU_RESULT.get(result, hex(result))}")
 
 
@@ -775,7 +794,41 @@ def load_app_image(path: str) -> bytes:
             f"image is {len(data):,} bytes, limit is {APP_END - APP_BASE:,} (0x{APP_END:X})"
         )
     _check_vector_table(data)
+    check_app_identity(data)
     return data + b"\xff" * (-len(data) % 4)
+
+
+# App identity block (firmware/common/fw_ident.h, firmware/tools/fwident.py):
+# 64 bytes at APP_BASE + 0x200, size/CRC stamped by the build. The bootloader
+# runs the same checks again on what actually landed in flash.
+APP_INFO_OFF = 0x200
+APP_INFO_MAGIC = 0x4E495041
+DEVICE_NAMES = {0: "Ultra", 1: "Lite"}
+
+
+def check_app_identity(data: bytes, device: int = None) -> dict:
+    """Refuse an app image that the bootloader would reject: no identity block,
+    wrong device, unstamped, or modified after stamping. `device` is the
+    connected board's model (0 Ultra, 1 Lite) when known."""
+    if len(data) < APP_INFO_OFF + 64:
+        raise DFUError("image too small to hold an identity block")
+    (magic, layout, size, version, dev, _, bl_min, _, bl_feat, isize, icrc) = struct.unpack_from(
+        "<IHHIB3sHHIII", data, APP_INFO_OFF)
+    if magic != APP_INFO_MAGIC:
+        raise DFUError("no app identity block: not an application built for this firmware")
+    if layout != 1 or size != 64:
+        raise DFUError(f"unknown app identity layout {layout}")
+    if device is not None and dev != device:
+        raise DFUError(f"image is built for {DEVICE_NAMES.get(dev, dev)}, "
+                       f"connected device is {DEVICE_NAMES.get(device, device)}")
+    if isize == 0xFFFFFFFF or icrc == 0xFFFFFFFF:
+        raise DFUError("image size/CRC not stamped (build with firmware/build.sh)")
+    if not isize <= len(data) <= isize + 3:   # raw upload pads to 4 bytes
+        raise DFUError(f"stamped size {isize} does not match the image ({len(data)} bytes)")
+    crc = zlib.crc32(data[:APP_INFO_OFF + 28] + b"\0\0\0\0" + data[APP_INFO_OFF + 32:isize]) & 0xFFFFFFFF
+    if crc != icrc:
+        raise DFUError("image CRC does not match its stamp (modified or corrupt)")
+    return {"device": dev, "version": version, "bl_layout_min": bl_min, "bl_features": bl_feat}
 
 
 def _check_vector_table(data: bytes):
