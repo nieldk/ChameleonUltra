@@ -16,8 +16,8 @@
  * in external tools on the Python side (a `darkside` binary, hardnested's
  * nonce-file solver) this environment doesn't have; raw acquired data is
  * printed for you to feed to those yourself. `hf mf autopwn` (orchestrates
- * all of the above plus dictionary/fchk/nested in sequence) and most of
- * `lf`'s per-tag-type decode tables are still not ported. Unported groups/
+ * all of the above plus dictionary/fchk/nested in sequence) is still not
+ * ported. Unported groups/
  * commands simply aren't registered: they're absent from `help`/tab-complete
  * and running them reports an unknown command, same as any other command
  * this terminal doesn't have. Commands this file DOES implement mirror the
@@ -2627,6 +2627,8 @@ async function lfSearchLines(){
   const lines = lfDecodeLines(type, f.data.slice(2));
   return rf ? [...lines, ...((await lfCheckChiptype([rf])) || [])] : lines;
 }
+// This file is one IIFE; fullcmd.js's LF tab calls these.
+Object.assign(window, {lfSearchLines, lfDecodeLines, hidLines, ioproxLine});
 
 // Port of LFSearch (cli_lf.py).
 lf.command("search", "Search for any supported LF tag -- tries every decoder in turn and reports the first match", [], async () => {
