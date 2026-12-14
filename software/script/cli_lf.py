@@ -1579,12 +1579,29 @@ class LFT55xxDetect(ReaderRequiredUnit):
         # rate we read it at. That consistency check is what makes a hit trustworthy.
         # Manchester (8) uses the robust amplitude path; biphase (16/24) uses the
         # firmware diphase demod. FSK/PSK are not wired yet.
+        # Page 1 trace data is streamed at the tag's own rate and modulation and is
+        # not password gated, so a trace hit pins both and spares the full sweep.
+        hint = None
+        for rf in (64, 32):
+            for modname, modcode in (("manchester", 0), ("biphase", 1)):
+                try:
+                    srcs = _t55_p1_sources(self.cmd, rf, modcode)
+                except UnexpectedResponseError:
+                    continue
+                if any(_t55_trace_match(b) for b in srcs):
+                    hint = (rf, modname)
+                    break
+            if hint:
+                break
+        sweep_rates = (hint[0],) if hint else (32, 64, 16, 40, 50, 100, 128, 8)
         for modname, modcode, want in (
             ("manchester", 0, (8,)),
             ("biphase", 1, (16, 24)),
         ):
+            if hint and modname != hint[1]:
+                continue
             for dl in dl_candidates:
-                for rf in (32, 64, 16, 40, 50, 100, 128, 8):
+                for rf in sweep_rates:
                     for bits in _t55_detect_sources(self.cmd, rf, pwd, modcode, dl):
                         res = _t55_lock_config(bits, rf, want)
                         if not res:
@@ -1611,19 +1628,29 @@ class LFT55xxDetect(ReaderRequiredUnit):
         # addressed read gets no response without the password). Page 1 isn't
         # gated by the page-0 PWD bit (same fact `p1detect` relies on), so a hit
         # there still confirms a T55xx chip even when the config is unreadable.
+        if hint:
+            print(f"{CG} - page 1 trace answers at RF/{hint[0]} ({hint[1]}) - "
+                  f"this is a T55xx chip.{C0}")
+            print(f"{CY}   Block 0 (config) gave no response - likely PWD-gated. "
+                  f"Try `lf t55xx detect -p <hex> -o`, or `lf t55xx chk` if the "
+                  f"password is unknown.{C0}")
+            return
         for dl in dl_candidates:
             for rf in (32, 64, 16, 40, 50, 100, 128, 8):
                 for modname, modcode in (("manchester", 0), ("biphase", 1)):
-                    bits = _t55_decode_bits(self.cmd, 1, rf, None, True,
-                                            modulation=modcode, dl=dl)
-                    period, unit = _t55_stream_block(bits) if bits else (None, None)
-                    if period == 32 or (bits and _t55_trace_match(bits)):
-                        print(f"{CG} - page 1 answers at RF/{rf} ({modname}, "
-                              f"{_T55_DL_NAMES[dl]}) - this is a T55xx chip.{C0}")
-                        print(f"{CY}   Block 0 (config) gave no response - likely "
-                              f"PWD-gated. Try `lf t55xx detect -p <hex> -o`, or "
-                              f"`lf t55xx chk` if the password is unknown.{C0}")
-                        return
+                    try:
+                        srcs = _t55_p1_sources(self.cmd, rf, modcode, dl)
+                    except UnexpectedResponseError:
+                        continue
+                    for bits in srcs:
+                        period, unit = _t55_stream_block(bits)
+                        if period == 32 or _t55_trace_match(bits):
+                            print(f"{CG} - page 1 answers at RF/{rf} ({modname}, "
+                                  f"{_T55_DL_NAMES[dl]}) - this is a T55xx chip.{C0}")
+                            print(f"{CY}   Block 0 (config) gave no response - likely "
+                                  f"PWD-gated. Try `lf t55xx detect -p <hex> -o`, or "
+                                  f"`lf t55xx chk` if the password is unknown.{C0}")
+                            return
         print(f"{CR} - detect failed: no repeating 32-bit config block found, and "
               f"page 1 is silent too.{C0}")
         print(
