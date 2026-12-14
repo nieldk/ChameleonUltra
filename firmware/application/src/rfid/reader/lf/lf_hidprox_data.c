@@ -3,6 +3,7 @@
 #include "bsp_delay.h"
 #include "bsp_time.h"
 #include "circular_buffer.h"
+#include "utils/pskdemod.h"
 #include "lf_125khz_radio.h"
 #include "lf_reader_data.h"
 #include "lf_reader_main.h"
@@ -16,8 +17,6 @@
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
-
-#define HIDPROX_BUFFER_SIZE (3072)  // 6 KB; the whole heap is ~9 KB
 
 static circular_buffer cb;
 
@@ -47,11 +46,8 @@ bool hidprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
     }
     hidprox.decoder.start(codec, format_hint);
 
-    if (!cb_init(&cb, HIDPROX_BUFFER_SIZE, sizeof(uint16_t))) {
-        NRF_LOG_ERROR("HID: cb_init failed (heap exhaustion)");
-        hidprox.free(codec);
-        return false;
-    }
+    /* Too big for the heap (~5 KB total); see pskdemod.h. */
+    cb_init_static(&cb, psk_shared_samples, PSK_SHARED_BUF_SIZE, sizeof(uint16_t));
     init_hidprox_hw();
     start_lf_125khz_radio();
 

@@ -14,12 +14,26 @@ bool cb_init(circular_buffer *cb, size_t capacity, size_t sz) {
     cb->sz = sz;
     cb->head = cb->buffer;
     cb->tail = cb->buffer;
+    cb->owned = true;
     return true;
+}
+
+void cb_init_static(circular_buffer *cb, void *storage, size_t capacity, size_t sz) {
+    cb->buffer = storage;
+    cb->buffer_end = (char *)storage + capacity * sz;
+    cb->capacity = capacity;
+    cb->count = 0;
+    cb->sz = sz;
+    cb->head = storage;
+    cb->tail = storage;
+    cb->owned = false;
 }
 
 void cb_free(circular_buffer *cb) {
     if (cb != NULL && cb->buffer != NULL) {
-        free(cb->buffer);
+        if (cb->owned) {
+            free(cb->buffer);
+        }
         cb->buffer = NULL;
     }
 }

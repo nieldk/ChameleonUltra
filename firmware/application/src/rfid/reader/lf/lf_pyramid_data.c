@@ -1,6 +1,7 @@
 #include "bsp_delay.h"
 #include "bsp_time.h"
 #include "circular_buffer.h"
+#include "utils/pskdemod.h"
 #include "lf_125khz_radio.h"
 #include "lf_reader_data.h"
 #include "lf_reader_main.h"
@@ -14,8 +15,6 @@
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
-
-#define PYRAMID_BUFFER_SIZE (6144)
 
 static circular_buffer cb;
 
@@ -88,7 +87,8 @@ bool pyramid_read(uint8_t *data, uint32_t timeout_ms) {
     codec = pyramid.alloc();
     pyramid.decoder.start(codec, 0);
 
-    cb_init(&cb, PYRAMID_BUFFER_SIZE, sizeof(uint16_t));
+    /* Too big for the heap (~5 KB total); see pskdemod.h. */
+    cb_init_static(&cb, psk_shared_samples, PSK_SHARED_BUF_SIZE, sizeof(uint16_t));
     init_pyramid_hw();
 
     p_at = bsp_obtain_timer(0);

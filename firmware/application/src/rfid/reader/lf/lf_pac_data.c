@@ -3,6 +3,7 @@
 #include "bsp_delay.h"
 #include "bsp_time.h"
 #include "circular_buffer.h"
+#include "utils/pskdemod.h"
 #include "lf_125khz_radio.h"
 #include "lf_reader_data.h"
 #include "nrfx_saadc.h"
@@ -14,8 +15,6 @@
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
-
-#define PAC_BUFFER_SIZE (3072)  // 6 KB; the whole heap is ~9 KB
 
 static circular_buffer cb;
 
@@ -53,12 +52,8 @@ bool pac_read(uint8_t *data, uint32_t timeout_ms) {
     start_lf_125khz_radio();
     bsp_delay_ms(10);
 
-    if (!cb_init(&cb, PAC_BUFFER_SIZE, sizeof(uint16_t))) {
-        NRF_LOG_ERROR("PAC: cb_init failed (heap exhaustion)");
-        stop_lf_125khz_radio();
-        pac.free(codec);
-        return false;
-    }
+    /* Too big for the heap (~5 KB total); see pskdemod.h. */
+    cb_init_static(&cb, psk_shared_samples, PSK_SHARED_BUF_SIZE, sizeof(uint16_t));
     init_pac_hw();
 
     bool ok = false;

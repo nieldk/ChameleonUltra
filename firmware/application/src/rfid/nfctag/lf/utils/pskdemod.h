@@ -46,8 +46,10 @@ extern int32_t psk166_correlate_iq(psk_t *m, uint16_t start, uint8_t len);
 extern psk_t *psk_alloc(uint8_t bitrate, uint16_t buf_samples);
 extern void psk_free(psk_t *m);
 
-// Shared static sample buffer for PSK reader codecs (Indala, Keri, etc.).
-// Only one PSK reader runs at a time, so sharing is safe.
+// Shared static sample buffer: the PSK codecs' sample window (Indala), and
+// the sample queue of the SAADC LF readers that don't use PSK (HID Prox,
+// ioProx, Pyramid, PAC), which need more than the heap holds. Only one LF
+// reader runs at a time, so sharing is safe.
 #define PSK_SHARED_BUF_SIZE (6144)
 extern uint16_t psk_shared_samples[PSK_SHARED_BUF_SIZE];
 
