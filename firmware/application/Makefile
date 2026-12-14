@@ -909,6 +909,12 @@ SRC_FILES += \
 INC_FOLDERS += \
   $(PROJ_DIR)/usb_ccid
 endif
+
+# TinyUSB and lwIP are not on any RF timing path, and at the global -O3 they
+# don't fit next to the rest of the image. Build them for size. The nRF5x
+# device controller driver (EasyDMA/ISR) stays at -O3.
+USBNET_OS_SRC := $(filter-out %/dcd_nrf5x.c,$(filter $(TINYUSB)/% $(LWIP)/%,$(SRC_FILES)))
+$(foreach f,$(notdir $(USBNET_OS_SRC)),$(eval %/$(f).o: CFLAGS += -Os))
 endif
 
 TEMPLATE_PATH := $(SDK_ROOT)/components/toolchain/gcc
