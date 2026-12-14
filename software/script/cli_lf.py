@@ -1551,7 +1551,6 @@ class LFT55xxDetect(ReaderRequiredUnit):
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        dl = _t55_dl(args)
         pwd = _t55_hex4(args.pwd, "pwd") if args.pwd else None
         if pwd is not None and not args.override:
             # Matches pm3: detect can't confirm the PWD bit before reading (finding
@@ -1562,6 +1561,12 @@ class LFT55xxDetect(ReaderRequiredUnit):
                   f"without password...{C0}")
             print(f"{CY}   Hint: use -o to force detect with the password.{C0}")
             pwd = None
+        # Like upstream CmdT55xxDetect: an explicit --rN pins one downlink mode;
+        # otherwise sweep all four (fixed bit, long leading ref, leading zero,
+        # 1-of-4), since a tag programmed with a non-default downlink encoding
+        # never answers the addressed read at the wrong one.
+        explicit_dl = any((args.r0, args.r1, args.r2, args.r3))
+        dl_candidates = [_t55_dl(args)] if explicit_dl else [0, 1, 2, 3]
         # The winner is the rate+modulation whose block-0 decode is a clean 32-bit
         # word AND self-consistent: block 0 must say <that modulation> at the very
         # rate we read it at. That consistency check is what makes a hit trustworthy.
@@ -1571,28 +1576,49 @@ class LFT55xxDetect(ReaderRequiredUnit):
             ("manchester", 0, (8,)),
             ("biphase", 1, (16, 24)),
         ):
+            for dl in dl_candidates:
+                for rf in (32, 64, 16, 40, 50, 100, 128, 8):
+                    for bits in _t55_detect_sources(self.cmd, rf, pwd, modcode, dl):
+                        res = _t55_lock_config(bits, rf, want)
+                        if not res:
+                            continue
+                        b0, f, inv = res
+                        _T55_DETECTED["rf"] = rf
+                        _T55_DETECTED["mod"] = modname
+                        _T55_DETECTED["maxblock"] = f["maxblock"] or 7
+                        _T55_DETECTED["pwd_set"] = f["pwd"]
+                        _T55_DETECTED["pwd"] = pwd if f["pwd"] else None
+                        _T55_DETECTED["dl"] = dl
+                        print(f" - T55xx detected  (block 0 = {f['block0']:08X})")
+                        print(f"     modulation : {f['mod_name']}")
+                        print(f"     bit rate   : RF/{f['rf']}")
+                        print(f"     downlink   : {_T55_DL_NAMES[dl]}")
+                        print(f"     max block  : {f['maxblock']}")
+                        print(f"     password   : {'yes' if f['pwd'] else 'no'}")
+                        print(f"     seq term   : {'yes' if f['st'] else 'no'}")
+                        print(f"     inverted   : {'yes' if f['inverted'] else 'no'}")
+                        print(f"{CG} - read now defaults to RF/{rf} ({modname}, "
+                              f"{_T55_DL_NAMES[dl]}).{C0}")
+                        return
+        # Page 0 block 0 never locked onto a config word - likely PWD-gated (the
+        # addressed read gets no response without the password). Page 1 isn't
+        # gated by the page-0 PWD bit (same fact `p1detect` relies on), so a hit
+        # there still confirms a T55xx chip even when the config is unreadable.
+        for dl in dl_candidates:
             for rf in (32, 64, 16, 40, 50, 100, 128, 8):
-                for bits in _t55_detect_sources(self.cmd, rf, pwd, modcode, dl):
-                    res = _t55_lock_config(bits, rf, want)
-                    if not res:
-                        continue
-                    b0, f, inv = res
-                    _T55_DETECTED["rf"] = rf
-                    _T55_DETECTED["mod"] = modname
-                    _T55_DETECTED["maxblock"] = f["maxblock"] or 7
-                    _T55_DETECTED["pwd_set"] = f["pwd"]
-                    _T55_DETECTED["pwd"] = pwd if f["pwd"] else None
-                    _T55_DETECTED["dl"] = dl
-                    print(f" - T55xx detected  (block 0 = {f['block0']:08X})")
-                    print(f"     modulation : {f['mod_name']}")
-                    print(f"     bit rate   : RF/{f['rf']}")
-                    print(f"     max block  : {f['maxblock']}")
-                    print(f"     password   : {'yes' if f['pwd'] else 'no'}")
-                    print(f"     seq term   : {'yes' if f['st'] else 'no'}")
-                    print(f"     inverted   : {'yes' if f['inverted'] else 'no'}")
-                    print(f"{CG} - read now defaults to RF/{rf} ({modname}).{C0}")
-                    return
-        print(f"{CR} - detect failed: no repeating 32-bit config block found.{C0}")
+                for modname, modcode in (("manchester", 0), ("biphase", 1)):
+                    bits = _t55_decode_bits(self.cmd, 1, rf, None, True,
+                                            modulation=modcode, dl=dl)
+                    period, unit = _t55_stream_block(bits) if bits else (None, None)
+                    if period == 32:
+                        print(f"{CG} - page 1 answers at RF/{rf} ({modname}, "
+                              f"{_T55_DL_NAMES[dl]}) - this is a T55xx chip.{C0}")
+                        print(f"{CY}   Block 0 (config) gave no response - likely "
+                              f"PWD-gated. Try `lf t55xx detect -p <hex> -o`, or "
+                              f"`lf t55xx chk` if the password is unknown.{C0}")
+                        return
+        print(f"{CR} - detect failed: no repeating 32-bit config block found, and "
+              f"page 1 is silent too.{C0}")
         print(
             f"{CY}   Likely a streaming tag with no addressable config block (e.g. FDX-B — "
             f"use `lf fdxb`), or FSK/PSK (not wired into t55xx read), or a rate not tried. "
