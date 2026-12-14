@@ -1238,10 +1238,8 @@ wire("h_sniff", hSniff, async () => {
  * ===================================================================== */
 const lGen = $("l_genResult");
 wire("l_search", lGen, async () => {
-  const f = await request(CU.LF_SEARCH);
-  if(f.status!==0x40){ showResult(lGen,"No LF tag found ("+stname(f.status)+")."); return; }
-  const type=(f.data[0]<<8)|f.data[1];
-  showResult(lGen, "Tag type "+type+" · id "+bhex(f.data.slice(2)), "ok");
+  const lines = await lfSearchLines();
+  showResult(lGen, lines.join("\n"), lines[0]==="No known LF tag found" ? "" : "ok");
 });
 wire("l_adc", lGen, async () => {
   const f = okOrThrow(await request(CU.ADC_GENERIC_READ,[]));
@@ -1255,7 +1253,7 @@ wire("l_em_scan", lEm, async () => {
   const type=(f.data[0]<<8)|f.data[1];
   const id = f.data.slice(2);
   $("l_em_id").value = bhex(id);
-  showResult(lEm, (type===104?"Electra":"EM410x")+" id: "+bhex(id), "ok");
+  showResult(lEm, lfDecodeLines(type, id).join("\n"), "ok");
 });
 wire("l_em_write", lEm, async () => {
   const id = hexBytes($("l_em_id").value);
@@ -1268,7 +1266,8 @@ wire("l_em_write", lEm, async () => {
 });
 wire("l_em_getemu", lEm, async () => {
   const f = okOrThrow(await request(CU.EM410X_GET_EMU_ID));
-  showResult(lEm, "Emulated id: "+bhex(f.data), "ok");
+  const t = f.data.length===13 ? TAG_TYPE_BY_NAME.EM410X_ELECTRA : TAG_TYPE_BY_NAME.EM410X;
+  showResult(lEm, lfDecodeLines(t, f.data).join("\n"), "ok");
 });
 wire("l_em_setemu", lEm, async () => {
   const id = hexBytes($("l_em_id").value);
@@ -1282,7 +1281,8 @@ wire("l_hid_scan", lHid, async () => {
   const fmt = Number($("l_hid_fmt").value)||0;
   const f = await request(CU.HIDPROX_SCAN, [fmt]);
   if(f.status!==0x40){ showResult(lHid,"No tag: "+stname(f.status)); return; }
-  showResult(lHid, "Raw fields: "+bhex(f.data.slice(0,13))+"  (see hidprox_scan in chameleon_cmd.py for field layout)", "ok");
+  $("l_hid_id").value = bhex(f.data.slice(0,13));
+  showResult(lHid, hidLines(Array.from(f.data.slice(0,13))).join("\n"), "ok");
 });
 wire("l_hid_write", lHid, async () => {
   const id = hexBytes($("l_hid_id").value,13);
@@ -1292,7 +1292,7 @@ wire("l_hid_write", lHid, async () => {
 });
 wire("l_hid_getemu", lHid, async () => {
   const f = okOrThrow(await request(CU.HIDPROX_GET_EMU_ID));
-  showResult(lHid, "Raw: "+bhex(f.data.slice(0,13)), "ok");
+  showResult(lHid, hidLines(Array.from(f.data.slice(0,13))).join("\n"), "ok");
 });
 wire("l_hid_setemu", lHid, async () => {
   const id = hexBytes($("l_hid_id").value,13);
@@ -1310,14 +1310,14 @@ wire("l_io_scan", lIo, async () => {
   if(f.status!==0x40){ showResult(lIo,"No tag: "+stname(f.status)); return; }
   $("l_io_id").value = bhex(f.data.slice(0,16));
   const d = decodeIoprox16(f.data);
-  showResult(lIo, `ver=${d.ver} fc=${d.fc} cn=${d.cn} raw8=${bhex(d.raw8)}`, "ok");
+  showResult(lIo, ioproxLine(d.ver, d.fc, d.cn, d.raw8), "ok");
 });
 wire("l_io_compose", lIo, async () => {
   const ver=Number($("l_io_ver").value), fc=Number($("l_io_fc").value), cn=Number($("l_io_cn").value);
   const f = okOrThrow(await request(CU.IOPROX_COMPOSE_ID, [ver, fc, ...u16be(cn)]));
   $("l_io_id").value = bhex(f.data.slice(0,16));
   const d = decodeIoprox16(f.data);
-  showResult(lIo, "Composed: raw8="+bhex(d.raw8)+" (16-byte struct placed in the ID field above)", "ok");
+  showResult(lIo, ioproxLine(d.ver, d.fc, d.cn, d.raw8)+"\n(16-byte struct placed in the ID field above)", "ok");
 });
 wire("l_io_write", lIo, async () => {
   const id = hexBytes($("l_io_id").value,16);
@@ -1329,7 +1329,7 @@ wire("l_io_getemu", lIo, async () => {
   const f = okOrThrow(await request(CU.IOPROX_GET_EMU_ID));
   $("l_io_id").value = bhex(f.data.slice(0,16));
   const d = decodeIoprox16(f.data);
-  showResult(lIo, `ver=${d.ver} fc=${d.fc} cn=${d.cn} raw8=${bhex(d.raw8)}`, "ok");
+  showResult(lIo, ioproxLine(d.ver, d.fc, d.cn, d.raw8), "ok");
 });
 wire("l_io_setemu", lIo, async () => {
   const id = hexBytes($("l_io_id").value,16);
@@ -1339,12 +1339,12 @@ wire("l_io_setemu", lIo, async () => {
 });
 
 const lMisc = $("l_miscResult");
-function simpleLf(prefix, scanCmd, writeCmd, getCmd, setCmd, idInput, idLen){
+function simpleLf(prefix, scanCmd, writeCmd, getCmd, setCmd, idInput, idLen, tagType){
   if(scanCmd !== null) wire(prefix+"_scan", lMisc, async () => {
     const f = await request(scanCmd);
     if(f.status!==0x40){ showResult(lMisc,"No tag: "+stname(f.status)); return; }
     $(idInput).value = bhex(f.data.slice(0,idLen));
-    showResult(lMisc, "Scanned id: "+bhex(f.data.slice(0,idLen)), "ok");
+    showResult(lMisc, lfDecodeLines(tagType, f.data.slice(0,idLen)).join("\n"), "ok");
   });
   wire(prefix+"_write", lMisc, async () => {
     const id = hexBytes($(idInput).value, idLen);
@@ -1354,7 +1354,7 @@ function simpleLf(prefix, scanCmd, writeCmd, getCmd, setCmd, idInput, idLen){
   });
   wire(prefix+"_getemu", lMisc, async () => {
     const f = okOrThrow(await request(getCmd));
-    showResult(lMisc, "Emulated id: "+bhex(f.data.slice(0,idLen)), "ok");
+    showResult(lMisc, lfDecodeLines(tagType, f.data.slice(0,idLen)).join("\n"), "ok");
   });
   wire(prefix+"_setemu", lMisc, async () => {
     const id = hexBytes($(idInput).value, idLen);
@@ -1363,11 +1363,11 @@ function simpleLf(prefix, scanCmd, writeCmd, getCmd, setCmd, idInput, idLen){
     showResult(lMisc, "Emulated id set.", "ok");
   });
 }
-simpleLf("l_vk", CU.VIKING_SCAN, CU.VIKING_WRITE_TO_T55XX, CU.VIKING_GET_EMU_ID, CU.VIKING_SET_EMU_ID, "l_vk_id", 4);
-simpleLf("l_pac", CU.PAC_SCAN, CU.PAC_WRITE_TO_T55XX, CU.PAC_GET_EMU_ID, CU.PAC_SET_EMU_ID, "l_pac_id", 8);
-simpleLf("l_jb", CU.JABLOTRON_SCAN, CU.JABLOTRON_WRITE_TO_T55XX, CU.JABLOTRON_GET_EMU_ID, CU.JABLOTRON_SET_EMU_ID, "l_jb_id", 5);
-simpleLf("l_in", CU.INDALA_SCAN, CU.INDALA_WRITE_TO_T55XX, CU.INDALA_GET_EMU_ID, CU.INDALA_SET_EMU_ID, "l_in_id", 8);
-simpleLf("l_id", null, CU.IDTECK_WRITE_TO_T55XX, CU.IDTECK_GET_EMU_ID, CU.IDTECK_SET_EMU_ID, "l_id_id", 8);
+simpleLf("l_vk", CU.VIKING_SCAN, CU.VIKING_WRITE_TO_T55XX, CU.VIKING_GET_EMU_ID, CU.VIKING_SET_EMU_ID, "l_vk_id", 4, 170);
+simpleLf("l_pac", CU.PAC_SCAN, CU.PAC_WRITE_TO_T55XX, CU.PAC_GET_EMU_ID, CU.PAC_SET_EMU_ID, "l_pac_id", 8, 150);
+simpleLf("l_jb", CU.JABLOTRON_SCAN, CU.JABLOTRON_WRITE_TO_T55XX, CU.JABLOTRON_GET_EMU_ID, CU.JABLOTRON_SET_EMU_ID, "l_jb_id", 5, 180);
+simpleLf("l_in", CU.INDALA_SCAN, CU.INDALA_WRITE_TO_T55XX, CU.INDALA_GET_EMU_ID, CU.INDALA_SET_EMU_ID, "l_in_id", 8, 311);
+simpleLf("l_id", null, CU.IDTECK_WRITE_TO_T55XX, CU.IDTECK_GET_EMU_ID, CU.IDTECK_SET_EMU_ID, "l_id_id", 8, 310);
 
 const lFx = $("l_fxResult");
 wire("l_fx_scan", lFx, async () => {
@@ -1375,7 +1375,7 @@ wire("l_fx_scan", lFx, async () => {
   if(f.status!==0x40){ showResult(lFx,"No tag: "+stname(f.status)); return; }
   const type=(f.data[0]<<8)|f.data[1], frame=f.data.slice(2,15);
   $("l_fx_data").value = bhex(frame);
-  showResult(lFx, "Tag type "+type+" · frame "+bhex(frame), "ok");
+  showResult(lFx, lfDecodeLines(type, frame).join("\n"), "ok");
 });
 wire("l_fx_write", lFx, async () => {
   const data = hexBytes($("l_fx_data").value,13);

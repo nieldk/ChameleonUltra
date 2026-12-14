@@ -2351,16 +2351,263 @@ emv.command("load", "Load EMV APDU responses into the HF14A_4 slot for autonomou
    registered; see the removal note further down for why. */
 const lf = ROOT.subgroup("lf", "Low Frequency commands");
 
-// Reduced port of LFSearch (cli_lf.py): the real command decodes each tag
-// type's id into its own fields (EM410x, HID, IDTECK, FDXB, PAC, Indala,
-// ioProx...); that per-type table is the same one `hf 14a info` left out.
-// This prints the raw type + id instead, same as this page's own LF tab.
-lf.command("search", "Search for any supported LF tag -- tries every decoder in turn and reports the first match (reduced: raw type/id, not per-type decoded)", [], async () => {
-  await needReader();
+/* ================= pm3-style LF output (port of lf_info.py) ================= */
+function em410xLines(idb){
+  const i = idb.slice(0,5).reduce((a,b)=>(a<<8n)|BigInt(b), 0n);
+  let u = 0n;
+  for(let m=5n;m>0n;m--) for(let b=0n;b<8n;b++) u = (u<<1n) | ((i>>(b+(m-1n)*8n))&1n);
+  let zk = ""; for(let s=36n;s>=0n;s-=4n) zk += String((u>>s)&0xFn).padStart(2,"0");
+  const lo24 = i&0xFFFFFFn, lo16 = i&0xFFFFn, hi = i>>32n;
+  const paxton = ((hi<<24n)|lo24) + 0x143E00n;
+  const a = []; for(let k=0n;k<24n;k++) a.push((lo24>>k)&1n);
+  let p1 = 0n;
+  for(const [src,dst] of [[23,21],[22,23],[21,20],[20,22],[19,18],[18,16],[17,19],[16,17],[15,13],[14,15],
+      [13,12],[12,14],[11,6],[10,2],[9,7],[8,1],[7,0],[6,8],[5,11],[4,3],[3,10],[2,4],[1,5],[0,9]])
+    p1 |= a[src]<<BigInt(dst);
+  const s1 = lo16, s2 = (i>>16n)&0x7Fn, s3 = i&0x7FFFFFn;
+  const d = (v,w) => v.toString().padStart(w,"0"), H = v => v.toString(16).toUpperCase();
+  return [
+    "EM 410x ID "+H(i).padStart(10,"0"),
+    "-------- Possible de-scramble patterns ---------",
+    "Unique TAG ID      : "+H(u).padStart(10,"0"),
+    "HoneyWell IdentKey",
+    "    DEZ 8          : "+d(lo24,8),
+    "    DEZ 10         : "+d(i&0xFFFFFFFFn,10),
+    "    DEZ 5.5        : "+d((i>>16n)&0xFFFFn,5)+"."+d(lo16,5),
+    "    DEZ 3.5A       : "+d(hi,3)+"."+d(lo16,5),
+    "    DEZ 3.5B       : "+d((i&0xFF000000n)>>24n,3)+"."+d(lo16,5),
+    "    DEZ 3.5C       : "+d((i&0xFF0000n)>>16n,3)+"."+d(lo16,5),
+    "    DEZ 14/IK2     : "+d(i,14),
+    "    DEZ 15/IK3     : "+d(u,15),
+    "    DEZ 20/ZK      : "+zk,
+    "",
+    "Other              : "+d(lo16,5)+"_"+d((i>>16n)&0xFFn,3)+"_"+d(lo24,8),
+    "Pattern Paxton     : "+paxton+" [0x"+H(paxton)+"]",
+    "Pattern 1          : "+p1+" [0x"+H(p1)+"]",
+    "Pattern Sebury     : "+s1+" "+s2+" "+s3+"  [0x"+H(s1)+" 0x"+H(s2)+" 0x"+H(s3)+"]",
+    "VD / ID            : "+d(hi&0xFFFFn,3)+" / "+d(i&0xFFFFFFFFn,10),
+    "Pattern ELECTRA    : "+((i>>24n)&0xFFFFn)+" "+lo24,
+    "------------------------------------------------",
+  ];
+}
+// CRC: 9-bit groups (8 data + stop), 0xFF - sum(groups 1..5)
+function ioproxLine(ver, fc, cn, raw8){
+  const bits = []; for(const b of raw8) for(let k=7;k>=0;k--) bits.push((b>>k)&1);
+  const grp = (s,n) => bits.slice(s,s+n).reduce((a,b)=>(a<<1)|b,0);
+  let sum = 0; for(let g=1;g<=5;g++) sum += grp(9*g,8);
+  const calc = 0xFF - (sum&0xFF), crc = grp(54,8);
+  const h2 = v => v.toString(16).toUpperCase().padStart(2,"0");
+  const st = crc===calc ? "( ok )" : "( fail ) 0x"+h2(crc)+" != 0x"+h2(calc);
+  return "IO Prox - XSF("+String(ver).padStart(2,"0")+")"+fc.toString(16).padStart(2,"0")+":"+String(cn).padStart(5,"0")+", Raw: "+bhex(raw8)+" "+st;
+}
+function fdxbCrc16(data){ // reflected 0x8408, init 0
+  let crc = 0;
+  for(const byte of data){ crc ^= byte; for(let k=0;k<8;k++) crc = (crc&1) ? (crc>>1)^0x8408 : crc>>1; }
+  return crc&0xFFFF;
+}
+function fdxbCountryName(code){
+  if(code<0 || code>0x3FF) return "invalid";
+  if(code===999) return "test transponder";
+  if(code===900) return "ICAR shared manufacturer code";
+  if(code>=901 && code<=998) return "ICAR manufacturer code";
+  if(code>=1000) return "unassigned";
+  return ISO3166_NUMERIC[code] || "unknown country code";
+}
+function fdxbLines(frame){
+  frame = Array.from(frame).slice(0,13);
+  const le = (s,e) => frame.slice(s,e).reduceRight((a,b)=>(a<<8n)|BigInt(b), 0n);
+  const v = le(0,8);
+  const national = v & ((1n<<38n)-1n), country = Number((v>>38n)&0x3FFn);
+  const dataBlk = Number((v>>48n)&1n), rudi = Number((v>>49n)&1n), reserved = Number((v>>50n)&0x1Fn);
+  const user = Number((v>>55n)&0x1Fn), repl = Number((v>>60n)&7n), animal = Number((v>>63n)&1n);
+  const crc = Number(le(8,10)), ext = Number(le(10,13));
+  const crcOk = crc===fdxbCrc16(frame.slice(0,8));
+  const yes = (b,s="") => b ? "True"+s : "False";
+  const nat = national.toString().padStart(12,"0"), cc = String(country).padStart(3,"0");
+  const out = [
+    "FDX-B / ISO 11784/5 Animal",
+    "Animal ID......... "+cc+"-"+nat,
+    "National Code..... "+nat+" ( 0x"+national.toString(16).toUpperCase()+" )",
+    "Country Code...... "+cc+" - "+fdxbCountryName(country),
+    "Reserved/RFU...... "+reserved+" (0x"+reserved.toString(16).toUpperCase().padStart(4,"0")+")",
+    "Animal bit set?... "+yes(animal),
+    "Data block?....... "+yes(dataBlk)+"  ( 0x"+ext.toString(16).toUpperCase()+" )",
+    "RUDI bit?......... "+yes(rudi," ( advanced transponder )"),
+    ("User Info?........ "+user+" "+(user===0?"( RFU )":"")).trimEnd(),
+    ("Replacement No?... "+repl+" "+(repl===0?"( RFU )":"")).trimEnd(),
+    "CRC-16............ 0x"+crc.toString(16).toUpperCase().padStart(4,"0")+" ( "+(crcOk?"ok":"fail")+" )",
+    "Raw............... "+bhex(frame),
+  ];
+  const temp = ext&0xFF, par = (ext>>8)&1;
+  let pop = 0; for(let t=temp;t;t>>=1) pop += t&1;
+  if(par === ((pop&1)?0:1) && !(ext&0xE00)){
+    const f = 74 + temp*0.2;
+    out.push("", "Bio-Thermo detected", "  temperature... "+f.toFixed(1)+" F / "+((f-32)/1.8).toFixed(1)+" C");
+  }
+  return out;
+}
+function idteckLine(frame){
+  frame = Array.from(frame).slice(0,8);
+  const lo3 = (frame[5]<<16)|(frame[6]<<8)|frame[7], chk = frame[4];
+  const exp = ((lo3>>16)+(lo3>>8)+lo3)&0xFF;
+  const cid = ((lo3>>16)&0xFF) | (((lo3>>8)&0xFF)<<8) | ((lo3&0xFF)<<16);
+  return "IDTECK Tag Found: Card ID "+cid+" ( 0x"+cid.toString(16).toUpperCase().padStart(6,"0")+" ) Raw: "+
+    bhex(frame).toUpperCase()+"  chksum 0x"+chk.toString(16).toUpperCase().padStart(2,"0")+" ( "+(chk===exp?"ok":"fail")+" )";
+}
+// HIDFormat -> [fc, cn, il, oem] maxima (cli_lf.py LFHIDIdArgsUnit.check_limits)
+const HID_LIMITS = {
+  H10301:[0xFF,0xFFFF,0,0], IND26:[0xFFF,0xFFF,0,0], IND27:[0x1FFF,0x3FFF,0,0], INDASC27:[0x1FFF,0x3FFF,0,0],
+  TECOM27:[0x7FF,0xFFFF,0,0], W2804:[0xFF,0x7FFF,0,0], IND29:[0x1FFF,0xFFFF,0,0], ATSW30:[0xFFF,0xFFFF,0,0],
+  ADT31:[0xF,0x7FFFFF,0,0], HCP32:[0,0x3FFF,0,0], HPP32:[0xFFF,0x7FFFF,0,0], KASTLE:[0xFF,0xFFFF,0x1F,0],
+  KANTECH:[0xFF,0xFFFF,0,0], WIE32:[0xFFF,0xFFFF,0,0], D10202:[0x7F,0xFFFFFF,0,0], H10306:[0xFFFF,0xFFFF,0,0],
+  N10002:[0xFFFF,0xFFFF,0,0], OPTUS34:[0x3FF,0xFFFF,0,0], SMP34:[0x3FF,0xFFFF,0x7,0], BQT34:[0xFF,0xFFFFFF,0,0],
+  C1K35S:[0xFFF,0xFFFFF,0,0], C15001:[0xFF,0xFFFF,0,0x3FF], S12906:[0xFF,0xFFFFFF,0x3,0], ACTPHID:[0xFF,0xFFFFFF,0,0x3FF],
+  SIE36:[0x3FFFF,0xFFFF,0,0], H10320:[0,99999999,0,0], H10302:[0,0x7FFFFFFFF,0,0], H10304:[0xFFFF,0x7FFFF,0,0],
+  P10004:[0x1FFF,0x3FFFF,0,0], HGEN37:[0,0xFFFFFFFF,0,0], MDI37:[0xF,0x1FFFFFFF,0,0],
+};
+function hidCheckLimits(name, fc, cn, il, oem){
+  const l = HID_LIMITS[name]; if(!l) return;
+  if(fc>l[0]) throw new ArgError(name+": Facility Code must between 0 to "+l[0]);
+  if(cn>l[1]) throw new ArgError(name+": Card Number must between 0 to "+l[1]);
+  if(il>l[2]) throw new ArgError(name+": Issue Level must between 0 to "+l[2]);
+  if(oem>l[3]) throw new ArgError(name+": OEM must between 0 to "+l[3]);
+}
+function hidIdBytes(format, fc, cn, il, oem){
+  return [format, ...u32be(fc), Math.floor(cn/0x100000000)&0xFF, ...u32be(cn>>>0), il&0xFF, (oem>>8)&0xFF, oem&0xFF];
+}
+function hidLines(d){
+  const fc = (d[1]<<24|d[2]<<16|d[3]<<8|d[4])>>>0, cn = d[5]*0x100000000 + ((d[6]<<24|d[7]<<16|d[8]<<8|d[9])>>>0);
+  const il = d[10], oem = (d[11]<<8)|d[12];
+  const lines = ["HIDProx/"+(HID_FORMAT_BY_VALUE[d[0]]||d[0])];
+  if(fc>0) lines.push(" FC: "+fc);
+  if(il>0) lines.push(" IL: "+il);
+  if(oem>0) lines.push(" OEM: "+oem);
+  lines.push(" CN: "+cn);
+  return lines;
+}
+function intArg(v, name){
+  if(v===undefined) return undefined;
+  if(!/^\d+$/.test(String(v))) throw new ArgError(name+" must be an integer");
+  return Number(v);
+}
+
+// Per-type LF id decode, shared by `lf search` and the LF tab.
+function lfDecodeLines(type, id){
+  id = Array.from(id); const T = TAG_TYPE_BY_NAME;
+  if(type===T.HIDProx) return hidLines(id);
+  if(type===T.IDTECK && id.length===8) return [idteckLine(id)];
+  if(type===T.FDXB && id.length>=13) return fdxbLines(id);
+  if(type===T.EM410X_ELECTRA && id.length===13)
+    return [...em410xLines(id), "Electra epilogue   : "+bhex(id.slice(5)).toUpperCase()];
+  if(type===T.PAC && id.length===8){
+    const ascii = id.map(b => (b>=0x20&&b<0x7F) ? String.fromCharCode(b) : ".").join("");
+    return [" PAC/Stanley - CN: "+ascii+" | Raw: "+bhex(pacEncodeRaw(id)).toUpperCase()];
+  }
+  if(type===T.Indala && id.length===8){ const [fc,cn] = indalaDecodeRaw(id); return indalaLines(id, fc, cn); }
+  if([T.EM410X,T.EM410X_16,T.EM410X_32,T.EM410X_64].includes(type) && id.length===5) return em410xLines(id);
+  if(type===T.Viking && id.length===4)
+    return ["Viking - Card "+bhex(id).toUpperCase()+", Raw: "+bhex(vikingRaw(id)).toUpperCase()];
+  if(type===T.Jablotron && id.length===5)
+    return ["Jablotron - Card: "+jablotronCardId(id)+", Raw: "+bhex(jablotronRaw(id)).toUpperCase(), "Printed: "+jablotronPrinted(id)];
+  if(type===T.ioProx && id.length>=12) return [ioproxLine(id[0], id[1], (id[2]<<8)|id[3], id.slice(4,12))];
+  return [tagTypeName(type)+": "+bhex(id)];
+}
+
+
+/* ===== chip type check after `lf search` (port of _lf_check_chiptype, cli_lf.py) ===== */
+function t55AmplitudeHalfbits(samples, rf){
+  const n = samples.length;
+  if(n < 96) return [];
+  let lo = 255, hi = 0; for(const v of samples){ if(v<lo) lo=v; if(v>hi) hi=v; }
+  if(hi - lo < 8) return [];
+  const thr = (lo + hi) / 2, b = Array.from(samples, v => v >= thr ? 1 : 0);
+  const hbLen = Math.max(2, rf >> 1), win = Math.max(2, Math.floor(hbLen / 3)), tol = Math.floor(hbLen / 3);
+  const edges = []; for(let i=1;i<n;i++) if(b[i]!==b[i-1]) edges.push(i);
+  if(!edges.length) return [];
+  const hb = []; let pos = edges[0];
+  while(pos + hbLen <= n){
+    const c = pos + (hbLen >> 1), lo2 = Math.max(0, c-win), hi2 = Math.min(n, c+win+1);
+    let ones = 0; for(let i=lo2;i<hi2;i++) ones += b[i];
+    hb.push(ones*2 >= hi2-lo2 ? 1 : 0);
+    const nb = pos + hbLen; let best = nb, bd = tol+1;
+    for(const e of edges){ const d = Math.abs(e-nb); if(d <= tol && d < bd){ best = e; bd = d; } }
+    pos = best;
+  }
+  return hb;
+}
+function t55ManchesterDecode(hb, off){
+  let bits = "", viol = 0, i = off;
+  while(i + 1 < hb.length){
+    const a = hb[i], d = hb[i+1];
+    if(a===1 && d===0){ bits += "1"; i += 2; }
+    else if(a===0 && d===1){ bits += "0"; i += 2; }
+    else { viol++; i++; }
+  }
+  return [bits, viol];
+}
+function t55AmplitudeBits(samples, rf){
+  const hb = t55AmplitudeHalfbits(samples, rf);
+  if(!hb.length) return "";
+  const [s0,v0] = t55ManchesterDecode(hb,0), [s1,v1] = t55ManchesterDecode(hb,1);
+  return v0 <= v1 ? s0 : s1;
+}
+// pm3 t55xx_trace_mfc[]: Atmel, Silicon Craft, Tendyron
+const T55_TRACE_MFC = [0x15, 0x39, 0x65];
+// ACL 0xE0 + MFC, repeating every 32 or 64 bits; a single hit counts if the
+// stream is periodic at 32/64 (a 2048 sample capture at RF/32 is 64 bits).
+function t55TraceMatch(bits){
+  const inv = bits.replace(/[01]/g, c => c==="0" ? "1" : "0"), n = bits.length;
+  for(const s of [bits, inv]) for(const mfc of T55_TRACE_MFC){
+    const pre = "11100000"+mfc.toString(2).padStart(8,"0"), i = s.indexOf(pre);
+    if(i < 0) continue;
+    if([32,64].includes(s.indexOf(pre, i+1) - i)) return true;
+    for(const p of [32,64]){
+      if(n - p < 16) continue;
+      let k = 0; while(k < n-p && s[k]===s[k+p]) k++;
+      if(k === n-p) return true;
+    }
+  }
+  return false;
+}
+// LF_T55XX_READ, page 1 block 1, no password. mode 0 = demod bits, 2 = SAADC.
+async function t55ReadP1(rf, mode, modulation){
+  const max = mode===2 ? 2048 : 320;
+  const f = await request(CU.LF_T55XX_READ, [1, 1, 0, 0,0,0,0, rf, mode, modulation, 1, ...u16be(max), 0]);
+  if(!OK_STATUSES.has(f.status) || f.data.length < 2) return "";
+  const n = (f.data[0]<<8)|f.data[1], body = f.data.slice(2);
+  if(mode===2) return n ? t55AmplitudeBits(Array.from(body.slice(0,n)), rf) : "";
+  let s = ""; for(let i=0;i<n;i++) s += (body[i>>3]>>(7-(i&7)))&1;
+  return s;
+}
+// pm3 tryDetectP1(); Manchester and biphase only, FSK/PSK/NRZ tags are missed.
+async function t55TryDetectP1(rates){
+  for(const rf of rates) for(const mod of [0,1]){
+    const srcs = [await t55ReadP1(rf, 0, mod)];
+    if(mod===0 && rf<=32) srcs.push(await t55ReadP1(rf, 2, 0));
+    if(srcs.some(b => b && t55TraceMatch(b))) return true;
+  }
+  return false;
+}
+// T5577 rates this firmware clones each type at (t55xx.h), Manchester/biphase only.
+const T55_CLONE_RATE = {100:64, 101:64, 102:64, 103:64, 104:64, 170:32, 180:64, 105:32};
+async function lfCheckChiptype(rates){ // pm3 check_chiptype()
+  const em = await request(CU.EM4X05_SCAN, [0,0,0,0]);
+  if(OK_STATUSES.has(em.status)) return ["Chipset... EM4x05 / EM4x69", "Hint: Try `lf em 4x05` commands"];
+  if(await t55TryDetectP1(rates)) return ["Chipset... T55xx", "Hint: Try `lf t55xx` commands"];
+  return null;
+}
+async function lfSearchLines(){
   const f = await request(CU.LF_SEARCH);
-  if(!OK_STATUSES.has(f.status)) return ["No known LF tag found"];
-  const type = (f.data[0]<<8)|f.data[1];
-  return ["- "+tagTypeName(type)+" : "+bhex(f.data.slice(2))];
+  if(!OK_STATUSES.has(f.status)) return (await lfCheckChiptype([32,64,50,40])) || ["No known LF tag found"];
+  const type = (f.data[0]<<8)|f.data[1], rf = T55_CLONE_RATE[type];
+  const lines = lfDecodeLines(type, f.data.slice(2));
+  return rf ? [...lines, ...((await lfCheckChiptype([rf])) || [])] : lines;
+}
+
+// Port of LFSearch (cli_lf.py).
+lf.command("search", "Search for any supported LF tag -- tries every decoder in turn and reports the first match", [], async () => {
+  await needReader();
+  return lfSearchLines();
 });
 
 /* ================= lf pyramid (port of LFPyramidRead / pyramid_decode, cli_lf.py) ================= */
@@ -2567,8 +2814,9 @@ lfEm410x.command("read", "Scan em410x tag and print id", [], async () => {
   const f = await request(CU.EM410X_SCAN);
   if(!OK_STATUSES.has(f.status)) return ["No tag: "+stname(f.status)];
   const type = (f.data[0]<<8)|f.data[1];
-  const id = f.data.slice(2);
-  return ["- "+(type===104?"Electra":"EM410x")+" id: "+bhex(id)];
+  const id = Array.from(f.data.slice(2));
+  if(id.length===5) return em410xLines(id);
+  return [tagTypeName(type)+": "+bhex(id)];
 });
 lfEm410x.command("write", "Write em410x id to t55xx", [
   {names:["--id"], takesValue:true, dest:"id", required:true},
@@ -2644,8 +2892,8 @@ lfHidProx.command("write", "Write hidprox card data to t55xx", [
   const il = a.il!==undefined ? Number(a.il) : 0;
   const oem = a.oem!==undefined ? Number(a.oem) : 0;
   const cn = Number(a.cn);
-  const cnHi = Math.floor(cn / 0x100000000), cnLo = cn >>> 0;
-  const id = [format, ...u32be(fc), cnHi&0xFF, ...u32be(cnLo), il&0xFF, (oem>>8)&0xFF, oem&0xFF];
+  hidCheckLimits(a.format, fc, cn, il, oem);
+  const id = hidIdBytes(format, fc, cn, il, oem);
   okOrThrow(await request(CU.HIDPROX_WRITE_TO_T55XX, t55xxPayload(id)));
   const lines = ["HIDProx/"+a.format];
   if(fc>0) lines.push(" FC: "+fc);
@@ -2668,8 +2916,9 @@ lfHidProx.command("econfig", "Set/get the emulated hidprox card id (in the activ
     const lines = warn ? [warn] : [];
     const format = a.format ? HID_FORMAT_BY_NAME[a.format] : HID_FORMAT_BY_NAME.H10301;
     const fc = a.fc!==undefined ? Number(a.fc) : 0, il = a.il!==undefined ? Number(a.il) : 0, oem = a.oem!==undefined ? Number(a.oem) : 0;
-    const cn = Number(a.cn), cnHi = Math.floor(cn / 0x100000000), cnLo = cn >>> 0;
-    const id = [format, ...u32be(fc), cnHi&0xFF, ...u32be(cnLo), il&0xFF, (oem>>8)&0xFF, oem&0xFF];
+    const cn = Number(a.cn);
+    hidCheckLimits(HID_FORMAT_BY_VALUE[format], fc, cn, il, oem);
+    const id = hidIdBytes(format, fc, cn, il, oem);
     okOrThrow(await request(CU.HIDPROX_SET_EMU_ID, id));
     lines.push(" - SET hidprox tag id success.");
     return lines;
@@ -3309,7 +3558,7 @@ lfIoprox.command("read", "Scan ioProx tag and print version, facility, card numb
   if(!OK_STATUSES.has(f.status)) return ["No tag: "+stname(f.status)];
   const d = f.data, ver=d[0], fc=d[1], cn=(d[2]<<8)|d[3], raw8=d.slice(4,12);
   return [
-    "IO Prox - XSF("+String(ver).padStart(2,"0")+")"+fc.toString(16).padStart(2,"0")+":"+String(cn).padStart(5,"0")+", Raw: "+bhex(raw8),
+    ioproxLine(ver, fc, cn, raw8),
     "   Facility: "+fc+" [0x"+fc.toString(16).padStart(2,"0").toUpperCase()+"]",
   ];
 });
@@ -3376,8 +3625,86 @@ lfIoprox.command("econfig", "Set/get emulated ioProx card id (in the active slot
     "   ID: "+cn, "   Raw: "+bhex(raw8).toUpperCase()];
 });
 
-// lf clone / lf sniff -- no equivalent anywhere on this page -- not
-// registered. standalone -- ported as the page's own Standalone tab, not
+
+// Port of LFT55xxClone (cli_lf.py).
+const LF_CLONE_TYPES = ["em410x","electra","hid","ioprox","pac","viking","idteck"];
+lf.command("clone", "Clone a LF card ID onto a blank T55xx tag ("+LF_CLONE_TYPES.join(", ")+")", [
+  {names:["-t","--type"], takesValue:true, dest:"type", required:true, choices:LF_CLONE_TYPES},
+  {names:["--id"], takesValue:true, dest:"id"},
+  {names:["-f","--format"], takesValue:true, dest:"format", choices:Object.keys(HID_FORMAT_BY_NAME)},
+  {names:["--fc"], takesValue:true, dest:"fc"},
+  {names:["--cn"], takesValue:true, dest:"cn"},
+  {names:["--il"], takesValue:true, dest:"il"},
+  {names:["--oem"], takesValue:true, dest:"oem"},
+  {names:["--ver"], takesValue:true, dest:"ver"},
+  {names:["--raw8"], takesValue:true, dest:"raw8"},
+], async (a) => {
+  await needReader();
+  if(okOrThrow(await request(CU.GET_DEVICE_MODEL)).data[0] !== 0)
+    return [" - Error: LF clone requires Chameleon Ultra. Lite has no LF writer."];
+  const t = a.type;
+  const fc = intArg(a.fc,"--fc"), cn = intArg(a.cn,"--cn"), il = intArg(a.il,"--il"), oem = intArg(a.oem,"--oem"), ver = intArg(a.ver,"--ver");
+
+  if(t==="em410x" || t==="electra"){
+    if(a.id===undefined) throw new ArgError("--id is required for em410x / electra");
+    const n = t==="em410x" ? 10 : 26;
+    if(!new RegExp("^[0-9a-fA-F]{"+n+"}$").test(a.id)) throw new ArgError("--id must be exactly "+n+" hex characters for "+t);
+    const cmd = t==="em410x" ? CU.EM410X_WRITE_TO_T55XX : CU.EM410X_ELECTRA_WRITE_TO_T55XX;
+    okOrThrow(await request(cmd, t55xxPayload(hexBytes(a.id))));
+    return [" - "+(t==="electra"?"EM410x Electra":"EM410x")+" ID cloned to T55xx: "+a.id.toUpperCase()];
+  }
+  if(t==="hid"){
+    if(a.format===undefined) throw new ArgError("-f/--format is required for hid");
+    if(cn===undefined) throw new ArgError("--cn is required for hid");
+    const f0 = fc ?? 0, i0 = il ?? 0, o0 = oem ?? 0;
+    hidCheckLimits(a.format, f0, cn, i0, o0);
+    okOrThrow(await request(CU.HIDPROX_WRITE_TO_T55XX, t55xxPayload(hidIdBytes(HID_FORMAT_BY_NAME[a.format], f0, cn, i0, o0))));
+    const out = [" - HID Prox cloned to T55xx", "   Format : "+a.format];
+    if(f0) out.push("   FC     : "+f0);
+    if(i0) out.push("   IL     : "+i0);
+    if(o0) out.push("   OEM    : "+o0);
+    out.push("   CN     : "+cn);
+    return out;
+  }
+  if(t==="ioprox"){
+    let resp;
+    if(a.raw8!==undefined){
+      if(!/^[0-9a-fA-F]{16}$/.test(a.raw8)) throw new ArgError("raw8 must be 16 hex chars (8 bytes)");
+      resp = okOrThrow(await request(CU.IOPROX_DECODE_RAW, hexBytes(a.raw8)));
+    } else {
+      resp = okOrThrow(await request(CU.IOPROX_COMPOSE_ID, [(ver??1)&0xFF, (fc??0)&0xFF, ...u16be(cn??0)]));
+    }
+    const d = resp.data, v = d[0], f1 = d[1], c1 = (d[2]<<8)|d[3], raw8 = d.slice(4,12);
+    okOrThrow(await request(CU.IOPROX_WRITE_TO_T55XX, t55xxPayload([v, f1, ...u16be(c1), ...raw8, 0,0,0,0])));
+    return [" - ioProx cloned to T55xx", "   Ver    : "+v,
+      "   FC     : "+f1+" [0x"+f1.toString(16).toUpperCase().padStart(2,"0")+"]",
+      "   CN     : "+c1, "   Raw8   : "+bhex(raw8).toUpperCase()];
+  }
+  if(t==="pac"){
+    if(a.id===undefined) throw new ArgError("--id is required for pac (8 ASCII characters)");
+    if(a.id.length!==8) throw new ArgError("--id must be exactly 8 ASCII characters for pac");
+    const id = Array.from(a.id, c => c.charCodeAt(0));
+    if(id.some(b => b>0x7F)) throw new ArgError("--id must be ASCII for pac");
+    okOrThrow(await request(CU.PAC_WRITE_TO_T55XX, t55xxPayload(id)));
+    return [" - PAC/Stanley ID cloned to T55xx: "+a.id];
+  }
+  if(t==="viking"){
+    if(a.id===undefined) throw new ArgError("--id is required for viking");
+    if(!/^[0-9a-fA-F]{8}$/.test(a.id)) throw new ArgError("--id must be exactly 8 hex characters for viking");
+    okOrThrow(await request(CU.VIKING_WRITE_TO_T55XX, t55xxPayload(hexBytes(a.id))));
+    return [" - Viking ID cloned to T55xx: "+a.id.toUpperCase()];
+  }
+  // idteck
+  if(a.id===undefined) throw new ArgError("--id is required for idteck (8 or 16 hex)");
+  let idHex;
+  if(/^[0-9a-fA-F]{16}$/.test(a.id)) idHex = a.id;
+  else if(/^[0-9a-fA-F]{8}$/.test(a.id)) idHex = "4944544B"+a.id;
+  else throw new ArgError("--id must be 8 or 16 hex characters for idteck");
+  okOrThrow(await request(CU.IDTECK_WRITE_TO_T55XX, t55xxPayload(hexBytes(idHex))));
+  return [" - IDTECK frame cloned to T55xx: "+idHex.toUpperCase()];
+});
+
+// standalone -- ported as the page's own Standalone tab, not
 // through this terminal -- not registered. data (PM3 waveform analysis;
 // this page has no waveform capture) -- not registered.
 
