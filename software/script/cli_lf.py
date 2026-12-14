@@ -749,6 +749,20 @@ def _t55_try_detect_p1(cmd, rates):
     return False
 
 
+def _t55_try_detect_b0(cmd, rates):
+    """Block 0 config lock, as `lf t55xx detect`: covers tags whose page 1 trace
+    block has no known preamble. No password."""
+    for rf in rates:
+        for modcode, want in ((0, (8,)), (1, (16, 24))):
+            try:
+                srcs = _t55_detect_sources(cmd, rf, None, modcode)
+            except UnexpectedResponseError:
+                continue
+            if any(_t55_lock_config(b, rf, want) for b in srcs):
+                return True
+    return False
+
+
 # T5577 rates this firmware clones each type at, Manchester/biphase only
 # (t55xx.h); FSK/PSK/NRZ types have no entry.
 _T55_CLONE_RATE = {
@@ -768,7 +782,7 @@ def _lf_check_chiptype(cmd, rates):
         return True
     except UnexpectedResponseError:
         pass
-    if _t55_try_detect_p1(cmd, rates):
+    if _t55_try_detect_p1(cmd, rates) or _t55_try_detect_b0(cmd, rates):
         print(f"Chipset... {color_string((CG, 'T55xx'))}")
         print("Hint: Try `lf t55xx` commands")
         return True

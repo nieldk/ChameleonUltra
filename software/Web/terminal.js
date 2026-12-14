@@ -2569,10 +2569,10 @@ function t55TraceMatch(bits){
   }
   return false;
 }
-// LF_T55XX_READ, page 1 block 1, no password. mode 0 = demod bits, 2 = SAADC.
-async function t55ReadP1(rf, mode, modulation){
+// LF_T55XX_READ, no password. mode 0 = demod bits, 2 = SAADC.
+async function t55Read(block, page1, rf, mode, modulation){
   const max = mode===2 ? 2048 : 320;
-  const f = await request(CU.LF_T55XX_READ, [1, 1, 0, 0,0,0,0, rf, mode, modulation, 1, ...u16be(max), 0]);
+  const f = await request(CU.LF_T55XX_READ, [block, page1, 0, 0,0,0,0, rf, mode, modulation, 1, ...u16be(max), 0]);
   if(!OK_STATUSES.has(f.status) || f.data.length < 2) return "";
   const n = (f.data[0]<<8)|f.data[1], body = f.data.slice(2);
   if(mode===2) return n ? t55AmplitudeBits(Array.from(body.slice(0,n)), rf) : "";
@@ -2582,9 +2582,31 @@ async function t55ReadP1(rf, mode, modulation){
 // pm3 tryDetectP1(); Manchester and biphase only, FSK/PSK/NRZ tags are missed.
 async function t55TryDetectP1(rates){
   for(const rf of rates) for(const mod of [0,1]){
-    const srcs = [await t55ReadP1(rf, 0, mod)];
-    if(mod===0 && rf<=32) srcs.push(await t55ReadP1(rf, 2, 0));
+    const srcs = [await t55Read(1, 1, rf, 0, mod)];
+    if(mod===0 && rf<=32) srcs.push(await t55Read(1, 1, rf, 2, 0));
     if(srcs.some(b => b && t55TraceMatch(b))) return true;
+  }
+  return false;
+}
+// Block 0 config lock, as `lf t55xx detect` (_t55_lock_config, cli_lf.py): a 32-bit
+// window that repeats and parses to a non-extended config at this rate and modulation.
+const T55_BITRATE = [8, 16, 32, 40, 50, 64, 100, 128];
+function t55LockConfig(bits, rf, wantMods){
+  const n = bits.length;
+  for(let i=0;i<n-64;i++) for(const inv of [0,1]){
+    let seg = bits.slice(i,i+32), nxt = bits.slice(i+32,i+64);
+    if(inv){ seg = seg.replace(/[01]/g, c => c==="0"?"1":"0"); nxt = nxt.replace(/[01]/g, c => c==="0"?"1":"0"); }
+    if(seg !== nxt) continue;
+    const b0 = parseInt(seg, 2);
+    if(!((b0>>>17)&1) && T55_BITRATE[(b0>>>18)&7]===rf && wantMods.includes((b0>>>12)&0x1F) && ((b0>>>5)&7) >= 1) return true;
+  }
+  return false;
+}
+async function t55TryDetectB0(rates){
+  for(const rf of rates) for(const [mod, want] of [[0,[8]], [1,[16,24]]]){
+    const srcs = [await t55Read(0, 0, rf, 0, mod)];
+    if(mod===0) srcs.push(await t55Read(0, 0, rf, 2, 0));
+    if(srcs.some(b => b && t55LockConfig(b, rf, want))) return true;
   }
   return false;
 }
@@ -2593,7 +2615,7 @@ const T55_CLONE_RATE = {100:64, 101:64, 102:64, 103:64, 104:64, 170:32, 180:64, 
 async function lfCheckChiptype(rates){ // pm3 check_chiptype()
   const em = await request(CU.EM4X05_SCAN, [0,0,0,0]);
   if(OK_STATUSES.has(em.status)) return ["Chipset... EM4x05 / EM4x69", "Hint: Try `lf em 4x05` commands"];
-  if(await t55TryDetectP1(rates)) return ["Chipset... T55xx", "Hint: Try `lf t55xx` commands"];
+  if(await t55TryDetectP1(rates) || await t55TryDetectB0(rates)) return ["Chipset... T55xx", "Hint: Try `lf t55xx` commands"];
   return null;
 }
 async function lfSearchLines(){
