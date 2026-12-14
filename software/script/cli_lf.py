@@ -2549,7 +2549,7 @@ class LFIOProxWriteT55xx(LFIOProxIdArgsUnit, ReaderRequiredUnit):
             raw8 = self.parse_raw8(args.raw8)
             ver, fc, cn, raw8, *futureuse = self.cmd.ioprox_decode_raw(raw8)
         else:
-            res = self.cmd.ioprox_compose_id(args.ver, args.fc, args.cn)
+            res = self.cmd.ioprox_compose_id(ver, fc, cn)
             raw8 = res[3]
 
         payload16 = struct.pack(">BBH8s4x", ver & 0xFF, fc & 0xFF, cn & 0xFFFF, raw8)
@@ -2600,7 +2600,7 @@ class LFIOProxEconfig(SlotIndexArgsAndGoUnit, LFIOProxIdArgsUnit):
                 raw8 = self.parse_raw8(args.raw8)
                 ver, fc, cn, raw8, *futureuse = self.cmd.ioprox_decode_raw(raw8)
             else:
-                res = self.cmd.ioprox_compose_id(args.ver, args.fc, args.cn)
+                res = self.cmd.ioprox_compose_id(ver, fc, cn)
                 raw8 = res[3]
 
             payload16 = struct.pack(
