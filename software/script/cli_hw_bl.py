@@ -6,6 +6,7 @@ import time
 import zlib
 
 import chameleon_dfu
+from chameleon_utils import ArgsParserError
 
 from cli_core import ArgumentParserNoExit, CC, DeviceRequiredUnit, _box, hw
 from chameleon_enum import Status
@@ -29,7 +30,7 @@ def _read_hex(path):
             continue
         raw = bytes.fromhex(line[1:])
         if sum(raw) & 0xFF:
-            raise SystemExit("Bad Intel HEX checksum")
+            raise ArgsParserError("Bad Intel HEX checksum")
         n, addr, typ = raw[0], (raw[1] << 8) | raw[2], raw[3]
         if typ == 4:
             upper = ((raw[4] << 8) | raw[5]) << 16
@@ -41,7 +42,7 @@ def _read_hex(path):
                 if BL_BASE <= a < BL_END:
                     mem[a] = b
     if not mem:
-        raise SystemExit("No data in 0xF3000-0xFE000 in the hex file")
+        raise ArgsParserError("No data in 0xF3000-0xFE000 in the hex file")
     size = max(mem) - BL_BASE + 1
     return bytes(mem.get(BL_BASE + i, 0xFF) for i in range(size))
 
@@ -79,12 +80,12 @@ class HWBlPush(DeviceRequiredUnit):
         try:
             chameleon_dfu.check_bl_vectors(data)
         except chameleon_dfu.DFUError as e:
-            raise SystemExit(f"Refusing: {e}")
+            raise ArgsParserError(f"Refusing: {e}")
         try:
             ident = chameleon_dfu.check_bl_identity(data, model)
         except chameleon_dfu.DFUError as e:
             if not args.force:
-                raise SystemExit(f"Refusing: {e}\nUse --force to write it anyway.")
+                raise ArgsParserError(f"Refusing: {e}\nUse --force to write it anyway.")
             print(f" - --force: writing it anyway ({e})")
             ident = None
         crc = zlib.crc32(data) & 0xFFFFFFFF
