@@ -10,8 +10,11 @@ from chameleon_enum import MfcKeyType, MfcValueBlockOperator
 
 CURRENT_VERSION_SETTINGS = 6
 
-new_key = b'\x20\x20\x66\x66'
-old_keys = [b'\x51\x24\x36\x48', b'\x19\x92\x04\x27']
+# T55xx clone password. Default 0 = no password (pm3-style open clone). old_keys
+# are the known passwords a previous clone may have set, tried so a locked tag
+# can still be rewritten (20206666 was this fork's old default).
+new_key = b'\x00\x00\x00\x00'
+old_keys = [b'\x20\x20\x66\x66', b'\x51\x24\x36\x48', b'\x19\x92\x04\x27']
 
 
 class ChameleonCMD:

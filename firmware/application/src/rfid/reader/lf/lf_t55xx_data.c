@@ -250,10 +250,13 @@ void t55xx_send_cmd(uint8_t opcode, uint32_t *passwd, uint8_t lock_bit, uint32_t
  * @param blks the blocks data to write
  * @param blk_count the number of blocks to write
  */
-void t55xx_write_data(uint32_t passwd, uint32_t *blks, uint8_t blk_count) {
-    // write control bits (blk0) & data (w/wo passwd)
+void t55xx_write_data(uint32_t *passwd, uint32_t *blks, uint8_t blk_count) {
+    // write control bits (blk0) & data. passwd NULL => open write only (no
+    // password frame), so an unprotected tag is not corrupted.
     for (uint8_t i = 0; i < blk_count; i++) {
-        t55xx_send_cmd(T5577_OPCODE_PAGE0, &passwd, 0, &blks[i], i);
+        if (passwd != NULL) {
+            t55xx_send_cmd(T5577_OPCODE_PAGE0, passwd, 0, &blks[i], i);
+        }
         t55xx_send_cmd(T5577_OPCODE_PAGE0, NULL, 0, &blks[i], i);
     }
     t55xx_send_cmd(T5577_OPCODE_RESET, NULL, 0, NULL, 0);

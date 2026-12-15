@@ -167,8 +167,22 @@ static uint8_t write_t55xx(uint32_t *blks, uint8_t blk_count, uint8_t *new_passw
     start_lf_125khz_radio();
     bsp_delay_ms(10);  // T5577 power-on delay (~3 ms typ) before the first downlink
 
-    try_reset_t55xx_passwd(passwd, old_passwds, old_passwd_count);
-    t55xx_write_data(passwd, blks, blk_count);
+    if (passwd == 0) {
+        // No password (pm3-style default): clear the config PWD bit so the tag
+        // stays unprotected, and never write block 7. A tag an earlier clone
+        // locked is still rewritable: write the PWD-clear config under each
+        // known old password, which clears the bit, then write all blocks open.
+        blks[0] &= ~T5577_PWD;
+        for (uint8_t i = 0; i < old_passwd_count; i++) {
+            uint32_t old_passwd = bytes_to_num(old_passwds + i * 4, 4);
+            t55xx_send_cmd(T5577_OPCODE_PAGE0, &old_passwd, 0, &blks[0], 0);
+        }
+        t55xx_send_cmd(T5577_OPCODE_RESET, NULL, 0, NULL, 0);
+        t55xx_write_data(NULL, blks, blk_count);
+    } else {
+        try_reset_t55xx_passwd(passwd, old_passwds, old_passwd_count);
+        t55xx_write_data(&passwd, blks, blk_count);
+    }
 
     stop_lf_125khz_radio();
 
