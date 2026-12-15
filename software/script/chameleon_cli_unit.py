@@ -463,6 +463,10 @@ class HWBootloaderVersion(DeviceRequiredUnit):
                 f"Version        {CY}{ver}{C0}",
                 f"Built with     {CY}GCC {info['gcc']}{C0}",
                 f"Features       {CY}{feats}{C0}",
+            ]
+            if info["device"] is not None:
+                lines.append(f"Device         {CY}{chameleon_dfu.DEVICE_NAMES.get(info['device'], info['device'])}{C0}")
+            lines += [
                 f"Image          {CY}0xF3000-0xFE000 ({0xB000:,} bytes), CRC32 0x{info['crc']:08X}{C0}",
                 f"Settings ctr   {CY}{counter}{C0}",
             ]
@@ -480,11 +484,14 @@ class HWBootloaderVersion(DeviceRequiredUnit):
         if len(data) < off + 64 + 4:
             return None
         magic, layout, size, version, features, gmaj, gmin, gpat, _ = struct.unpack("<IHHIIBBBB", data[off:off + 20])
-        if magic != 0x4E494C42 or layout != 1 or size != 64:
+        if magic != 0x4E494C42 or layout < 1 or size != 64:
             return None
         rev = data[off + 20:off + 44].split(b"\0")[0].decode("ascii", "replace")
         crc, = struct.unpack("<I", data[off + 64:off + 68])
-        return {"version": version, "features": features, "gcc": f"{gmaj}.{gmin}.{gpat}", "rev": rev, "crc": crc}
+        # Layout 2 adds the board byte at offset 44.
+        device = data[off + 44] if layout >= 2 else None
+        return {"version": version, "features": features, "gcc": f"{gmaj}.{gmin}.{gpat}", "rev": rev, "crc": crc,
+                "layout": layout, "device": device}
 
 
 @hw.command("freemem")
