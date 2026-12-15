@@ -594,14 +594,14 @@ endif
   DESFIRE_DIR := $(PROJ_DIR)/rfid/nfctag/hf/desfire
   # DES/3DES has no CC310 frontend: tiny-crypto-c (submodule, tag
   # flipper-v3.0.0), DES only. TC_DES_SBOX picks the generated config:
-  # constant-time (library default) or fast (table S-boxes, ~19x faster per its
-  # Cortex-M4 benchmark, key-dependent timing). See
+  # fast (default; table S-boxes, ~19x faster per its Cortex-M4 benchmark,
+  # key-dependent timing) or constant-time (library default). See
   # crypto/tiny-crypto-c-config/README.txt.
   TC_DIR := $(DESFIRE_DIR)/crypto/tiny-crypto-c
   ifeq ($(wildcard $(TC_DIR)/src/des.c),)
     $(error tiny-crypto-c submodule missing; run: git submodule update --init)
   endif
-  TC_DES_SBOX ?= constant-time
+  TC_DES_SBOX ?= fast
   TC_DES_SBOX := $(strip $(TC_DES_SBOX))
   ifeq ($(TC_DES_SBOX),constant-time)
     TC_FINGERPRINT := 0x53d7dd6831b1a093ULL

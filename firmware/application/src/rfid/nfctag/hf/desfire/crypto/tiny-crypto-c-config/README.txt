@@ -12,8 +12,8 @@ Only DES and 2K/3K 3DES (ECB, CBC) are built. AES stays on CC310
   python3 tools/select_sources.py --preset 3des-cbc \
       --define TC_DES_ENABLE_ECB=ON --define TC_DES_ENABLE_ECB_ENCRYPT=ON \
       --define TC_DES_ENABLE_ECB_DECRYPT=ON --define TC_DES_SBOX_MODE=<mode>
-  constant-time: algebraic S-boxes (library default)
-  fast:          lookup-table S-boxes, key-dependent timing
+  fast:          lookup-table S-boxes, key-dependent timing (build default)
+  constant-time: algebraic S-boxes (library default; TC_DES_SBOX=constant-time)
 The fingerprint each config prints is TC_FINGERPRINT in application/Makefile;
 regenerate both and update it when moving the submodule to a new tag.
 Weak-key rejection is off (TC_DES_REJECT_WEAK_KEYS=0): DESFire default keys
