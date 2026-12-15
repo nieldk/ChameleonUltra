@@ -66,6 +66,11 @@ bool nfc_tag_desfire_data_factory(uint8_t slot, tag_specific_type_t tag_type);
  * slot is not a DESFire slot. */
 DfcCredential *nfc_tag_desfire_get_credential(void);
 
+/* Make the active slot's DESFire state usable for a credential load. A slot
+ * with no stored record never runs the load callback, so build the defaults in
+ * RAM (nothing is written to flash). False if type is not a DESFire type. */
+bool nfc_tag_desfire_prepare_load(tag_specific_type_t type);
+
 /* Re-validate and re-bind the engine after a host command rewrites the slot
  * buffer in place. Returns false if the blob failed validation. */
 bool nfc_tag_desfire_reload(void);

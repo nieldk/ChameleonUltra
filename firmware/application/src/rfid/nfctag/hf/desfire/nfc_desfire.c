@@ -12,6 +12,7 @@
 #include "fds_ids.h"
 #include "fds_util.h"
 #include "nrf_nfct.h"
+#include "tag_emulation.h"
 #include "tag_persistence.h"
 
 #define NRF_LOG_MODULE_NAME nfc_desfire
@@ -528,6 +529,17 @@ bool nfc_tag_desfire_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
 DfcCredential *nfc_tag_desfire_get_credential(void) {
     if (m_info == NULL) return NULL;
     return &m_info->credential;
+}
+
+bool nfc_tag_desfire_prepare_load(tag_specific_type_t type) {
+    if (type < TAG_TYPE_DESFIRE_EV1_2K || type > TAG_TYPE_DESFIRE_EV3_8K) return false;
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(type);
+    if (buffer == NULL) return false;
+    /* m_info can be NULL, or left pointing at another type's data in the shared buffer. */
+    if (m_info == (nfc_tag_desfire_information_t *)buffer->buffer && info_is_valid(m_info)) return true;
+    memset(buffer->buffer, 0, sizeof(nfc_tag_desfire_information_t));
+    tag_emulation_load_by_buffer(type, true);
+    return m_info != NULL && info_is_valid(m_info);
 }
 
 /* Bring the slot's stored anti-collision record into line with what the card

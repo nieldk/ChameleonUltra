@@ -4483,7 +4483,9 @@ static data_frame_tx_t *cmd_processor_desfire_set_credential(uint16_t cmd, uint1
     /* Refuse while a reader is talking to us: the engine holds pointers into the
      * credential from the NFC interrupt. */
     if (g_is_tag_emulating) return data_frame_make(cmd, STATUS_DEVICE_MODE_ERROR, 0, NULL);
-    if (nfc_tag_desfire_get_credential() == NULL) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    tag_slot_specific_type_t types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &types);
+    if (!nfc_tag_desfire_prepare_load(types.tag_hf)) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
 
     uint16_t total  = (uint16_t)((data[0] << 8) | data[1]);
     uint16_t offset = (uint16_t)((data[2] << 8) | data[3]);
