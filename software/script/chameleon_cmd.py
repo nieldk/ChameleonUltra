@@ -135,7 +135,8 @@ class ChameleonCMD:
         3: "bootloader address is not 0xF3000", 4: "flash erase/write failed",
         5: "wrong command order", 6: "CRC mismatch", 7: "image is not a bootloader", 8: "bad commit magic",
         9: "0xF3000 is ACL write-locked by the bootloader - no app-side update possible (SWD required)",
-        10: "image has no usable bootloader identity block, or cannot host the running app (layout/features)",
+        10: "not a ChameleonUltra/Lite bootloader (no identity block or device name), "
+            "or it cannot host the running app (layout/features)",
         11: "bootloader image is built for the other device (Ultra vs Lite)",
     }
 
@@ -156,12 +157,12 @@ class ChameleonCMD:
         """Verify, copy to 0xF3000 via the MBR and reset the device."""
         self._bl_stage(Command.BL_STAGE_COMMIT, struct.pack('!I', 0x434F5059))
 
-    def bl_stage_commit_raw(self):
+    def bl_stage_commit_raw(self, force=False):
         """Verify, then install WITHOUT the MBR: NVMC-write 0xF3000 directly and
         convert UICR (NRFFW[0]/[1], REGOUT0), then reset. For a device whose
         bootloader was never MBR-registered. No journaling: a power loss mid-
-        write bricks the device (SWD-only recovery)."""
-        self._bl_stage(Command.BL_STAGE_COMMIT_RAW, struct.pack('!I', 0x52415721))
+        write bricks the device (SWD-only recovery). force: skip the identity check ("RAWF")."""
+        self._bl_stage(Command.BL_STAGE_COMMIT_RAW, struct.pack('!I', 0x52415746 if force else 0x52415721))
 
     def bl_info(self):
         """Read-only bootloader-forwarding snapshot (no reflash risk)."""

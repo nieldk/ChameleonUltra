@@ -10,6 +10,7 @@
 #define BLSTAGE_CHUNK_MAX   256u
 #define BLSTAGE_COMMIT_MAGIC 0x434F5059UL  /* "COPY" */
 #define BLSTAGE_COMMIT_RAW_MAGIC 0x52415721UL  /* "RAW!" */
+#define BLSTAGE_COMMIT_RAW_FORCE 0x52415746UL  /* "RAWF": skip the identity check */
 
 /* Reason byte returned with a failed command. */
 typedef enum {
@@ -23,7 +24,7 @@ typedef enum {
     BLS_ERR_IMAGE,      /* vector table does not look like the bootloader */
     BLS_ERR_MAGIC,
     BLS_ERR_ACL_LOCKED, /* 0xF3000 is ACL write-locked; no app-side write possible */
-    BLS_ERR_IDENT,      /* no/unsupported bootloader identity block, or it cannot host this app */
+    BLS_ERR_IDENT,      /* not a ChameleonUltra/Lite bootloader, or it cannot host this app */
     BLS_ERR_DEVICE,     /* bootloader was built for the other device (Ultra vs Lite) */
 } bls_err_t;
 

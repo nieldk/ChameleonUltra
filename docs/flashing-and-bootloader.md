@@ -132,16 +132,20 @@ The bootloader re-checks what actually landed in flash before it marks the app v
 | Check | Rejects |
 |---|---|
 | vector table | a bootloader, blank or wrongly linked image |
-| identity block | an image not built from this firmware |
+| identity block or device name | an image that is neither Phreakbyte nor RRG/stock |
 | device | an Ultra image on a Lite and the reverse |
 | bootloader compatibility | an app that needs a newer bootloader layout/feature |
 | stamped size and CRC32 | truncated, partial or corrupted copies |
 
-A UF2 rejection shows up as `FAIL.TXT` (reason `VERIFY`). The old app is invalidated before the first block is written, so an interrupted copy stays in DFU instead of booting half an image. Images from before this change have no identity block and are refused; flash a signed DFU `.zip` or a fresh build.
+Images without an identity block (RRG releases, stock, Phreakbyte builds from before this change) are recognised by the device name every RRG release since v1.0 builds into both app and bootloader (`DEVICE_NAME_STR`, `ChameleonUltra` or `ChameleonLite`, from `common/hw_connect.c`). They are accepted for the matching board only; the stamped size/CRC check does not apply to them. An image with neither is refused.
 
-`hw bl push` and `hw flash` run the same checks on the host first, against the connected board's model. The running app repeats the bootloader checks (identity block, layout >= 2, device, features the app needs) before it writes `0xF3000`. Signed DFU `.zip` packages are unchanged: they are covered by the signature and the `hw_version` check.
+A UF2 rejection shows up as `FAIL.TXT` (reason `VERIFY`). The old app is invalidated before the first block is written, so an interrupted copy stays in DFU instead of booting half an image.
 
-Downgrading to the stock/upstream bootloader needs no flag: `hw bl push stock-bootloader.hex`. An image with no identity block is accepted if its vector table is a valid bootloader for 0xF3000 (an app image or blank file is not), and the push prints a notice. The host cannot tell an Ultra stock bootloader from a Lite one, so use the right file. An image that does carry an identity block is always checked in full. After the downgrade the bootloader no longer verifies app images.
+`hw flash` (raw `.hex`/`.bin` and the images in a `.zip`) and `hw bl push` run the same checks on the host first, against the connected board's model. The running app repeats the bootloader checks before it writes `0xF3000`: a Phreakbyte identity block (layout >= 2) is checked in full (device, features the app needs), any other bootloader must carry this board's device name.
+
+`--force` on `hw flash` and `hw bl push` flashes an image that fails the identity checks (unknown image, wrong device). The vector table and CRC32 are still checked. On the raw paths the device skips its own identity check too (commit magic `RAWF`). The UF2 drive has no override.
+
+Downgrading to the stock/RRG bootloader needs no flag: `hw bl push stock-bootloader.hex`. The push notes that it was identified by device name. After the downgrade the bootloader no longer verifies app images.
 
 Check a file by hand: `python3 firmware/tools/fwident.py verify FILE [--device ultra|lite]` (`.hex`, `.bin`, `.uf2`).
 

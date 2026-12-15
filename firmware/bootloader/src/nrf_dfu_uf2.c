@@ -164,7 +164,7 @@ void uf2_dfu_complete(void) {
 
     /* Identity + CRC of what actually landed in flash. On failure the bank
      * stays invalid (set before the first block), so the device stays in DFU. */
-    fw_err_t verr = app_verify();
+    fw_err_t verr = app_verify(uf2_ghostfat_blocks_written() * 256u);
     if (verr != FW_OK) {
         NRF_LOG_WARNING("UF2 image rejected: %s", fw_err_str(verr));
         uf2_status_record_verify_failed(fw_err_str(verr));

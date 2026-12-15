@@ -75,7 +75,7 @@ class DFUTransferError(DFUError):
 # Raw app write verify failures: 0xA0 | fw_err_t (firmware/common/fw_ident.h)
 FW_ERRORS = {
     1: "bad vector table (not an application image)",
-    2: "no identity block (not built for this firmware)",
+    2: "not a ChameleonUltra/Lite image (no identity block or device name)",
     3: "unknown identity block layout",
     4: "built for the other device (Ultra vs Lite)",
     5: "needs a newer bootloader than the one installed",
@@ -747,6 +747,7 @@ RAW_OP_BEGIN = 0xD0
 RAW_OP_WRITE = 0xD1
 RAW_OP_COMMIT = 0xD2
 RAW_COMMIT_MAGIC = 0x52415721  # "RAW!"
+RAW_COMMIT_FORCE = 0x52415746  # "RAWF": bootloader skips the identity check
 
 APP_BASE = 0x27000
 APP_END = 0xB0000
@@ -794,7 +795,6 @@ def load_app_image(path: str) -> bytes:
             f"image is {len(data):,} bytes, limit is {APP_END - APP_BASE:,} (0x{APP_END:X})"
         )
     _check_vector_table(data)
-    check_app_identity(data)
     return data + b"\xff" * (-len(data) % 4)
 
 
@@ -806,16 +806,46 @@ APP_INFO_MAGIC = 0x4E495041
 DEVICE_NAMES = {0: "Ultra", 1: "Lite"}
 
 
+def marker_device(data: bytes):
+    """fw_marker_device() in firmware/common/fw_ident.h: the board an image
+    without an identity block (RRG, stock, older Phreakbyte) was built for,
+    from DEVICE_NAME_STR as its own string or folded into the hw_connect.c
+    product string. Returns 0/1, None (no marker) or "both"."""
+    if b": hw_v" not in data or b", fw_v" not in data:
+        return None
+    found = {dev for dev, name in DEVICE_MARKERS.items()
+             if name + b"\0" in data or name + b": hw_v" in data}
+    if not found:
+        return None
+    return found.pop() if len(found) == 1 else "both"
+
+
+DEVICE_MARKERS = {0: b"ChameleonUltra", 1: b"ChameleonLite"}
+
+
+def _check_marker(data: bytes, device, what: str) -> dict:
+    dev = marker_device(data)
+    if dev is None:
+        raise DFUError(f"not a ChameleonUltra/Lite {what}: no identity block or device name")
+    if dev == "both":
+        raise DFUError(f"{what} names both Ultra and Lite")
+    if device is not None and dev != device:
+        raise DFUError(f"{what} is built for {DEVICE_NAMES.get(dev, dev)}, "
+                       f"connected device is {DEVICE_NAMES.get(device, device)}")
+    return {"device": dev, "stamped": False}
+
+
 def check_app_identity(data: bytes, device: int = None) -> dict:
-    """Refuse an app image that the bootloader would reject: no identity block,
-    wrong device, unstamped, or modified after stamping. `device` is the
-    connected board's model (0 Ultra, 1 Lite) when known."""
+    """Refuse an app image the bootloader would reject. A Phreakbyte identity
+    block is checked in full (device, stamp, CRC); without one (RRG, stock,
+    older Phreakbyte) the device name must match. `device` is the connected
+    board's model (0 Ultra, 1 Lite) when known."""
     if len(data) < APP_INFO_OFF + 64:
-        raise DFUError("image too small to hold an identity block")
+        raise DFUError("image too small to be an application")
     (magic, layout, size, version, dev, _, bl_min, _, bl_feat, isize, icrc) = struct.unpack_from(
         "<IHHIB3sHHIII", data, APP_INFO_OFF)
     if magic != APP_INFO_MAGIC:
-        raise DFUError("no app identity block: not an application built for this firmware")
+        return _check_marker(data, device, "application")
     if layout != 1 or size != 64:
         raise DFUError(f"unknown app identity layout {layout}")
     if device is not None and dev != device:
@@ -828,7 +858,44 @@ def check_app_identity(data: bytes, device: int = None) -> dict:
     crc = zlib.crc32(data[:APP_INFO_OFF + 28] + b"\0\0\0\0" + data[APP_INFO_OFF + 32:isize]) & 0xFFFFFFFF
     if crc != icrc:
         raise DFUError("image CRC does not match its stamp (modified or corrupt)")
-    return {"device": dev, "version": version, "bl_layout_min": bl_min, "bl_features": bl_feat}
+    return {"device": dev, "version": version, "bl_layout_min": bl_min, "bl_features": bl_feat,
+            "stamped": True}
+
+
+BL_BASE = 0xF3000
+BL_END = 0xFE000
+BL_INFO_OFF = 0xAFC0
+BL_INFO_MAGIC = 0x4E494C42
+
+
+def check_bl_vectors(data: bytes):
+    """Vector table of an image linked at 0xF3000; not skipped by --force."""
+    if len(data) < 8:
+        raise DFUError("image too small to be a bootloader")
+    sp, rv = struct.unpack_from("<II", data)
+    if not (0x20000000 <= sp <= 0x20040000 and rv & 1 and BL_BASE <= (rv & ~1) < BL_END):
+        raise DFUError("bad vector table (not a bootloader linked for 0xF3000)")
+
+
+def check_bl_identity(data: bytes, device: int = None) -> dict:
+    """Same checks the app runs before it writes 0xF3000
+    (firmware/application/src/utils/blstage.c verify_identity)."""
+    check_bl_vectors(data)
+    has_info = (len(data) >= BL_INFO_OFF + 64
+                and struct.unpack_from("<I", data, BL_INFO_OFF)[0] == BL_INFO_MAGIC
+                and struct.unpack_from("<H", data, BL_INFO_OFF + 4)[0] >= 2)
+    if not has_info:
+        return _check_marker(data, device, "bootloader")
+    _, layout, size, version, feat = struct.unpack_from("<IHHII", data, BL_INFO_OFF)
+    dev = data[BL_INFO_OFF + 44]
+    if size != 64:
+        raise DFUError(f"bootloader identity block size {size}, expected 64")
+    if not feat & (1 << 1):
+        raise DFUError("bootloader lacks the CDC DFU feature the app needs")
+    if device is not None and dev != device:
+        raise DFUError(f"bootloader is built for {DEVICE_NAMES.get(dev, dev)}, "
+                       f"connected device is {DEVICE_NAMES.get(device, device)}")
+    return {"device": dev, "version": version, "stamped": True}
 
 
 def _check_vector_table(data: bytes):
@@ -849,8 +916,9 @@ def _check_vector_table(data: bytes):
         )
 
 
-def raw_flash_app(transport: Transport, data: bytes, progress=None):
-    """Write `data` to APP_BASE over the serial DFU port, verified by CRC32."""
+def raw_flash_app(transport: Transport, data: bytes, progress=None, force=False):
+    """Write `data` to APP_BASE over the serial DFU port, verified by CRC32.
+    force: the bootloader skips its identity check (CRC32 still applies)."""
     crc = zlib.crc32(data) & 0xFFFFFFFF
     transport.prepare()
     # Use the real negotiated MTU, not a fixed guess: raw_app_write.c accepts
@@ -874,7 +942,7 @@ def raw_flash_app(transport: Transport, data: bytes, progress=None):
         if progress:
             progress(min(100, off * 100 // len(data)))
     try:
-        transport.command(RAW_OP_COMMIT, struct.pack("<I", RAW_COMMIT_MAGIC))
+        transport.command(RAW_OP_COMMIT, struct.pack("<I", RAW_COMMIT_FORCE if force else RAW_COMMIT_MAGIC))
     except DFURemoteError:
         raise
     except DFUError:

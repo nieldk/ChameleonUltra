@@ -71,7 +71,7 @@ static raw_app_err_t raw_app_write(uint32_t offset, uint8_t const * p_data, uint
 
 static raw_app_err_t raw_app_commit(uint32_t magic)
 {
-    if (magic != RAW_APP_COMMIT_MAGIC)
+    if (magic != RAW_APP_COMMIT_MAGIC && magic != RAW_APP_COMMIT_FORCE)
     {
         return RAW_APP_ERR_MAGIC;
     }
@@ -83,7 +83,7 @@ static raw_app_err_t raw_app_commit(uint32_t magic)
     {
         return RAW_APP_ERR_CRC;
     }
-    fw_err_t verr = app_verify();
+    fw_err_t verr = magic == RAW_APP_COMMIT_FORCE ? FW_OK : app_verify(m_len);
     if (verr != FW_OK)
     {
         /* begin() left bank_0 invalid, so the device stays in DFU. */
@@ -92,7 +92,8 @@ static raw_app_err_t raw_app_commit(uint32_t magic)
     }
     /* The stamped size must be what was uploaded (the host pads to 4 bytes),
      * else the CRC would cover flash this upload never wrote. */
-    if (((fw_rd32((uint8_t const *)APP_INFO_ADDR + offsetof(app_info_t, image_size)) + 3u) & ~3u) != m_len)
+    if (magic == RAW_APP_COMMIT_MAGIC && fw_rd32((uint8_t const *)APP_INFO_ADDR) == APP_INFO_MAGIC &&
+        ((fw_rd32((uint8_t const *)APP_INFO_ADDR + offsetof(app_info_t, image_size)) + 3u) & ~3u) != m_len)
     {
         m_verify_err = (uint8_t)FW_ERR_SIZE;
         return RAW_APP_ERR_VERIFY;

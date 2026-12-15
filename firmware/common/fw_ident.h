@@ -5,6 +5,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #define FW_APP_BASE         0x00027000UL
 #define FW_APP_END          0x000F3000UL   /* bootloader start */
@@ -75,7 +76,7 @@ static inline const char *fw_err_str(fw_err_t e)
     switch (e) {
         case FW_OK:             return "ok";
         case FW_ERR_VECTORS:    return "bad vector table (not an application image)";
-        case FW_ERR_NO_INFO:    return "no identity block (not built for this firmware)";
+        case FW_ERR_NO_INFO:    return "not a ChameleonUltra/Lite image (no identity block or device name)";
         case FW_ERR_LAYOUT:     return "unknown identity block layout";
         case FW_ERR_DEVICE:     return "built for the other device (Ultra vs Lite)";
         case FW_ERR_BL_MISMATCH:return "needs a newer bootloader";
@@ -97,6 +98,46 @@ static inline uint16_t fw_rd16(const uint8_t *p)
     return (uint16_t)(p[0] | (p[1] << 8));
 }
 
+/* Device marker for images without an identity block (RRG, stock, older
+ * Phreakbyte): DEVICE_NAME_STR from common/device_info.h, as its own string or
+ * folded into hw_connect.c's "%s: hw_v%d, fw_v%d" product string. Every RRG
+ * release since v1.0 links hw_connect.c into both app and bootloader.
+ * Returns FW_DEV_*, FW_MARK_NONE, or FW_MARK_BOTH. */
+#define FW_MARK_NONE        0xFFu
+#define FW_MARK_BOTH        0xFEu
+
+static inline uint8_t fw_marker_device(const uint8_t *p, uint32_t len)
+{
+    static const struct { const char *s; uint8_t n; uint8_t dev; } names[] = {
+        { "ChameleonUltra",        15, FW_DEV_ULTRA },  /* incl. NUL */
+        { "ChameleonUltra: hw_v",  20, FW_DEV_ULTRA },
+        { "ChameleonLite",         14, FW_DEV_LITE  },
+        { "ChameleonLite: hw_v",   19, FW_DEV_LITE  },
+    };
+    uint8_t seen = 0, hw = 0, fw = 0;
+    for (uint32_t i = 0; i < len; i++) {
+        uint32_t rem = len - i;
+        if (p[i] == 'C') {
+            for (uint32_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
+                if (rem >= names[k].n && !memcmp(p + i, names[k].s, names[k].n)) {
+                    seen |= 1u << names[k].dev;
+                }
+            }
+        } else if (p[i] == ':' && rem >= 6 && !memcmp(p + i, ": hw_v", 6)) {
+            hw = 1;
+        } else if (p[i] == ',' && rem >= 6 && !memcmp(p + i, ", fw_v", 6)) {
+            fw = 1;
+        }
+    }
+    if (!hw || !fw || !seen) {
+        return FW_MARK_NONE;
+    }
+    if (seen == 3) {
+        return FW_MARK_BOTH;
+    }
+    return seen == 1 ? FW_DEV_ULTRA : FW_DEV_LITE;
+}
+
 /* Vector table sanity for an image linked at `base` and ending before `end`. */
 static inline int fw_vectors_ok(const uint8_t *img, uint32_t base, uint32_t end)
 {
@@ -109,6 +150,8 @@ static inline int fw_vectors_ok(const uint8_t *img, uint32_t base, uint32_t end)
 /* Verify an application image. `img` points at FW_APP_BASE (flash or a RAM
  * copy), `avail` is the readable length (flash: FW_APP_END - FW_APP_BASE).
  * `device`, `bl_layout`, `bl_features` describe the running bootloader/board;
+ * without an identity block the device marker must name `device` and `avail`
+ * must be the written length, so stale flash past the image is not scanned;
  * crc computes CRC32 (same as zlib.crc32). The stamped CRC is computed with
  * the image_crc field read as zero, so the check runs on a scratch-free
  * three-part CRC: [0,crc_off) + 4 zero bytes + (crc_off+4,size). */
@@ -121,7 +164,11 @@ static inline fw_err_t fw_check_app(const uint8_t *img, uint32_t avail,
     }
     const uint8_t *ai = img + APP_INFO_OFFSET;
     if (fw_rd32(ai) != APP_INFO_MAGIC) {
-        return FW_ERR_NO_INFO;
+        uint8_t m = fw_marker_device(img, avail);
+        if (m == device) {
+            return FW_OK;
+        }
+        return m == FW_MARK_NONE ? FW_ERR_NO_INFO : FW_ERR_DEVICE;
     }
     if (fw_rd16(ai + 4) != APP_INFO_LAYOUT || fw_rd16(ai + 6) != sizeof(app_info_t)) {
         return FW_ERR_LAYOUT;

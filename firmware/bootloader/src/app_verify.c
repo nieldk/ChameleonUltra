@@ -20,9 +20,12 @@ static uint32_t crc_cont(const uint8_t *p, uint32_t len, uint32_t prev)
     return prev;
 }
 
-fw_err_t app_verify(void)
+fw_err_t app_verify(uint32_t len)
 {
-    return fw_check_app((const uint8_t *)FW_APP_BASE, FW_APP_END - FW_APP_BASE,
+    if (len > FW_APP_END - FW_APP_BASE) {
+        len = FW_APP_END - FW_APP_BASE;
+    }
+    return fw_check_app((const uint8_t *)FW_APP_BASE, len,
                         (uint32_t)hw_get_device_type(), BL_INFO_LAYOUT,
                         g_bl_info.features, crc_cont);
 }

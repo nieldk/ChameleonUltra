@@ -2216,6 +2216,9 @@ class HWFlash(BaseCLIUnit):
                                  "'ble' / 'ble:AA:BB:CC:DD:EE:FF' to force BLE DFU (needs bleak)")
         parser.add_argument("--wait", type=float, default=30.0,
                             help="Seconds to wait for the DFU device to appear (default: 30)")
+        parser.add_argument("--force", action="store_true",
+                            help="Flash an image that is not a Phreakbyte or RRG image for this "
+                                 "device. Vector table and CRC are still checked")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -2234,15 +2237,34 @@ class HWFlash(BaseCLIUnit):
             print(color_string((CR, f"Invalid {'image' if raw else 'DFU package'}: {e}")))
             return
 
-        # A raw image must be built for the connected board (Ultra vs Lite).
-        if raw and self.device_com.isOpen():
+        # Images must be Phreakbyte (identity block) or RRG/stock (device
+        # name) for the connected board, unless --force.
+        model = None
+        if self.device_com.isOpen():
             try:
-                chameleon_dfu.check_app_identity(raw_data, self.cmd.get_device_model())
-            except chameleon_dfu.DFUError as e:
-                print(color_string((CR, f"Refusing to flash: {e}")))
-                return
+                model = self.cmd.get_device_model()
             except Exception:
-                pass  # model not readable (e.g. already in DFU): the bootloader checks too
+                pass  # e.g. already in DFU: the device name must still match one board
+        checks = [("application", raw_data)] if raw else \
+            [(i["type"], i["bin"]) for i in images if i["type"] in ("application", "bootloader")]
+        for kind, blob in checks:
+            if kind == "bootloader":
+                try:
+                    chameleon_dfu.check_bl_vectors(blob)
+                except chameleon_dfu.DFUError as e:
+                    print(color_string((CR, f"Refusing to flash {kind}: {e}")))
+                    return
+            try:
+                if kind == "bootloader":
+                    chameleon_dfu.check_bl_identity(blob, model)
+                else:
+                    chameleon_dfu.check_app_identity(blob, model)
+            except chameleon_dfu.DFUError as e:
+                if not args.force:
+                    print(color_string((CR, f"Refusing to flash {kind}: {e}")))
+                    print("Use --force to flash it anyway.")
+                    return
+                print(color_string((CY, f"--force: flashing {kind} anyway ({e})")))
 
         # Pick the upload transport. An explicit --port overrides; otherwise
         # inherit whatever the client is already connected on (USB serial or
@@ -2320,7 +2342,7 @@ class HWFlash(BaseCLIUnit):
 
         try:
             if raw:
-                chameleon_dfu.raw_flash_app(transport, raw_data, progress=progress)
+                chameleon_dfu.raw_flash_app(transport, raw_data, progress=progress, force=args.force)
             else:
                 chameleon_dfu.flash_package(images, transport, progress=progress)
         except chameleon_dfu.DFUError as e:
@@ -2350,7 +2372,7 @@ class HWFlash(BaseCLIUnit):
                 chameleon_dfu.wait_for_uf2_drive(timeout=args.wait)
                 try:
                     transport = chameleon_dfu.serial_transport(retry_port)
-                    chameleon_dfu.raw_flash_app(transport, raw_data, progress=progress)
+                    chameleon_dfu.raw_flash_app(transport, raw_data, progress=progress, force=args.force)
                 except chameleon_dfu.DFUError as e2:
                     print()
                     print(color_string((CR, f"Flash failed: {e2}")))

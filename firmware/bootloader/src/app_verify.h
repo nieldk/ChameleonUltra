@@ -5,6 +5,7 @@
 
 #include "fw_ident.h"
 
-fw_err_t app_verify(void);
+/* len: bytes written from FW_APP_BASE. */
+fw_err_t app_verify(uint32_t len);
 
 #endif

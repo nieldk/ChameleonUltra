@@ -12,6 +12,7 @@
 #define RAW_APP_OP_WRITE      0xD1  /* offset(u32) + data */
 #define RAW_APP_OP_COMMIT     0xD2  /* magic(u32) */
 #define RAW_APP_COMMIT_MAGIC  0x52415721UL  /* "RAW!" */
+#define RAW_APP_COMMIT_FORCE  0x52415746UL  /* "RAWF": skip the identity check */
 
 typedef enum
 {
