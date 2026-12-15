@@ -1168,11 +1168,12 @@ def _t55_block_sources(cmd, block, rf, pwd, page1, dl=0):
 
 
 def _t55_detect_sources(cmd, rf, pwd, modcode, dl=0):
-    """Candidate demodulated bit strings for detecting block 0 at this rate. For
-    Manchester, try the firmware EDGE decode first (block 0 is sparse, so the edge
-    path is reliable and sidesteps the amplitude decoder's phase ambiguity on config
-    words) plus the SAADC amplitude decode as a denser-config fallback. For biphase,
-    the firmware diphase edge decode."""
+    """Candidate demodulated bit strings for detecting block 0 at this rate.
+    Manchester (modcode 0): firmware EDGE decode first (block 0 is sparse, so the
+    edge path is reliable and sidesteps the amplitude decoder's phase ambiguity on
+    config words) plus the SAADC amplitude decode as a denser-config fallback.
+    Biphase (1): firmware diphase edge decode. FSK2a (2): firmware Goertzel demod
+    (ioProx, HID, Pyramid)."""
     out = []
     if modcode == 0:
         n, items = cmd.lf_t55xx_read(0, rf, pwd, False, modulation=0, dl_mode=dl)
@@ -1183,6 +1184,10 @@ def _t55_detect_sources(cmd, rf, pwd, modcode, dl=0):
             b = _t55_amplitude_bits(samples, rf)
             if b:
                 out.append(b)
+    elif modcode == 2:
+        n, items = cmd.lf_t55xx_read(0, rf, pwd, False, modulation=2, dl_mode=dl)
+        if items:
+            out.append("".join("1" if b else "0" for b in items))
     else:
         n, items = cmd.lf_t55xx_read(0, rf, pwd, False, modulation=1, dl_mode=dl)
         if items:
@@ -1606,7 +1611,8 @@ class LFT55xxDetect(ReaderRequiredUnit):
         # word AND self-consistent: block 0 must say <that modulation> at the very
         # rate we read it at. That consistency check is what makes a hit trustworthy.
         # Manchester (8) uses the robust amplitude path; biphase (16/24) uses the
-        # firmware diphase demod. FSK/PSK are not wired yet.
+        # firmware diphase demod; FSK2a (ioProx/HID/Pyramid) the firmware Goertzel
+        # demod. PSK is not wired yet.
         # Page 1 trace data is streamed at the tag's own rate and modulation and is
         # not password gated, so a trace hit pins both and spares the full sweep.
         hint = None
@@ -1622,14 +1628,17 @@ class LFT55xxDetect(ReaderRequiredUnit):
             if hint:
                 break
         sweep_rates = (hint[0],) if hint else (32, 64, 16, 40, 50, 100, 128, 8)
-        for modname, modcode, want in (
-            ("manchester", 0, (8,)),
-            ("biphase", 1, (16, 24)),
+        # FSK2a configs only exist at RF/64 (ioProx, Pyramid) and RF/50 (HID).
+        fsk_rates = (hint[0],) if hint else (64, 50)
+        for modname, modcode, want, rates in (
+            ("manchester", 0, (8,), sweep_rates),
+            ("biphase", 1, (16, 24), sweep_rates),
+            ("fsk", 2, (4, 5, 6, 7), fsk_rates),
         ):
             if hint and modname != hint[1]:
                 continue
             for dl in dl_candidates:
-                for rf in sweep_rates:
+                for rf in rates:
                     for bits in _t55_detect_sources(self.cmd, rf, pwd, modcode, dl):
                         res = _t55_lock_config(bits, rf, want)
                         if not res:
