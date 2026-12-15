@@ -588,22 +588,28 @@ endif
   CFLAGS += -DPROJECT_CHAMELEON_ULTRA
   CFLAGS += -DCONFIG_LOGIC_HOOKS
 
-# DESFire EV1 tag emulation. Crypto comes from tiny-DES-c and tiny-AES-c behind
-# an mbedTLS-compatible shim, so no mbedTLS or OpenSSL dependency is added.
-# tiny_des.c / tiny_aes.c are named with the tiny_ prefix on purpose: object
-# files all land in one flat directory, where a bare des.c or aes.c would be
-# liable to collide with an SDK source of the same name.
+# DESFire EV1 tag emulation. dfc-core's mbedTLS backend calls
+# shim/mbedtls_compat.c, which routes AES to nrf_crypto (CC310) and DES/3DES
+# to the vendored tiny-crypto-c, so no mbedTLS or OpenSSL dependency is added.
   DESFIRE_DIR := $(PROJ_DIR)/rfid/nfctag/hf/desfire
-  # AES goes over nrf_crypto (CC310) via shim/tiny_aes_nrf, a drop-in
-  # replacement for tiny-aes-c's header exposing the same native call surface
-  # dfc_crypto.c uses (AES_init_ctx_iv, AES_CBC_encrypt, ...), so no software
-  # AES is vendored. shim/mbedtls_compat.c is a *different*, mbedTLS-shaped
-  # shim that dfc_crypto.c never calls into -- left in the tree but out of
-  # SRC_FILES and off INC_FOLDERS so its aes.h/des.h can't shadow the real
-  # ones below.
-  # DES/3DES has no CC310 frontend, so tiny-DES-c is vendored and built here.
-  TINY_DES_DIR := $(DESFIRE_DIR)/crypto/tiny-DES-c
-  TINY_AES_NRF_DIR := $(DESFIRE_DIR)/shim/tiny_aes_nrf
+  # DES/3DES has no CC310 frontend: tiny-crypto-c (submodule, tag
+  # flipper-v3.0.0), DES only. TC_DES_SBOX picks the generated config:
+  # constant-time (library default) or fast (table S-boxes, ~19x faster per its
+  # Cortex-M4 benchmark, key-dependent timing). See
+  # crypto/tiny-crypto-c-config/README.txt.
+  TC_DIR := $(DESFIRE_DIR)/crypto/tiny-crypto-c
+  ifeq ($(wildcard $(TC_DIR)/src/des.c),)
+    $(error tiny-crypto-c submodule missing; run: git submodule update --init)
+  endif
+  TC_DES_SBOX ?= constant-time
+  TC_DES_SBOX := $(strip $(TC_DES_SBOX))
+  ifeq ($(TC_DES_SBOX),constant-time)
+    TC_FINGERPRINT := 0x53d7dd6831b1a093ULL
+  else ifeq ($(TC_DES_SBOX),fast)
+    TC_FINGERPRINT := 0x9c5c2551703a418cULL
+  else
+    $(error TC_DES_SBOX must be constant-time or fast)
+  endif
 
   SRC_FILES +=\
     $(DESFIRE_DIR)/desfire_shim.c \
@@ -642,22 +648,25 @@ endif
     $(DESFIRE_DIR)/src/dfc_sdm.c \
     $(DESFIRE_DIR)/src/dfc_transaction_mac.c \
     $(DESFIRE_DIR)/src/dfc_response.c \
-    $(TINY_DES_DIR)/des.c \
+    $(TC_DIR)/src/common.c \
+    $(TC_DIR)/src/des.c \
+    $(TC_DIR)/src/des_modes.c \
+    $(TC_DIR)/src/des_mac.c \
+    $(TC_DIR)/src/des_bindings.c \
+    $(TC_DIR)/src/block_modes.c \
     $(DESFIRE_DIR)/shim/mbedtls_compat.c \
 
   INC_FOLDERS +=\
     ${DESFIRE_DIR} \
     ${DESFIRE_DIR}/src \
     ${DESFIRE_DIR}/port \
-    ${TINY_DES_DIR} \
+    $(TC_DIR)/src \
+    $(DESFIRE_DIR)/crypto/tiny-crypto-c-config/$(TC_DES_SBOX) \
     ${DESFIRE_DIR}/shim \
 
   CFLAGS += -DDFC_BUILD_PROFILE=DFC_PROFILE_FULL_EV3
-  # dfc-core's mbedTLS backend calls shim/mbedtls_compat.c, which routes AES to
-  # nrf_crypto (CC310) and DES/3DES to the vendored tiny-DES-c.
   CFLAGS += -DDFC_CRYPTO_BACKEND_MBEDTLS=1
-  CFLAGS += -DDES_ENABLE_ECB=1 -DDES_ENABLE_CBC=1
-  CFLAGS += -DDES_ENABLE_CTR=0 -DDES_ENABLE_TDES=1
+  CFLAGS += -DTC_USER_CONFIG=\"tc_user_config.h\" -DTC_EXPECTED_CONFIG_FINGERPRINT=$(TC_FINGERPRINT)
   # The device emulates; it does not read or write credential files, so neither
   # codec is built. The text codec would also pull in formatted output.
   CFLAGS += -DDFC_ENABLE_TEXT_CODEC=0

@@ -1,0 +1,4 @@
+[submodule "firmware/application/src/rfid/nfctag/hf/desfire/crypto/tiny-crypto-c"]
+	path = firmware/application/src/rfid/nfctag/hf/desfire/crypto/tiny-crypto-c
+	url = https://github.com/mistial-dev/tiny-crypto-c
+	shallow = true

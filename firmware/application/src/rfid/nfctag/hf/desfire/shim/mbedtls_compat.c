@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (c) 2026 CinderSocket
  *
- * mbedTLS DES/3DES compatibility over tiny-DES-c, and mbedTLS AES over the
+ * mbedTLS DES/3DES compatibility over tiny-crypto-c, and mbedTLS AES over the
  * nRF5 SDK's nrf_crypto (CC310 hardware AES). See shim/mbedtls/des.h for the
  * direction convention. In short: no key schedule is ever reversed here. ECB
  * direction comes from `dir` recorded at setkey time; CBC direction comes from
@@ -19,36 +19,53 @@
 
 /* ---------------------------------------------------------------- DES ---- */
 
+/* One TC_DES_ctx serves DES and 2K/3K 3DES; the key length selects. */
+static int des_setkey(struct TC_DES_ctx* k, uint8_t* dir, const uint8_t* key, size_t len, uint8_t d) {
+    *dir = d;
+    return TC_DES_init(k, (TC_bytes){key, len}) == TC_OK ? 0 : -1;
+}
+
+static int des_ecb(const struct TC_DES_ctx* k, uint8_t dir, const uint8_t input[8], uint8_t output[8]) {
+    if (output != input) memcpy(output, input, TC_DES_BLOCKLEN);
+    TC_buffer b = {output, TC_DES_BLOCKLEN};
+    TC_status r = dir == MBEDTLS_DES_ENCRYPT ? TC_DES_ECB_encrypt(k, b) : TC_DES_ECB_decrypt(k, b);
+    return r == TC_OK ? 0 : -1;
+}
+
+/* iv is written back with the trailing ciphertext block, as mbedTLS does. */
+static int des_cbc(struct TC_DES_ctx* k, int mode, size_t length, uint8_t iv[8],
+                   const uint8_t* input, uint8_t* output) {
+    if (length % TC_DES_BLOCKLEN != 0) return MBEDTLS_ERR_DES_INVALID_INPUT_LENGTH;
+    if (TC_DES_set_iv(k, (TC_bytes){iv, TC_DES_BLOCKLEN}) != TC_OK) return -1;
+    if (output != input) memcpy(output, input, length);
+
+    TC_buffer b = {output, length};
+    TC_status r = mode == MBEDTLS_DES_ENCRYPT ? TC_DES_CBC_encrypt(k, b) : TC_DES_CBC_decrypt(k, b);
+    if (r != TC_OK) return -1;
+    memcpy(iv, k->iv, TC_DES_BLOCKLEN);
+    return 0;
+}
+
 void mbedtls_des_init(mbedtls_des_context* ctx) {
     memset(ctx, 0, sizeof(*ctx));
 }
 
 void mbedtls_des_free(mbedtls_des_context* ctx) {
+    TC_DES_ctx_clear(&ctx->k);
     memset(ctx, 0, sizeof(*ctx));
 }
 
 int mbedtls_des_setkey_enc(mbedtls_des_context* ctx, const uint8_t key[8]) {
-    DES_init_ctx(&ctx->k, key);
-    ctx->dir = MBEDTLS_DES_ENCRYPT;
-    return 0;
+    return des_setkey(&ctx->k, &ctx->dir, key, TC_DES_KEYLEN, MBEDTLS_DES_ENCRYPT);
 }
 
 int mbedtls_des_setkey_dec(mbedtls_des_context* ctx, const uint8_t key[8]) {
-    /* Same schedule as encrypt -- direction is expressed by `dir`, not by
-       reordering subkeys. */
-    DES_init_ctx(&ctx->k, key);
-    ctx->dir = MBEDTLS_DES_DECRYPT;
-    return 0;
+    /* Same schedule as encrypt; direction is held in `dir`. */
+    return des_setkey(&ctx->k, &ctx->dir, key, TC_DES_KEYLEN, MBEDTLS_DES_DECRYPT);
 }
 
 int mbedtls_des_crypt_ecb(mbedtls_des_context* ctx, const uint8_t input[8], uint8_t output[8]) {
-    if (output != input) memcpy(output, input, DES_BLOCKLEN);
-    if (ctx->dir == MBEDTLS_DES_ENCRYPT) {
-        DES_ECB_encrypt(&ctx->k, output);
-    } else {
-        DES_ECB_decrypt(&ctx->k, output);
-    }
-    return 0;
+    return des_ecb(&ctx->k, ctx->dir, input, output);
 }
 
 int mbedtls_des_crypt_cbc(
@@ -58,21 +75,7 @@ int mbedtls_des_crypt_cbc(
     uint8_t iv[8],
     const uint8_t *input,
     uint8_t *output) {
-    if (length % DES_BLOCKLEN != 0) return MBEDTLS_ERR_DES_INVALID_INPUT_LENGTH;
-
-    DES_ctx_set_iv(&ctx->k, iv);
-    if (output != input) memcpy(output, input, length);
-
-    if (mode == MBEDTLS_DES_ENCRYPT) {
-        DES_CBC_encrypt(&ctx->k, output, length);
-    } else {
-        DES_CBC_decrypt(&ctx->k, output, length);
-    }
-
-    /* tiny-DES-c leaves the trailing ciphertext block in ctx->Iv for both
-       directions, which is exactly what mbedTLS writes back. */
-    memcpy(iv, ctx->k.Iv, DES_BLOCKLEN);
-    return 0;
+    return des_cbc(&ctx->k, mode, length, iv, input, output);
 }
 
 /* --------------------------------------------------------------- 3DES ---- */
@@ -82,41 +85,28 @@ void mbedtls_des3_init(mbedtls_des3_context* ctx) {
 }
 
 void mbedtls_des3_free(mbedtls_des3_context* ctx) {
+    TC_DES_ctx_clear(&ctx->k);
     memset(ctx, 0, sizeof(*ctx));
 }
 
 int mbedtls_des3_set2key_enc(mbedtls_des3_context* ctx, const uint8_t key[16]) {
-    DES3_init_ctx(&ctx->k, key, DES3_KEYLEN_2KEY);
-    ctx->dir = MBEDTLS_DES_ENCRYPT;
-    return 0;
+    return des_setkey(&ctx->k, &ctx->dir, key, TC_DES_KEYLEN_2KEY, MBEDTLS_DES_ENCRYPT);
 }
 
 int mbedtls_des3_set2key_dec(mbedtls_des3_context* ctx, const uint8_t key[16]) {
-    DES3_init_ctx(&ctx->k, key, DES3_KEYLEN_2KEY);
-    ctx->dir = MBEDTLS_DES_DECRYPT;
-    return 0;
+    return des_setkey(&ctx->k, &ctx->dir, key, TC_DES_KEYLEN_2KEY, MBEDTLS_DES_DECRYPT);
 }
 
 int mbedtls_des3_set3key_enc(mbedtls_des3_context* ctx, const uint8_t key[24]) {
-    DES3_init_ctx(&ctx->k, key, DES3_KEYLEN_3KEY);
-    ctx->dir = MBEDTLS_DES_ENCRYPT;
-    return 0;
+    return des_setkey(&ctx->k, &ctx->dir, key, TC_DES_KEYLEN_3KEY, MBEDTLS_DES_ENCRYPT);
 }
 
 int mbedtls_des3_set3key_dec(mbedtls_des3_context* ctx, const uint8_t key[24]) {
-    DES3_init_ctx(&ctx->k, key, DES3_KEYLEN_3KEY);
-    ctx->dir = MBEDTLS_DES_DECRYPT;
-    return 0;
+    return des_setkey(&ctx->k, &ctx->dir, key, TC_DES_KEYLEN_3KEY, MBEDTLS_DES_DECRYPT);
 }
 
 int mbedtls_des3_crypt_ecb(mbedtls_des3_context* ctx, const uint8_t input[8], uint8_t output[8]) {
-    if (output != input) memcpy(output, input, DES_BLOCKLEN);
-    if (ctx->dir == MBEDTLS_DES_ENCRYPT) {
-        DES3_ECB_encrypt(&ctx->k, output);
-    } else {
-        DES3_ECB_decrypt(&ctx->k, output);
-    }
-    return 0;
+    return des_ecb(&ctx->k, ctx->dir, input, output);
 }
 
 int mbedtls_des3_crypt_cbc(
@@ -126,19 +116,7 @@ int mbedtls_des3_crypt_cbc(
     uint8_t iv[8],
     const uint8_t *input,
     uint8_t *output) {
-    if (length % DES_BLOCKLEN != 0) return MBEDTLS_ERR_DES_INVALID_INPUT_LENGTH;
-
-    DES3_ctx_set_iv(&ctx->k, iv);
-    if (output != input) memcpy(output, input, length);
-
-    if (mode == MBEDTLS_DES_ENCRYPT) {
-        DES3_CBC_encrypt(&ctx->k, output, length);
-    } else {
-        DES3_CBC_decrypt(&ctx->k, output, length);
-    }
-
-    memcpy(iv, ctx->k.Iv, DES_BLOCKLEN);
-    return 0;
+    return des_cbc(&ctx->k, mode, length, iv, input, output);
 }
 
 /* ---------------------------------------------------------------- AES ----

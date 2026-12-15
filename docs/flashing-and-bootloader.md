@@ -42,6 +42,7 @@ Consequences:
 ## Normal flashing (application)
 
 ```bash
+git submodule update --init   # once per clone: tiny-crypto-c (DESFire DES/3DES)
 cd firmware
 ./build.sh
 ./flash-uf2-app.sh      # hold B, plug USB to enter UF2 mode; copies *-application.uf2
