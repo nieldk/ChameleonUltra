@@ -715,3 +715,6 @@ firmware/application/compile_commands.json
 software/src/target_arch_detect.c
 firmware/standalone_modes.mk
 firmware/.bootloader_hash
+
+# fetch_usbnet_deps.sh clones (pinned there)
+firmware/deps/
