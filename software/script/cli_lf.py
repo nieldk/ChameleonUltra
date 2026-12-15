@@ -1505,24 +1505,35 @@ class LFT55xxChk(ReaderRequiredUnit):
 
     def on_exec(self, args: argparse.Namespace):
         dl = _t55_dl(args)
-        rf = args.rf or _T55_DETECTED["rf"] or 32
+        # A wrong decode rate makes the right password unverifiable, so when the
+        # rate is neither pinned nor already detected, sweep the two Manchester
+        # clone rates (32 and 64) per password rather than guessing RF/32.
+        if args.rf:
+            rates = [args.rf]
+        elif _T55_DETECTED["rf"]:
+            rates = [_T55_DETECTED["rf"]]
+        else:
+            rates = [32, 64]
         path = args.dict or _T55_DEFAULT_DICT
         try:
             cands = _t55_load_dict(path)
         except OSError as e:
             print(f"{CR} - can't open {path}: {e}{C0}")
             return
-        print(f"{CY} - trying {len(cands)} password(s) against block {args.block} (RF/{rf})...{C0}")
+        shown = "/".join(f"RF/{r}" for r in rates)
+        print(f"{CY} - trying {len(cands)} password(s) against block {args.block} ({shown})...{C0}")
         for i, cand in enumerate(cands):
             try:
                 pwd = _t55_hex4(cand, "dict entry")
             except ArgsParserError:
                 continue
-            bits = _t55_decode_bits(self.cmd, args.block, rf, pwd, args.pg1, modulation=0, dl=dl)
-            period, unit = _t55_stream_block(bits) if bits else (None, None)
-            if period == 32:
-                print(f"{CG} - password found: {cand.upper()} (block {args.block} = {int(unit, 2):08X}){C0}")
-                return
+            for rf in rates:
+                bits = _t55_decode_bits(self.cmd, args.block, rf, pwd, args.pg1, modulation=0, dl=dl)
+                period, unit = _t55_stream_block(bits) if bits else (None, None)
+                if period == 32:
+                    print(f"{CG} - password found: {cand.upper()} at RF/{rf} "
+                          f"(block {args.block} = {int(unit, 2):08X}){C0}")
+                    return
             if (i + 1) % 20 == 0:
                 print(f"   ...{i + 1}/{len(cands)}")
         print(f"{CR} - no password in the dictionary unlocked block {args.block}.{C0}")
