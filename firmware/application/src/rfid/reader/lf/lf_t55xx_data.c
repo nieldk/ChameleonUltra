@@ -10,8 +10,6 @@
 
 #include "utils/manchester.h"
 #include "utils/diphase.h"
-#include "utils/fskdemod.h"
-#include "utils/pskdemod.h"
 
 #define NRF_LOG_MODULE_NAME lf_t55xx
 #include "nrf_log.h"
@@ -362,41 +360,6 @@ uint16_t t55xx_read(uint8_t rf_n, uint8_t mode, uint8_t modulation, uint8_t down
         raw_read_to_buffer_field_on(out, max_out, timeout_ms, &outlen);
         stop_lf_125khz_radio();
         return (uint16_t)outlen;
-    }
-
-    /* Mode 0 + FSK (modulation 2): FSK2a blocks (ioProx RF/64, HID RF/50,
-     * Pyramid). Capture the SAADC envelope like mode 2, then Goertzel-demod with
-     * the same fsk path the HID/ioProx readers use. Returns demod bits. The
-     * shared sample buffer holds far more than one block, so detect gets enough
-     * bits to find a repeating 32-bit config word. */
-    if (mode == 0 && modulation == 2) {
-        start_lf_125khz_radio();
-        bsp_delay_ms(10);  // T5577 power-on delay before the downlink
-        if (downlink) {
-            t55xx_read_mode = true;
-            t55xx_send_cmd(opcode, pwd_ptr, 0, NULL, block);  /* field stays on */
-            t55xx_read_mode = false;
-        }
-        uint8_t *samp = (uint8_t *)psk_shared_samples;
-        size_t ns = 0;
-        raw_read_to_buffer_field_on(samp, PSK_SHARED_BUF_SIZE * sizeof(uint16_t),
-                                    timeout_ms, &ns);
-        stop_lf_125khz_radio();
-
-        fsk_t *m = fsk_alloc(rf_n ? rf_n : 64);
-        if (m == NULL) {
-            return 0;
-        }
-        m->dc_block = true;  // same DC handling as the HID/ioProx readers
-        uint16_t nb = 0;
-        for (size_t i = 0; i < ns && nb < max_out; i++) {
-            bool bit = false;
-            if (fsk_feed(m, samp[i], &bit)) {
-                out[nb++] = bit ? 1 : 0;
-            }
-        }
-        fsk_free(m);
-        return nb;
     }
 
     /* Modes 0/1: edge front-end. Match em410x_read ordering — hook the edge
