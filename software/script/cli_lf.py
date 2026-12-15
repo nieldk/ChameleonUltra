@@ -1150,6 +1150,23 @@ def _t55_lock_config(bits, rf, want_mods):
     return None
 
 
+def _t55_block_sources(cmd, block, rf, pwd, page1, dl=0):
+    """Manchester candidate bit strings for any block: firmware EDGE decode first
+    (sparse words like a config block defeat the amplitude decoder's phase
+    ambiguity), then the SAADC amplitude decode for dense words. Mirrors
+    _t55_detect_sources, which is block-0 only."""
+    out = []
+    n, items = cmd.lf_t55xx_read(block, rf, pwd, page1, modulation=0, dl_mode=dl)
+    if items:
+        out.append("".join("1" if b else "0" for b in items))
+    n, samples = cmd.lf_t55xx_read(block, rf, pwd, page1, adc=True, dl_mode=dl)
+    if n:
+        b = _t55_amplitude_bits(samples, rf)
+        if b:
+            out.append(b)
+    return out
+
+
 def _t55_detect_sources(cmd, rf, pwd, modcode, dl=0):
     """Candidate demodulated bit strings for detecting block 0 at this rate. For
     Manchester, try the firmware EDGE decode first (block 0 is sparse, so the edge
@@ -1528,12 +1545,12 @@ class LFT55xxChk(ReaderRequiredUnit):
             except ArgsParserError:
                 continue
             for rf in rates:
-                bits = _t55_decode_bits(self.cmd, args.block, rf, pwd, args.pg1, modulation=0, dl=dl)
-                period, unit = _t55_stream_block(bits) if bits else (None, None)
-                if period == 32:
-                    print(f"{CG} - password found: {cand.upper()} at RF/{rf} "
-                          f"(block {args.block} = {int(unit, 2):08X}){C0}")
-                    return
+                for bits in _t55_block_sources(self.cmd, args.block, rf, pwd, args.pg1, dl):
+                    period, unit = _t55_stream_block(bits)
+                    if period == 32:
+                        print(f"{CG} - password found: {cand.upper()} at RF/{rf} "
+                              f"(block {args.block} = {int(unit, 2):08X}){C0}")
+                        return
             if (i + 1) % 20 == 0:
                 print(f"   ...{i + 1}/{len(cands)}")
         print(f"{CR} - no password in the dictionary unlocked block {args.block}.{C0}")
