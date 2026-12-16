@@ -188,7 +188,9 @@ recovery runs on a PC with proxmark3 `tools/hitag2crack`.
   check, so no key is needed) into a 32-entry ring in `lf_ia_hitag2.c`.
   `nonces` prints the pairs (`-f` writes an ht2crack5 input file, `--clear`
   empties the log). Against a real car this collects genuine distinct
-  nonces; a PC then recovers the 48-bit key with `ht2crack5`.
+  nonces; a PC then recovers the 48-bit key with `ht2crack5`. Confirmed end
+  to end on real hardware: a user captured enough nonces this way to recover
+  a live Hitag2 key in ht2crack5.
 
 * **`lf hitag2 gennonces -k <key> -n <N>`**: a bench stand-in for a car.
   Runs `N` crypto auths with a distinct reader nonce each (correct `aR` per
