@@ -154,6 +154,15 @@ typedef struct standalone_mode_iface {
     size_t            (*get_status)(char *out, size_t out_max);
     /* Optional: called after this mode's config was stored, armed or not. */
     void              (*on_config)(const uint8_t *cfg, size_t cfg_len);
+
+    /* Set true if the mode's result/working buffers come from the shared
+     * scratch arena (app_standalone_scratch_alloc) rather than its own .bss.
+     * Such a mode's buffers exist only while it owns the arena, so the
+     * framework serves its size/result for non-active queries from FDS. */
+    bool                uses_scratch;
+    /* Required when uses_scratch: drop all arena pointers and reset the
+     * lazy-load state. Called when the arena is handed to another owner. */
+    void              (*release_scratch)(void);
 } standalone_mode_iface_t;
 
 /* Append one "key=value\n" line to out at offset len (advances len). */
@@ -206,6 +215,21 @@ extern const standalone_mode_iface_t mode_acr122u_iface;        /* ACR122U PC/SC
  * ------------------------------------------------------------------------- */
 
 void                app_standalone_init(void);
+
+/* -------------------------------------------------------------------------
+ * Shared scratch arena.
+ *
+ * Only one mode is active at a time, so modes that need large result/working
+ * RAM take it from this single pool instead of each reserving its own .bss.
+ * The arena is sized at build time to the largest enabled mode. The framework
+ * resets it on every arm and hands sole ownership to the entering mode; a mode
+ * carves its buffers in on_enter and must treat them as gone after on_exit.
+ *
+ * alloc: word-aligned bump from the arena, zeroed. NULL if it doesn't fit
+ * (mode should fail on_enter). Valid only for the current arena owner.
+ * ------------------------------------------------------------------------- */
+void               *app_standalone_scratch_alloc(size_t bytes);
+size_t              app_standalone_scratch_free(void);
 
 standalone_state_t  app_standalone_get_state(void);
 standalone_mode_t   app_standalone_get_mode(void);

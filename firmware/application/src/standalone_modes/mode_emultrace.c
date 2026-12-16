@@ -66,11 +66,13 @@
  * Result buffer — word-aligned for direct FDS writes
  * ------------------------------------------------------------------------- */
 
-static uint32_t m_result_words[(RESULT_BUFFER_BYTES + 3) / 4];
+/* Result + accumulator come from the shared scratch arena on arm (result also
+ * on the first non-active read), not private .bss: one mode runs at a time. */
+static uint32_t *m_result_words;
 #define m_result_buf ((uint8_t *)m_result_words)
 
 /* Current-session accumulator */
-static uint8_t  m_accum[SESSION_ACCUM_BYTES];
+static uint8_t  *m_accum;
 static uint16_t m_accum_len;
 
 /* ISR → on_tick communication:
@@ -151,6 +153,10 @@ static bool commit_session(uint8_t status) {
 
 static void ensure_result_loaded(void) {
     if (m_st.result_loaded) return;
+    if (m_result_words == NULL) {
+        m_result_words = app_standalone_scratch_alloc(RESULT_BUFFER_BYTES);
+        if (m_result_words == NULL) { m_st.result_loaded = true; return; }
+    }
     m_st.result_loaded = true;
 
     size_t loaded = 0;
@@ -214,6 +220,11 @@ static void emultrace_tx_cb(const uint8_t *data, uint16_t szBits) {
 static standalone_rc_t on_enter(const uint8_t *cfg, size_t cfg_len) {
     (void)cfg;
     (void)cfg_len;
+
+    m_result_words = app_standalone_scratch_alloc(RESULT_BUFFER_BYTES);
+    m_accum        = app_standalone_scratch_alloc(SESSION_ACCUM_BYTES);
+    if (m_result_words == NULL || m_accum == NULL) return STANDALONE_RC_INTERNAL;
+
     accum_reset();
     m_session_cut  = 0;
     m_st.active    = true;
@@ -346,6 +357,17 @@ static void clear_result(void) {
     app_standalone_save_result_buf(STANDALONE_MODE_EMUL_TRACE, NULL, 0);
 }
 
+/* Arena handed to another owner: drop the buffers and force a reload next use. */
+static void release_scratch(void) {
+    m_result_words     = NULL;
+    m_accum            = NULL;
+    m_accum_len        = 0;
+    m_st.result_loaded = false;
+    m_st.write_cursor  = 0;
+    m_st.read_cursor   = 0;
+    m_st.session_count = 0;
+}
+
 /* -------------------------------------------------------------------------
  * Descriptor
  * ------------------------------------------------------------------------- */
@@ -364,4 +386,6 @@ const standalone_mode_iface_t mode_emultrace_iface = {
     .read_result     = read_result,
     .clear_result    = clear_result,
     .ensure_loaded   = ensure_result_loaded,
+    .uses_scratch    = true,
+    .release_scratch = release_scratch,
 };

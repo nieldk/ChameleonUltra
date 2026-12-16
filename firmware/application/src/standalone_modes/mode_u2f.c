@@ -130,7 +130,10 @@ static uint32_t m_ctr;
 static uint8_t  m_att_priv[32] __attribute__((aligned(4)));   /* from FDS or default */
 
 /* Large response + ISO7816 GET RESPONSE chaining (REGISTER can exceed FSC). */
-static uint8_t  m_big[640];
+/* Response-build buffer from the shared scratch arena on arm, not private
+ * .bss, since only one mode runs at a time. */
+#define M_BIG_BYTES  640u
+static uint8_t  *m_big;
 static uint16_t m_big_len;
 static uint16_t m_big_off;
 /* CTAP2 (NFCCTAP) responses must go out in one ISO-DEP frame: this phone does
@@ -732,6 +735,9 @@ static nfc_tag_14a_handler_t s_handler = {
 static standalone_rc_t on_enter(const uint8_t *cfg, size_t cfg_len){
     (void)cfg; (void)cfg_len;
 
+    m_big = app_standalone_scratch_alloc(M_BIG_BYTES);
+    if (m_big == NULL) return STANDALONE_RC_INTERNAL;
+
     uECC_set_rng(u2f_rng);
 
     /* master key: load, or create on first use */
@@ -806,6 +812,13 @@ static standalone_rc_t on_tick(uint32_t now_ms){
 
 static standalone_rc_t on_button(standalone_button_evt_t evt){ (void)evt; return STANDALONE_RC_OK; }
 
+/* Arena handed to another owner: drop the response buffer. */
+static void release_scratch(void){
+    m_big     = NULL;
+    m_big_len = 0;
+    m_big_off = 0;
+}
+
 const standalone_mode_iface_t mode_u2f_iface = {
     .id               = STANDALONE_MODE_U2F,
     .name             = "u2f",
@@ -821,4 +834,6 @@ const standalone_mode_iface_t mode_u2f_iface = {
     .read_result      = NULL,
     .clear_result     = NULL,
     .ensure_loaded    = NULL,
+    .uses_scratch     = true,
+    .release_scratch  = release_scratch,
 };

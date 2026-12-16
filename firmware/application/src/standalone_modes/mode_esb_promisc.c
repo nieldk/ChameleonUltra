@@ -66,7 +66,9 @@ static bool    m_strict;               /* only log checksum-valid Unifying frame
 static uint8_t m_hop_idx;              /* index into UNIFYING_CH when hopping */
 static uint8_t m_hop_tick;             /* ticks spent on the current channel */
 
-static uint32_t m_log_words[(LOG_SZ + 3) / 4];
+/* Log comes from the shared scratch arena on arm (or on the first non-active
+ * read), not private .bss, since only one mode runs at a time. */
+static uint32_t *m_log_words;
 #define m_log ((uint8_t *)m_log_words)
 static size_t   m_used, m_cursor;
 static uint32_t m_overflow;
@@ -198,6 +200,10 @@ static size_t log_validate(size_t n) {
 
 static void log_ensure_loaded(void) {
     if (m_loaded) return;
+    if (m_log_words == NULL) {
+        m_log_words = app_standalone_scratch_alloc(LOG_SZ);
+        if (m_log_words == NULL) { m_loaded = true; m_used = 0; return; }
+    }
     m_loaded = true;
     size_t n = 0;
     if (app_standalone_load_result_buf(STANDALONE_MODE_ESB_PROMISC, m_log_words,
@@ -217,6 +223,8 @@ static void log_flush(void) {
 
 static standalone_rc_t on_enter(const uint8_t *cfg, size_t cfg_len) {
     cfg_parse(cfg, cfg_len);
+    m_log_words = app_standalone_scratch_alloc(LOG_SZ);
+    if (m_log_words == NULL) return STANDALONE_RC_INTERNAL;
     m_overflow = 0;
     m_filtered = 0;
     m_hop_idx  = 0;
@@ -302,6 +310,15 @@ static void clear_result(void) {
     log_flush();
 }
 
+/* Arena handed to another owner: drop the log and force a reload next use. */
+static void release_scratch(void) {
+    m_log_words = NULL;
+    m_loaded    = false;
+    m_dirty     = false;
+    m_used      = 0;
+    m_cursor    = 0;
+}
+
 static size_t get_status(char *out, size_t out_max) {
     size_t len = 0;
     esb_promisc_stats_t s;
@@ -342,4 +359,6 @@ const standalone_mode_iface_t mode_esb_promisc_iface = {
     .ensure_loaded    = log_ensure_loaded,
     .get_status       = get_status,
     .on_config        = on_config,
+    .uses_scratch     = true,
+    .release_scratch  = release_scratch,
 };

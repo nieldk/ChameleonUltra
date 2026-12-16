@@ -90,10 +90,10 @@ typedef enum {
     AT_SCANNING,
 } at_state_t;
 
-/* Result buffer — top-level word-aligned static so it can be passed directly
- * to app_standalone_save_result_buf() without a second staging copy.
- * uint32_t[] guarantees 4-byte BSS alignment required by fds_write_sync. */
-static uint32_t m_result_words[(RESULT_BUFFER_BYTES + 3) / 4];
+/* Result buffer — carved from the shared scratch arena on arm (or on the first
+ * non-active read), not a private .bss, since only one mode runs at a time.
+ * word-aligned so it passes straight to app_standalone_save_result_buf(). */
+static uint32_t *m_result_words;
 #define m_result_buf ((uint8_t *)m_result_words)
 
 static struct {
@@ -165,6 +165,10 @@ static void buffer_reset(void) {
  * the mode has been armed (on_enter never called after a reboot). */
 static void ensure_result_loaded(void) {
     if (m_st.result_loaded) return;
+    if (m_result_words == NULL) {
+        m_result_words = app_standalone_scratch_alloc(RESULT_BUFFER_BYTES);
+        if (m_result_words == NULL) { m_st.result_loaded = true; return; }
+    }
     m_st.result_loaded = true;
 
     size_t loaded = 0;
@@ -289,6 +293,9 @@ static standalone_rc_t on_enter(const uint8_t *cfg, size_t cfg_len) {
     m_st.state  = AT_IDLE;
     m_st.active = true;
 
+    m_result_words = app_standalone_scratch_alloc(RESULT_BUFFER_BYTES);
+    if (m_result_words == NULL) return STANDALONE_RC_INTERNAL;
+
     /* Load any persisted sessions from flash (if not already in RAM from a
      * prior GET_RESULT call since boot). Resets read_cursor so the host
      * sees the full session list from the start on each new arm. */
@@ -381,6 +388,15 @@ static void clear_result(void) {
     app_standalone_save_result_buf(STANDALONE_MODE_AUTHTRACE, NULL, 0);
 }
 
+/* Arena handed to another owner: drop the buffer and force a reload next use. */
+static void release_scratch(void) {
+    m_result_words     = NULL;
+    m_st.result_loaded = false;
+    m_st.write_cursor  = 0;
+    m_st.read_cursor   = 0;
+    m_st.session_count = 0;
+}
+
 /* -------------------------------------------------------------------------
  * Descriptor
  * ------------------------------------------------------------------------- */
@@ -399,6 +415,8 @@ const standalone_mode_iface_t mode_authtrace_iface = {
     .read_result     = read_result,
     .clear_result    = clear_result,
     .ensure_loaded   = ensure_result_loaded,
+    .uses_scratch    = true,
+    .release_scratch = release_scratch,
 };
 
 #endif /* PROJECT_CHAMELEON_ULTRA */

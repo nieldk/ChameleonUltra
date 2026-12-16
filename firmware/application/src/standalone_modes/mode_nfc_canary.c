@@ -72,7 +72,9 @@ _Static_assert(CANARY_LOG_BYTES + 4 <= STANDALONE_RESULT_PERSIST_MAX,
  * region; never read directly from the main loop. */
 static nc_snapshot_t m_isr;
 
-static uint32_t m_log_words[(CANARY_LOG_BYTES + 3) / 4];
+/* Log comes from the shared scratch arena on arm (or on the first non-active
+ * read), not private .bss, since only one mode runs at a time. */
+static uint32_t *m_log_words;
 #define m_log ((uint8_t *)m_log_words)
 
 static struct {
@@ -130,6 +132,10 @@ static uint32_t seconds_since_arm(uint32_t now_ticks) {
 
 static void log_ensure_loaded(void) {
     if (m_st.loaded) return;
+    if (m_log_words == NULL) {
+        m_log_words = app_standalone_scratch_alloc(CANARY_LOG_BYTES);
+        if (m_log_words == NULL) { m_st.loaded = true; m_st.used = 0; return; }
+    }
     m_st.loaded = true;
 
     size_t n = 0;
@@ -226,6 +232,8 @@ static standalone_rc_t on_enter(const uint8_t *cfg, size_t cfg_len) {
     if (!nc_cfg_parse(cfg, cfg_len, &m_st.cfg)) {
         NRF_LOG_WARNING("canary: bad cfg, using defaults");
     }
+    m_log_words = app_standalone_scratch_alloc(CANARY_LOG_BYTES);
+    if (m_log_words == NULL) return STANDALONE_RC_INTERNAL;
     log_ensure_loaded();
     m_st.epoch++;
     m_st.seq          = 0;
@@ -351,6 +359,15 @@ static void clear_result(void) {
     log_flush((uint32_t)(m_st.ticks_acc / TICKS_PER_S));
 }
 
+/* Arena handed to another owner: drop the log and force a reload next use. */
+static void release_scratch(void) {
+    m_log_words      = NULL;
+    m_st.loaded      = false;
+    m_st.used        = 0;
+    m_st.read_cursor = 0;
+    m_st.dirty       = false;
+}
+
 /* -------------------------------------------------------------------------
  * Descriptor
  * ------------------------------------------------------------------------- */
@@ -370,4 +387,6 @@ const standalone_mode_iface_t mode_nfc_canary_iface = {
     .read_result      = read_result,
     .clear_result     = clear_result,
     .ensure_loaded    = ensure_loaded,
+    .uses_scratch     = true,
+    .release_scratch  = release_scratch,
 };
