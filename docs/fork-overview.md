@@ -61,6 +61,29 @@ client `cli_hw_logic.py`. Command IDs 3037-3040. See
 
 BLE reader/tag relay: `ble_relay.[ch]`, `nfc_relay_tag.[ch]`, `mode_relay.c`.
 
+## ISO14443-B reader (14B / ST25TB / ASK CTS)
+
+`rfid/reader/hf/{nfcb_reader,nfcb_decode,st25tb_reader,cts_reader}.[ch]`, ported
+from SecLabz/ChameleonUnleashed (14B/ST25TB) and RfidResearchGroup/proxmark3
+(CTS). The RC522-class frontend has no usable native Type-B receiver on this
+hardware, so `nfcb_reader.c` bit-bangs ASK10% TX by toggling the carrier
+conductance register at ETU boundaries and captures the chip's 4-bit I/Q test
+ADC at 1 MSa/s, then `nfcb_decode.c` recovers the BPSK-on-847.5kHz-subcarrier
+reply in software (CRC-B framed). Each exchange runs in a SoftDevice radio
+timeslot for BLE coexistence. Read-only; no write/tearoff.
+
+* **14B / ST25TB** (`hf 14b scan`): REQB/WUPB then ATQB, and ST25TB
+  INITIATE/SELECT/GET_UID/READ_BLOCK on the same physical layer. ST25TB512-AT is
+  also an emulation slot type (`hf 14b eload`); merged to main and verified on
+  hardware. Command IDs 2024/2025.
+* **ASK CTS / C-ticket** (`hf 14b ctdump`, command ID 2026): ST CTS256B / CTS512B
+  tickets ride the exact same 14B physical layer, so the port is the REQT / UID
+  select / block-read command set plus a SOF-less reply decode (`try_frame_cts`
+  in `nfcb_decode.c`, isolated from the 14B/ST25TB path) that locks BPSK phase
+  from the first character's start and stop bits. The TX frames and the framing
+  math are verified (byte-exact CRC-B, synthetic decode), but the SOF-less
+  decode is a first cut not yet validated against a real CTS card.
+
 ## Client transport & DFU
 
 * `chameleon_ble.py` — native cross-platform BLE (Nordic UART) transport for
