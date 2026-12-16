@@ -295,6 +295,27 @@ class ChameleonCMD:
             }
         return resp
 
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
+    def hf14b_cts_dump(self):
+        """
+        ASK CTS / C-ticket (ST CTS256B / CTS512B) in the field: REQT, UID
+        select, then a full block dump (16 blocks for CTS256B, 32 for
+        CTS512B; 2 bytes each). Read-only, same software-BPSK 14B path as
+        hf14b_scan, but the reply has no SOF/EOF. Needs a real CTS card to
+        validate -- the SOF-less decode is untested on hardware.
+
+        :return:
+        """
+        resp = self.device.send_cmd_sync(Command.HF14B_CTS_DUMP, timeout=15)
+        if resp.status == Status.HF_TAG_OK and len(resp.data) >= 7:
+            pc, fc, count = resp.data[0], resp.data[1], resp.data[6]
+            uid = bytes(resp.data[2:6])
+            blocks = [bytes(resp.data[7 + i * 2:7 + i * 2 + 2])
+                      for i in range(count) if 7 + i * 2 + 2 <= len(resp.data)]
+            resp.parsed = {'pc': pc, 'fc': fc, 'uid': uid,
+                           'block_count': count, 'blocks': blocks}
+        return resp
+
     def mf1_detect_support(self):
         """
         Detect whether it is mifare classic tag.

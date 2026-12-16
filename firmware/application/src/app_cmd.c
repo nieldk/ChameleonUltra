@@ -41,6 +41,7 @@
 #if CONFIG_ENABLE_HF14B_SCAN
 #include "nfcb_reader.h"
 #include "st25tb_reader.h"
+#include "cts_reader.h"
 #endif
 #if CONFIG_ENABLE_ST25TB_EMULATE
 #include "nfc_st25tb.h"
@@ -679,6 +680,15 @@ static data_frame_tx_t *cmd_processor_st25tb_scan(uint16_t cmd, uint16_t status,
     uint8_t payload[8 + 3 + 129 * 4]; /* uid[8] | chip_id | known | total | up to 129 blocks (ST25TB04K) */
     uint16_t payload_len = 0;
     status = st25tb_reader_scan(payload, &payload_len);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, payload_len, payload);
+}
+static data_frame_tx_t *cmd_processor_hf14b_cts_dump(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t payload[7 + 32 * 2]; /* pc|fc|uid[4]|count | up to 32 blocks (CTS512B) * 2 */
+    uint16_t payload_len = 0;
+    status = cts_reader_dump(payload, &payload_len);
     if (status != STATUS_HF_TAG_OK) {
         return data_frame_make(cmd, status, 0, NULL);
     }
@@ -5342,6 +5352,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
 #if CONFIG_ENABLE_HF14B_SCAN
     {    DATA_CMD_HF14B_SCAN,                   before_reader_run,           cmd_processor_hf14b_scan,                    NULL                   },
     {    DATA_CMD_ST25TB_SCAN,                  before_reader_run,           cmd_processor_st25tb_scan,                   NULL                   },
+    {    DATA_CMD_HF14B_CTS_DUMP,               before_reader_run,           cmd_processor_hf14b_cts_dump,                NULL                   },
 #endif
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },

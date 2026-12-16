@@ -43,3 +43,7 @@ bool nfcb_spi_ok(void);
  * one of decode_iq's fixed set: 3, 6, 10 or 14. */
 bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
         unsigned iq_samples, size_t expected_bytes, uint8_t *out);
+/* CTS (ASK C-ticket) variant: same CRC-B framed ASK TX, SOF-less 4-byte reply
+ * (2 data + 2 CRC-B) in out. See cts_reader.c. */
+bool nfcb_pcd_exchange_cts(const uint8_t *payload, size_t payload_len,
+        unsigned iq_samples, uint8_t *out);

@@ -973,6 +973,44 @@ def _print_st25tb(resp):
             print(line)
 
 
+_CTS_PRODUCT = {0x50: "CTS256B", 0x60: "CTS512B"}
+
+
+def _print_cts(resp):
+    pc = resp['pc']
+    name = _CTS_PRODUCT.get(pc, f"CTS (unknown 0x{pc:02X})")
+    lines = [
+        f"UID    {resp['uid'].hex().upper()}",
+        f"Type   {name}  (product 0x{pc:02X}, fab 0x{resp['fc']:02X})",
+        f"Blocks {len(resp['blocks'])}/{resp['block_count']} read",
+        "",
+    ]
+    for i, b in enumerate(resp['blocks']):
+        lines.append(f"  blk {i:2d}  {b.hex().upper()}")
+    for line in _box("ASK CTS / C-ticket", lines, color=CC, min_width=34):
+        print(line)
+
+
+@hf_14b.command("ctdump")
+class HF14BCtDump(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Read an ASK CTS / C-ticket (ST CTS256B / CTS512B): product/fab "
+            "code, UID and a full block dump. Read-only. Rides the same 14B "
+            "physical layer as 'hf 14b scan'. Needs a real CTS card -- the "
+            "SOF-less reply decode is not yet validated on hardware."
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        resp = self.cmd.hf14b_cts_dump()
+        if resp is not None:
+            _print_cts(resp)
+        else:
+            print("ASK CTS / C-ticket tag not found")
+
+
 @hf_14b.command("eload")
 class HF14BELoad(SlotIndexArgsAndGoUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:

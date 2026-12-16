@@ -397,8 +397,8 @@ static void xfer_window(void) {
     xfer.ran = true;
 }
 
-bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
-        unsigned iq_samples, size_t expected_bytes, uint8_t *out) {
+static bool pcd_exchange(const uint8_t *payload, size_t payload_len,
+        unsigned iq_samples, size_t expected_bytes, uint8_t *out, bool cts) {
     uint8_t frame[NFCB_PCD_FRAME_BYTES];
     if (payload_len + 2u > sizeof(frame)) return false;
     memcpy(frame, payload, payload_len);
@@ -418,8 +418,9 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
     if (!spi_ok) return false;
     unsigned offset;
     bool crc_error = false;
-    bool ok = nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected_bytes,
-            out, &offset, &crc_error);
+    bool ok = cts ? nfcb_decode_cts(nfcb_samples() + 1, iq_samples, out, &offset)
+                  : nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected_bytes,
+                        out, &offset, &crc_error);
 #if NFCB_DEBUG
     {
         /* Peak-to-peak I/Q: a tag reply shows as a swing well above idle noise. */
@@ -441,6 +442,17 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
     if (!ok) return false;
     delay_us(SEND_SETTLE_US);
     return true;
+}
+
+bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
+        unsigned iq_samples, size_t expected_bytes, uint8_t *out) {
+    return pcd_exchange(payload, payload_len, iq_samples, expected_bytes, out, false);
+}
+
+/* CTS (ASK C-ticket): same CRC-B framed TX, but a SOF-less 4-byte reply decode. */
+bool nfcb_pcd_exchange_cts(const uint8_t *payload, size_t payload_len,
+        unsigned iq_samples, uint8_t *out) {
+    return pcd_exchange(payload, payload_len, iq_samples, 4, out, true);
 }
 
 #define NFCB_ATTRIB_REPLY_BYTES 3u /* MBLI|CID + CRC-B */

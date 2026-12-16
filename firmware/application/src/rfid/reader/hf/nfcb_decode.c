@@ -140,12 +140,55 @@ static bool try_frame(unsigned pos, unsigned avail, size_t expected, uint8_t *ou
     return false;
 }
 
+/* CTS (ASK C-ticket) reply: ISO14443-B character frames with no SOF/EOF, ending
+ * on signal loss (RfidResearchGroup/proxmark3 armsrc/iso14443b.c). 'pos' is the
+ * start of char 0's start bit. The BPSK phase reference comes from char 0's own
+ * start bit (logic 0) and stop bit (logic 1) -- fixed position, guaranteed
+ * opposite -- so no SOF is needed. FIRST CUT: the timing/phase model is the 14B
+ * character model, not yet checked against a real CTS capture. */
+static bool try_frame_cts(unsigned pos, unsigned avail, size_t expected, uint8_t *out,
+        bool *crc_error) {
+    unsigned e1 = etu_sample(1), e9 = etu_sample(9), e10 = etu_sample(10);
+    if (pos + e10 > avail) return false;
+    float ai = hf_iq_difference(hf_iq_integral_i, pos, pos + e1);
+    float aq = hf_iq_difference(hf_iq_integral_q, pos, pos + e1);
+    float bi = hf_iq_difference(hf_iq_integral_i, pos + e9, pos + e10);
+    float bq = hf_iq_difference(hf_iq_integral_q, pos + e9, pos + e10);
+    float aa = ai * ai + aq * aq, bb = bi * bi + bq * bq;
+    if (aa < 0.01f || bb < 0.01f || ai * bi + aq * bq >= 0) return false;  /* opposite phases */
+    float ri = bi - ai, rq = bq - aq;
+    unsigned start = pos;
+    for (unsigned b = 0; b < expected; b++) {
+        unsigned base;
+        if (b == 0) {
+            base = pos;
+        } else if (!next_start(start + etu_sample(10), avail, ri, rq, &start)) {
+            return false;  /* no further start bit (signal lost): not a frame here */
+        } else {
+            base = start;
+        }
+        if (base + e10 > avail) return false;
+        if (project(base, base + e1, ri, rq) > 0 ||            /* start bit = logic 0 */
+                project(base + e9, base + e10, ri, rq) <= 0)   /* stop bit  = logic 1 */
+            return false;
+        uint8_t byte = 0;
+        for (unsigned bit = 0; bit < 8; bit++)
+            if (project(base + etu_sample(bit + 1), base + etu_sample(bit + 2), ri, rq) > 0)
+                byte |= 1u << bit;
+        out[b] = byte;
+    }
+    if (crc_matches(out, expected)) return true;
+    if (crc_error) *crc_error = true;
+    return false;
+}
+
 static bool decode_iq(const uint8_t *samples, size_t count, size_t expected, uint8_t *out,
-        unsigned *offset, bool conjugate, int32_t mean_i, int32_t mean_q, bool *crc_error) {
+        unsigned *offset, bool conjugate, int32_t mean_i, int32_t mean_q, bool *crc_error,
+        bool cts) {
     if (!samples || !out || !offset || count > 8192 ||
-            (expected != 3 && expected != 6 && expected != 10 && expected != 14))
+            (cts ? (expected != 4) : (expected != 3 && expected != 6 && expected != 10 && expected != 14)))
         return false;
-    unsigned total = etu_sample(12 + expected * 10 + 10);
+    unsigned total = cts ? etu_sample(expected * 10 + 10) : etu_sample(12 + expected * 10 + 10);
     unsigned longest = total + (expected + 1) * MAX_GAP_SAMPLES;
     if (count < total)
         return false;
@@ -169,7 +212,8 @@ static bool decode_iq(const uint8_t *samples, size_t count, size_t expected, uin
         phase += SUBCARRIER_STEP;
         if (phase >= SUBCARRIER_PERIOD) phase -= SUBCARRIER_PERIOD;
         for (; pos + longest <= n + 1; pos++) {
-            if (try_frame(pos, n + 1, expected, out, crc_error)) {
+            if ((cts ? try_frame_cts(pos, n + 1, expected, out, crc_error)
+                     : try_frame(pos, n + 1, expected, out, crc_error))) {
                 *offset = pos;
                 return true;
             }
@@ -177,7 +221,8 @@ static bool decode_iq(const uint8_t *samples, size_t count, size_t expected, uin
     }
     /* Frames near the end of the capture. */
     for (; pos + total <= count; pos++) {
-        if (try_frame(pos, count, expected, out, crc_error)) {
+        if ((cts ? try_frame_cts(pos, count, expected, out, crc_error)
+                 : try_frame(pos, count, expected, out, crc_error))) {
             *offset = pos;
             return true;
         }
@@ -190,8 +235,8 @@ bool nfcb_decode_iq(const uint8_t *samples, size_t count, size_t expected,
     return nfcb_decode_iq_checked(samples, count, expected, out, offset, NULL);
 }
 
-bool nfcb_decode_iq_checked(const uint8_t *samples, size_t count, size_t expected,
-        uint8_t *out, unsigned *offset, bool *crc_error) {
+static bool decode_checked_core(const uint8_t *samples, size_t count, size_t expected,
+        uint8_t *out, unsigned *offset, bool *crc_error, bool cts) {
     if (!samples || !count || count > 8192) return false;
     int32_t sum_i = 0, sum_q = 0;
     for (size_t n = 0; n < count; n++) {
@@ -201,11 +246,22 @@ bool nfcb_decode_iq_checked(const uint8_t *samples, size_t count, size_t expecte
     }
     int32_t mean_i = mean_q10(sum_i, count), mean_q = mean_q10(sum_q, count);
     if (decode_iq(samples, count, expected, out, offset, conjugate_first, mean_i, mean_q,
-                  crc_error))
+                  crc_error, cts))
         return true;
     if (!decode_iq(samples, count, expected, out, offset, !conjugate_first, mean_i, mean_q,
-                   crc_error))
+                   crc_error, cts))
         return false;
     conjugate_first = !conjugate_first;
     return true;
+}
+
+bool nfcb_decode_iq_checked(const uint8_t *samples, size_t count, size_t expected,
+        uint8_t *out, unsigned *offset, bool *crc_error) {
+    return decode_checked_core(samples, count, expected, out, offset, crc_error, false);
+}
+
+/* CTS (ASK C-ticket) reply decode: 4 bytes (2 data + 2 CRC-B), no SOF/EOF. */
+bool nfcb_decode_cts(const uint8_t *samples, size_t count, uint8_t *out, unsigned *offset) {
+    bool crc_error = false;
+    return decode_checked_core(samples, count, 4, out, offset, &crc_error, true);
 }
