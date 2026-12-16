@@ -3110,6 +3110,34 @@ lfHitag2.command("cread", "Read a Hitag2 tag in crypto mode with a known key (no
   const pages = [0,1,2,3,4,5,6,7].map(i => f.data.slice(i*4, i*4+4));
   return ht2TagLines(pages);
 });
+// Port of cli_lf_hitag.py's dict. No file arg (no filesystem in the browser):
+// pass keys as arguments; the built-in defaults are always tried too.
+const HT2_DEFAULT_KEYS = ["4F4E4D494B52", "4D494B52", "BDF5E846", "00000000", "FFFFFFFF"];
+lfHitag2.command("dict", "Try known keys against a Hitag2 tag: each 8-hex key as a password read, each 12-hex key as a crypto read; prints the first that authenticates. Extra keys are given as arguments and tried before a short built-in default list. Not key recovery", [
+  {positional:true, dest:"keys"},
+], async (a) => {
+  await needReader();
+  const seen = new Set(), ordered = [];
+  for(const k of (a.keys || []).concat(HT2_DEFAULT_KEYS)){
+    const ku = (k || "").trim().toUpperCase();
+    if(ku && !seen.has(ku)){ seen.add(ku); ordered.push(ku); }
+  }
+  if(!ordered.length) throw new ArgError("no keys to try");
+  const lines = ["Trying " + ordered.length + " key(s)."];
+  for(let i = 0; i < ordered.length; i++){
+    const k = ordered[i], tag = "[" + (i + 1) + "/" + ordered.length + "] " + k;
+    if(!/^([0-9A-F]{8}|[0-9A-F]{12})$/.test(k)){ lines.push(tag + ": not 8 or 12 hex digits, skipped"); continue; }
+    const kb = hexBytes(k), crypto = kb.length === 6;
+    const f = await request(crypto ? CU.LF_HITAG2_CRYPTO_READ : CU.LF_HITAG2_READ, kb);
+    if(OK_STATUSES.has(f.status)){
+      const pages = [0,1,2,3,4,5,6,7].map(j => f.data.slice(j*4, j*4+4));
+      return lines.concat([tag + ": FOUND (" + (crypto ? "crypto" : "password") + " mode)"], ht2TagLines(pages));
+    }
+    lines.push(tag + ": no");
+  }
+  lines.push("No key in the list worked.");
+  return lines;
+});
 lfHitag2.command("raw", "Debug: send START_AUTH and print the raw GPIOTE edge intervals (Tc units) instead of running them through the RF/32 Manchester classifier", [
 ], async (a) => {
   await needReader();
@@ -3144,8 +3172,9 @@ lfHitag2.command("crack", "Recover a crypto-mode Hitag2's memory without its key
   return [" - Cracked: all 8 pages recovered without the key (malleability)",
           " Key "+key+"   ->  lf hitag2 cread -k "+key, ...ht2TagLines(pages)];
 });
-lfHitag2.command("nonces", "Show the {nR}{aR} reader auth attempts captured while this device emulates a Hitag2 tag (sect. 5.3 key recovery). Recover the key on a PC with ht2crack5", [
+lfHitag2.command("nonces", "Show the {nR}{aR} reader auth attempts captured while this device emulates a Hitag2 tag (sect. 5.3 key recovery). Recover the key on a PC with ht2crack5. --save downloads an ht2crack5 input file", [
   {names:["--clear"], takesValue:false, dest:"clear"},
+  {names:["--save"], takesValue:false, dest:"save"},
 ], async (a) => {
   if(a.clear){ okOrThrow(await request(CU.HITAG2_CLEAR_NONCES)); return ["cleared"]; }
   const uf = okOrThrow(await request(CU.HITAG2_GET_EMU_ID));
@@ -3157,6 +3186,17 @@ lfHitag2.command("nonces", "Show the {nR}{aR} reader auth attempts captured whil
   const lines = ["UID "+uid+", "+n+" pair(s):"];
   for(let i=0;i<n;i++){ lines.push("   nR "+hx(1+i*8,1+i*8+4)+"  aR "+hx(1+i*8+4,1+i*8+8)); }
   lines.push("PC: proxmark3 tools/hitag2crack/ht2crack5 "+uid+" <nR0> <aR0> <nR1> <aR1>");
+  if(a.save){
+    // Same layout as cli_lf_hitag.py's -f: a UID comment then "nR aR" per line.
+    let txt = "# UID "+uid+"\n";
+    for(let i=0;i<n;i++){ txt += hx(1+i*8,1+i*8+4)+" "+hx(1+i*8+4,1+i*8+8)+"\n"; }
+    const url = URL.createObjectURL(new Blob([txt], {type:"text/plain"}));
+    const el = document.createElement("a");
+    el.href = url; el.download = "hitag2-"+uid+".txt";
+    document.body.appendChild(el); el.click(); el.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 2000);
+    lines.push("saved hitag2-"+uid+".txt ("+n+" pair(s))");
+  }
   return lines;
 });
 lfHitag2.command("gennonces", "Bench stand-in for a car (sect. 5.3): run N crypto auths with a distinct nonce each against a Hitag2 tag emulated on another CU, so it captures distinct {nR}{aR}. Needs the key; CU-vs-CU bench only", [
