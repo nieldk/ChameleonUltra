@@ -761,12 +761,12 @@ def _t55_try_detect_b0(cmd, rates):
     """Block 0 config lock, as `lf t55xx detect`: covers tags whose page 1 trace
     block has no known preamble. No password."""
     for rf in rates:
-        for modcode, want in ((0, (8,)), (1, (16, 24))):
+        for modcode, want in ((0, (8,)), (1, (16, 24)), (2, (4, 5, 6, 7))):
             try:
                 srcs = _t55_detect_sources(cmd, rf, None, modcode)
             except UnexpectedResponseError:
                 continue
-            if any(_t55_lock_config(b, rf, want) for b in srcs):
+            if any(_t55_lock_config(b, rf, want, allow_single=(modcode == 2)) for b in srcs):
                 return True
     return False
 
@@ -988,15 +988,17 @@ def _t55_amplitude_bits(samples, rf_n):
     return s0 if v0 <= v1 else s1
 
 
-def _t55_fsk_bits(samples, rf_n):
-    """Demodulate a SAADC amplitude capture of an FSK-modulated T55xx block (RF/n
-    carrier cycles per data bit, each bit a burst of one of two field clocks) into
-    a data bitstring. The envelope oscillates at the field clock; the interval
-    between rising edges IS the field-clock period. The two field clocks are the
-    two smallest frequent periods (switching artifacts at bit boundaries are always
-    larger); classify each cycle short/long, then recover bits by run length so
-    phase drift doesn't accumulate. Shorter field clock -> '1'. Returns '' if the
-    capture isn't two-frequency (so Manchester/biphase stay unaffected). The 32-bit
+def _t55_fsk_bits(samples, rf_n, fc_lo=8, fc_hi=10):
+    """Demodulate a SAADC amplitude capture of an FSK T55xx block into a data
+    bitstring. RF/n carrier cycles per data bit; each bit is a burst of one of two
+    field clocks. The SAADC samples once per carrier cycle, so the envelope
+    oscillates at the field clock and the rising-edge interval IS the field-clock
+    period in carrier cycles. 125kHz FSK uses fixed clocks fc/8 and fc/10 (ioProx,
+    HID); classify each interval against the 8/10 split rather than discovering the
+    clocks (robust to the asymmetric real waveform), then accumulate carrier cycles
+    and emit one bit per RF/n, voting by cycle count so bit-boundary jitter averages
+    out. Long clock (fc/10) -> '1', short (fc/8) -> '0'. Returns '' unless the
+    capture is genuinely two-frequency, so Manchester/biphase stay unaffected. 32-bit
     framing and polarity are resolved downstream by _t55_lock_config/_t55_stream_block."""
     n = len(samples)
     if rf_n is None or n < rf_n * 4:
@@ -1009,36 +1011,28 @@ def _t55_fsk_bits(samples, rf_n):
     rises = [i for i in range(1, n) if b[i] and not b[i - 1]]
     if len(rises) < 4:
         return ""
-    intervals = [(rises[i], rises[i + 1] - rises[i]) for i in range(len(rises) - 1)]
-    intervals = [(p, w) for p, w in intervals if 3 <= w <= rf_n]
-    if len(intervals) < 4:
+    iv = [rises[i + 1] - rises[i] for i in range(len(rises) - 1)]
+    split = (fc_lo + fc_hi) / 2.0
+    # Require both clocks present (minority >= 5%), else it isn't FSK.
+    band = [w for w in iv if fc_lo - 2 <= w <= fc_hi + 3]
+    if len(band) < 4:
         return ""
-    widths = [w for _, w in intervals]
-    hist = collections.Counter(widths)
-    total = len(widths)
-    freq = sorted(w for w, c in hist.items() if c >= max(4, total // 50))
-    if len(freq) < 2:
+    longs = sum(1 for w in band if w >= split)
+    shorts = len(band) - longs
+    if min(longs, shorts) < max(4, len(band) // 20):
         return ""  # one dominant period: not FSK
-    c0 = freq[0]
-    c1 = next((w for w in freq if w - c0 >= 2), None)
-    if c1 is None:
-        return ""
-    split = (c0 + c1) / 2.0
-    cls = [0] * n
-    for pos, w in intervals:
-        v = 1 if w < split else 0
-        for k in range(pos, min(pos + w, n)):
-            cls[k] = v
-    out = []
-    i = rises[0]
-    while i < n:
-        j = i
-        while j < n and cls[j] == cls[i]:
-            j += 1
-        k = int(round((j - i) / rf_n))
-        if k:
-            out.append(str(cls[i]) * k)
-        i = j
+    out, acc, vote = [], 0.0, 0.0
+    for w in iv:
+        cl = 1 if w >= split else 0
+        acc += w
+        vote += cl * w
+        while acc >= rf_n:
+            frac = vote / acc if acc else 0.0
+            out.append("1" if frac >= 0.5 else "0")
+            vote -= frac * rf_n
+            acc -= rf_n
+    if acc >= rf_n * 0.5:  # flush a trailing >= half-bit of signal
+        out.append("1" if (vote / acc if acc else 0.0) >= 0.5 else "0")
     return "".join(out)
 
 
@@ -1175,13 +1169,29 @@ def _t55_decode_bits(cmd, block, rf, pwd, page1, modulation, dl=0):
     return _t55_amplitude_bits(samples, rf) or ""
 
 
-def _t55_lock_config(bits, rf, want_mods):
+def _t55_cfg_ok(seg, rf, want_mods):
+    """Parse a 32-bit window and accept it iff it is a self-consistent config:
+    modulation in want_mods, bitrate == the rf we demodulated at, not extended,
+    sane maxblock. The rf self-consistency is what rejects rotations that happen to
+    parse to some other modulation/rate. Returns (block0, fields) or None."""
+    f = _t55_parse_block0(int(seg, 2))
+    if (f["modulation"] in want_mods and not f["extend"]
+            and f["rf"] == rf and f["maxblock"] >= 1):
+        return int(seg, 2), f
+    return None
+
+
+def _t55_lock_config(bits, rf, want_mods, allow_single=False):
     """Slide a 32-bit window over the stream and return (block0, fields, inverted)
     for the first window that REPEATS (== the next 32 bits) AND parses to a config
     whose modulation is in want_mods, bitrate == rf, not extended. The repeat
     requirement skips the settling lead-in, tolerates block rotation, and rejects
     streaming tags (FDX-B) that never present a repeating 32-bit config block.
-    Mirrors PM3's stride-locked framing. Returns None if nothing matches."""
+    Mirrors PM3's stride-locked framing.
+    allow_single: FSK at RF/64 fills the 2048-sample ADC buffer with a single config
+    word (no second copy to match against), so when the repeat search finds nothing,
+    fall back to a 32-rotation ring search of one word, validated by the same
+    rf self-consistency. Returns None if nothing matches."""
     if not bits:
         return None
     n = len(bits)
@@ -1194,14 +1204,19 @@ def _t55_lock_config(bits, rf, want_mods):
                 nxt = "".join("1" if c == "0" else "0" for c in nxt)
             if seg != nxt:
                 continue
-            f = _t55_parse_block0(int(seg, 2))
-            if (
-                f["modulation"] in want_mods
-                and not f["extend"]
-                and f["rf"] == rf
-                and f["maxblock"] >= 1
-            ):
-                return int(seg, 2), f, inv
+            ok = _t55_cfg_ok(seg, rf, want_mods)
+            if ok:
+                return ok[0], ok[1], inv
+    if allow_single and n >= 32:
+        ring = bits + bits
+        for rot in range(32):
+            for inv in (0, 1):
+                seg = ring[rot : rot + 32]
+                if inv:
+                    seg = "".join("1" if c == "0" else "0" for c in seg)
+                ok = _t55_cfg_ok(seg, rf, want_mods)
+                if ok:
+                    return ok[0], ok[1], inv
     return None
 
 
@@ -1299,6 +1314,21 @@ def _t55_frame_block(bits):
         int((unit * (32 // period + 1))[:32], 2),
         f"{period}-bit period — repetitive value or dense-word collapse",
     )
+
+
+def _t55_fsk_frame(samples, rf, block):
+    """Frame an FSK (ioProx/HID) block from a SAADC capture. At RF/64 the 2048-sample
+    buffer holds a single 32-bit word with no repeat, so block 0 is rotation-aligned
+    to a self-consistent config; other blocks return the leading 32 bits (rotation and
+    polarity unresolved, as the caller's note says). Returns (value, note, bits)."""
+    bits = _t55_fsk_bits(samples, rf)
+    if not bits or len(bits) < 32:
+        return None, None, bits
+    if block == 0:
+        res = _t55_lock_config(bits, rf, (4, 5, 6, 7), allow_single=True)
+        if res:
+            return res[0], "FSK config (rotation/polarity resolved)", bits
+    return int(bits[:32], 2), "32-bit FSK word", bits
 
 
 def _t55_pwd_safety(cmd, rf, pwd, modulation, dl):
@@ -1700,7 +1730,7 @@ class LFT55xxDetect(ReaderRequiredUnit):
             for dl in dl_candidates:
                 for rf in sweep_rates:
                     for bits in _t55_detect_sources(self.cmd, rf, pwd, modcode, dl):
-                        res = _t55_lock_config(bits, rf, want)
+                        res = _t55_lock_config(bits, rf, want, allow_single=(modcode == 2))
                         if not res:
                             continue
                         b0, f, inv = res
@@ -2052,10 +2082,11 @@ class LFT55xxRead(ReaderRequiredUnit):
         )
         parser.add_argument(
             "--mod",
-            choices=("auto", "manchester", "biphase"),
+            choices=("auto", "manchester", "biphase", "fsk"),
             default="auto",
-            help="Demod: manchester (SAADC amplitude, robust) or biphase "
-            "(firmware diphase_feed). auto = whatever `detect` found (else manchester).",
+            help="Demod: manchester (SAADC amplitude, robust), biphase "
+            "(firmware diphase_feed), or fsk (host envelope demod, ioProx/HID). "
+            "auto = whatever `detect` found (else manchester).",
         )
         parser.add_argument(
             "-o",
@@ -2132,6 +2163,41 @@ class LFT55xxRead(ReaderRequiredUnit):
                 print(" - threshold@mean:")
                 for i in range(0, len(trace), 64):
                     print("   " + trace[i : i + 64])
+
+        # FSK (ioProx/HID): no firmware edge demod — host-demodulate the SAADC
+        # envelope. At RF/64 the capture is one word with no repeat, so block 0 is
+        # rotation-aligned to its config; other blocks come back rotation-unresolved.
+        if modname == "fsk":
+            if adc_samples is None:
+                an, adc_samples = self.cmd.lf_t55xx_read(
+                    args.block, args.rf, pwd, args.pg1, adc=True, downlink=downlink,
+                    dl_mode=dl,
+                )
+            if not adc_samples:
+                print(f"{CR} - no response ({mode}; check --rf / --mod){C0}")
+                return
+            fval, fnote, fbits = _t55_fsk_frame(adc_samples, args.rf, args.block)
+            want = (
+                int.from_bytes(_t55_hex4(args.expect, "expect"), "big")
+                if args.expect is not None else None
+            )
+            if fval is None:
+                print(f"{CY} - no FSK block ({len(fbits)} bits demodulated @ "
+                      f"RF/{args.rf}, {mode}):{C0}")
+                for i in range(0, len(fbits), 64):
+                    print(f"   {fbits[i:i + 64]}")
+                return
+            print(f" - block {args.block} @ RF/{args.rf} ({mode}, fsk): {fval:08X}  "
+                  f"[{fnote}]")
+            if want is not None:
+                ok = _t55_expect_match(fbits, want) or _t55_expect_partial(fbits, want)
+                if ok:
+                    print(f"{CG} - verify OK: {args.expect.upper()} present "
+                          f"(some rotation/polarity){C0}")
+                else:
+                    print(f"{CR} - verify MISMATCH: {args.expect.upper()} not in "
+                          f"stream{C0}")
+            return
 
         # Block value via the firmware demod (edge path — the proven decoder detect
         # uses; Manchester or biphase per --mod).
