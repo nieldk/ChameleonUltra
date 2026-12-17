@@ -1,3 +1,26 @@
-GNU_INSTALL_ROOT ?= /usr/bin/
-GNU_VERSION ?= 9.3.1
+# Toolchain location.
+#
+# By default, find the ARM GCC on PATH wherever it lives (Homebrew,
+# /Applications/ArmGNUToolchain, a custom prefix, a distro package) instead of
+# assuming /usr/bin. Override GNU_INSTALL_ROOT / GNU_VERSION / GNU_PREFIX on the
+# command line or in the environment to force a specific toolchain.
 GNU_PREFIX ?= arm-none-eabi
+
+# Resolved path to <prefix>-gcc on PATH, if any (empty when not found).
+_GNU_GCC := $(shell command -v $(GNU_PREFIX)-gcc 2>/dev/null)
+
+ifeq ($(origin GNU_INSTALL_ROOT),undefined)
+  ifneq ($(_GNU_GCC),)
+    GNU_INSTALL_ROOT := $(dir $(_GNU_GCC))
+  else
+    GNU_INSTALL_ROOT := /usr/bin/
+  endif
+endif
+
+ifeq ($(origin GNU_VERSION),undefined)
+  ifneq ($(_GNU_GCC),)
+    GNU_VERSION := $(shell "$(_GNU_GCC)" -dumpversion)
+  else
+    GNU_VERSION := 9.3.1
+  endif
+endif
