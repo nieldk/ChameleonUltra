@@ -259,24 +259,27 @@ class HWInfo(DeviceRequiredUnit):
         parser.description = "Show connection, firmware, bootloader and hardware info"
         parser.add_argument('--bench', action='store_true',
                             help='Measure link throughput: bulk device->host read of the MIFARE emulator buffer, shown as KB/s. Needs a MIFARE slot active.')
-        parser.add_argument('--bench-blocks', type=int, default=256, metavar='N',
-                            help='Blocks (x16 bytes) to read per bench pass (default 256 = 4096 B).')
+        parser.add_argument('--bench-kb', type=int, default=32, metavar='N',
+                            help='Total KB to transfer for the throughput bench (default 32).')
+        parser.add_argument('--bench-blocks', type=int, default=64, metavar='N',
+                            help='Blocks (x16 bytes) per read, 1-255 (default 64 = 1 KB, fits a 1K slot). Use 255 on a 4K slot for fewer round-trips.')
         return parser
 
-    def run_throughput_bench(self, blocks: int, iters: int = 3):
+    def run_throughput_bench(self, target_kb: int, chunk_blocks: int = 64):
         """Bulk device->host read of the emulator buffer to gauge link
-        throughput (the notification path). Best of `iters` drops scheduling
-        noise. Returns (bytes_read, best_seconds)."""
-        best = None
-        nbytes = blocks * 16
-        for _ in range(iters):
-            t0 = time.perf_counter()
-            data = self.cmd.mf1_read_emu_block_data(0, blocks)
-            dt = time.perf_counter() - t0
-            nbytes = len(data)
-            if best is None or dt < best:
-                best = dt
-        return nbytes, best
+        throughput (the notification path). Reads chunk_blocks (<=255, the
+        protocol's 1-byte count) at a time until ~target_kb KB has moved.
+        Returns (bytes_read, seconds)."""
+        chunk_blocks = max(1, min(255, chunk_blocks))
+        target = max(1, target_kb) * 1024
+        total = 0
+        t0 = time.perf_counter()
+        while total < target:
+            data = self.cmd.mf1_read_emu_block_data(0, chunk_blocks)
+            if not data:
+                break
+            total += len(data)
+        return total, time.perf_counter() - t0
 
     def get_link_speed(self) -> Union[str, None]:
         transport = getattr(self.device_com, "transport_type", None)
@@ -313,9 +316,9 @@ class HWInfo(DeviceRequiredUnit):
         lines.append(f"{'latency':<{w}}  {latency_ms:.1f} ms (round-trip)")
         if getattr(args, 'bench', False):
             try:
-                nbytes, dt = self.run_throughput_bench(args.bench_blocks)
+                nbytes, dt = self.run_throughput_bench(args.bench_kb, args.bench_blocks)
                 kbps = (nbytes / dt / 1024.0) if dt else 0.0
-                lines.append(f"{'throughput':<{w}}  {kbps:.1f} KB/s ({nbytes} B, best of 3)")
+                lines.append(f"{'throughput':<{w}}  {kbps:.1f} KB/s ({nbytes/1024:.0f} KB in {dt*1000:.0f} ms)")
             except Exception as e:
                 lines.append(f"{'throughput':<{w}}  {CY}unavailable ({e}); activate a MIFARE slot{C0}")
         lines.append(f"{'model':<{w}}  Phreakbyte edition ({model})")
