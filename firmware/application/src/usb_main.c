@@ -6,6 +6,7 @@
 #endif
 
 #include "nrf_soc.h"
+#include "nrf_delay.h"
 #include "app_usbd.h"
 #include "app_usbd_cdc_acm.h"
 #include "app_usbd_core.h"
@@ -202,6 +203,11 @@ bool usb_hfclk_active(void) {
     return g_usb_connected && !usb_suspended;
 }
 
+/* USB detach window on a warm reset so the host re-enumerates the app without a
+ * manual unplug. ~300 ms covers typical host disconnect debounce; tune if a host
+ * still keeps the stale device. */
+#define USB_WARM_RESET_DETACH_MS 300
+
 void usb_power_events_enable(void) {
     APP_ERROR_CHECK(app_usbd_power_events_enable());
     /* A warm reset with power still present (e.g. raw_app_commit's
@@ -213,8 +219,17 @@ void usb_power_events_enable(void) {
     uint32_t status = 0;
     if (sd_power_usbregstatus_get(&status) == NRF_SUCCESS &&
         (status & POWER_USBREGSTATUS_VBUSDETECT_Msk)) {
-        app_usbd_enable();
-        if (status & POWER_USBREGSTATUS_OUTPUTRDY_Msk) app_usbd_start();
+        app_usbd_enable();              /* USBD on, D+ pullup still low */
+        /* After a warm reset (raw_app_commit NVIC_SystemReset) the host still
+         * holds the bootloader's enumeration. enable() leaves the pullup low and
+         * start() asserts it, so wait between them: the host sees a real
+         * disconnect of the old device and re-enumerates the app on reconnect.
+         * Without this the app re-attaches too fast and the stale device sticks,
+         * which is why a manual unplug/wait/reconnect was needed. */
+        if (status & POWER_USBREGSTATUS_OUTPUTRDY_Msk) {
+            nrf_delay_ms(USB_WARM_RESET_DETACH_MS);
+            app_usbd_start();
+        }
     }
 }
 
