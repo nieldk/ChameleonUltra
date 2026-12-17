@@ -257,7 +257,37 @@ class HWInfo(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Show connection, firmware, bootloader and hardware info"
+        parser.add_argument('--bench', action='store_true',
+                            help='Measure link throughput: bulk device->host read of the MIFARE emulator buffer, shown as KB/s. Needs a MIFARE slot active.')
+        parser.add_argument('--bench-kb', type=int, default=None, metavar='N',
+                            help='Total KB to transfer for the throughput bench (default 32). Implies --bench.')
+        parser.add_argument('--bench-chunk', type=int, default=None, metavar='N',
+                            help='Bytes per response, 1-4096 (default 4096). Bigger = less per-command overhead, so the number better reflects BLE throughput. Implies --bench.')
         return parser
+
+    def run_throughput_bench(self, target_kb: int, chunk_bytes: int = 4096):
+        """Bulk device->host transfer to gauge link throughput (the notification
+        path). Uses the BLE_BENCH command for a large single response per call
+        (up to 4096 B); falls back to 32-block emulator reads (512 B) on older
+        firmware without BLE_BENCH. Returns (bytes_read, seconds)."""
+        chunk_bytes = max(1, min(4096, chunk_bytes))
+        target = max(1, target_kb) * 1024
+        total = 0
+        use_bench = hasattr(self.cmd, 'ble_bench')
+        t0 = time.perf_counter()
+        while total < target:
+            if use_bench:
+                try:
+                    chunk = self.cmd.ble_bench(chunk_bytes)
+                except Exception:
+                    use_bench = False
+                    continue
+            else:
+                chunk = self.cmd.mf1_read_emu_block_data(0, 32)  # 512 B fallback
+            if not chunk:
+                break
+            total += len(chunk)
+        return total, time.perf_counter() - t0
 
     def get_link_speed(self) -> Union[str, None]:
         transport = getattr(self.device_com, "transport_type", None)
@@ -292,6 +322,14 @@ class HWInfo(DeviceRequiredUnit):
         if link_speed:
             lines.append(f"{'link speed':<{w}}  {link_speed}")
         lines.append(f"{'latency':<{w}}  {latency_ms:.1f} ms (round-trip)")
+        if args.bench or args.bench_kb is not None or args.bench_chunk is not None:
+            try:
+                nbytes, dt = self.run_throughput_bench(args.bench_kb or 32,
+                                                       args.bench_chunk or 4096)
+                kbps = (nbytes / dt / 1024.0) if dt else 0.0
+                lines.append(f"{'throughput':<{w}}  {kbps:.1f} KB/s ({nbytes/1024:.0f} KB in {dt*1000:.0f} ms)")
+            except Exception as e:
+                lines.append(f"{'throughput':<{w}}  {CY}unavailable ({e}); activate a MIFARE slot{C0}")
         lines.append(f"{'model':<{w}}  Phreakbyte edition ({model})")
         lines.append(f"{'firmware':<{w}}  {fw_version} ({git_version})")
 

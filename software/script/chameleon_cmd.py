@@ -2323,6 +2323,17 @@ class ChameleonCMD:
             Command.DESFIRE_READER_GET_VERSION, b"", timeout=3)
 
     @expect_response(Status.SUCCESS)
+    def ble_bench(self, nbytes: int):
+        """
+            Link-throughput probe: ask the device to return `nbytes` (<=4096) in
+            one response. Content is meaningless; used to time bulk transfer.
+        """
+        nbytes = max(0, min(4096, nbytes))
+        resp = self.device.send_cmd_sync(Command.BLE_BENCH, struct.pack('!H', nbytes))
+        resp.parsed = resp.data
+        return resp
+
+    @expect_response(Status.SUCCESS)
     def mf1_read_emu_block_data(self, block_start: int, block_count: int):
         """
             Gets data for selected block range
