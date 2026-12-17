@@ -5,6 +5,7 @@
 #include "gdb_rsp.h"
 #endif
 
+#include "nrf_soc.h"
 #include "app_usbd.h"
 #include "app_usbd_cdc_acm.h"
 #include "app_usbd_core.h"
@@ -203,6 +204,18 @@ bool usb_hfclk_active(void) {
 
 void usb_power_events_enable(void) {
     APP_ERROR_CHECK(app_usbd_power_events_enable());
+    /* A warm reset with power still present (e.g. raw_app_commit's
+     * NVIC_SystemReset; the battery keeps VBUS/USBREG up) leaves the regulator
+     * already ready, so the edge-triggered USB power events never fire and no
+     * CDC enumerates until a full power-off. Seed the current state, as the
+     * TinyUSB path (usb_main_tusb.c) already does. Skips cleanly if the
+     * SoftDevice is down or VBUS is absent. */
+    uint32_t status = 0;
+    if (sd_power_usbregstatus_get(&status) == NRF_SUCCESS &&
+        (status & POWER_USBREGSTATUS_VBUSDETECT_Msk)) {
+        app_usbd_enable();
+        if (status & POWER_USBREGSTATUS_OUTPUTRDY_Msk) app_usbd_start();
+    }
 }
 
 void usb_poll(void) {
