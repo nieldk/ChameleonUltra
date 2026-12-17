@@ -2551,6 +2551,32 @@ function t55AmplitudeBits(samples, rf){
   const [s0,v0] = t55ManchesterDecode(hb,0), [s1,v1] = t55ManchesterDecode(hb,1);
   return v0 <= v1 ? s0 : s1;
 }
+// Host FSK demod of a SAADC capture (ioProx/HID), port of _t55_fsk_bits (cli_lf.py).
+// SAADC samples once per carrier cycle, so the rising-edge interval is the field-clock
+// period. 125kHz FSK uses fixed fc/8 and fc/10; classify against the 8/10 split,
+// accumulate carrier cycles and emit one bit per RF/n, voting by cycle count. Long
+// clock -> '1'. Returns "" unless genuinely two-frequency (so ASK/Manchester are safe).
+function t55FskBits(samples, rf, fcLo=8, fcHi=10){
+  const n = samples.length;
+  if(!rf || n < rf*4) return "";
+  let lo=255, hi=0; for(const s of samples){ if(s<lo)lo=s; if(s>hi)hi=s; }
+  if(hi-lo < 8) return "";
+  const thr = (lo+hi)/2, b = samples.map(s => s>=thr?1:0), rises = [];
+  for(let i=1;i<n;i++) if(b[i] && !b[i-1]) rises.push(i);
+  if(rises.length < 4) return "";
+  const iv = []; for(let i=0;i<rises.length-1;i++) iv.push(rises[i+1]-rises[i]);
+  const split = (fcLo+fcHi)/2, band = iv.filter(w => w>=fcLo-2 && w<=fcHi+3);
+  if(band.length < 4) return "";
+  let longs=0; for(const w of band) if(w>=split) longs++;
+  if(Math.min(longs, band.length-longs) < Math.max(4, Math.floor(band.length/20))) return "";
+  let out="", acc=0, vote=0;
+  for(const w of iv){
+    acc += w; vote += (w>=split?1:0)*w;
+    while(acc >= rf){ const frac = acc?vote/acc:0; out += frac>=0.5?"1":"0"; vote -= frac*rf; acc -= rf; }
+  }
+  if(acc >= rf*0.5) out += ((acc?vote/acc:0)>=0.5)?"1":"0";
+  return out;
+}
 // pm3 t55xx_trace_mfc[]: Atmel, Silicon Craft, Tendyron
 const T55_TRACE_MFC = [0x15, 0x39, 0x65];
 // ACL 0xE0 + MFC, repeating every 32 or 64 bits; a single hit counts if the
@@ -2590,23 +2616,49 @@ async function t55TryDetectP1(rates){
 }
 // Block 0 config lock, as `lf t55xx detect` (_t55_lock_config, cli_lf.py): a 32-bit
 // window that repeats and parses to a non-extended config at this rate and modulation.
+// allowSingle: FSK at RF/64 fills the 2048-sample buffer with one word (no repeat),
+// so fall back to a 32-rotation ring search of a single word, validated the same way.
 const T55_BITRATE = [8, 16, 32, 40, 50, 64, 100, 128];
-function t55LockConfig(bits, rf, wantMods){
+function t55CfgOk(seg, rf, wantMods){
+  const b0 = parseInt(seg, 2);
+  return !((b0>>>17)&1) && T55_BITRATE[(b0>>>18)&7]===rf && wantMods.includes((b0>>>12)&0x1F) && ((b0>>>5)&7) >= 1;
+}
+function t55LockConfig(bits, rf, wantMods, allowSingle=false){
   const n = bits.length;
   for(let i=0;i<n-64;i++) for(const inv of [0,1]){
     let seg = bits.slice(i,i+32), nxt = bits.slice(i+32,i+64);
     if(inv){ seg = seg.replace(/[01]/g, c => c==="0"?"1":"0"); nxt = nxt.replace(/[01]/g, c => c==="0"?"1":"0"); }
     if(seg !== nxt) continue;
-    const b0 = parseInt(seg, 2);
-    if(!((b0>>>17)&1) && T55_BITRATE[(b0>>>18)&7]===rf && wantMods.includes((b0>>>12)&0x1F) && ((b0>>>5)&7) >= 1) return true;
+    if(t55CfgOk(seg, rf, wantMods)) return true;
+  }
+  if(allowSingle && n >= 32){
+    const ring = bits + bits;
+    for(let rot=0; rot<32; rot++) for(const inv of [0,1]){
+      let seg = ring.slice(rot, rot+32);
+      if(inv) seg = seg.replace(/[01]/g, c => c==="0"?"1":"0");
+      if(t55CfgOk(seg, rf, wantMods)) return true;
+    }
   }
   return false;
 }
+// Raw SAADC envelope for FSK demod (t55Read mode 2 would amplitude-decode it).
+async function t55ReadSamples(block, page1, rf){
+  const f = await request(CU.LF_T55XX_READ, [block, page1, 0, 0,0,0,0, rf, 2, 0, 1, ...u16be(2048), 0]);
+  if(!OK_STATUSES.has(f.status) || f.data.length < 2) return [];
+  const n = (f.data[0]<<8)|f.data[1];
+  return n ? Array.from(f.data.slice(2, 2+n)) : [];
+}
 async function t55TryDetectB0(rates){
-  for(const rf of rates) for(const [mod, want] of [[0,[8]], [1,[16,24]]]){
-    const srcs = [await t55Read(0, 0, rf, 0, mod)];
-    if(mod===0) srcs.push(await t55Read(0, 0, rf, 2, 0));
-    if(srcs.some(b => b && t55LockConfig(b, rf, want))) return true;
+  for(const rf of rates) for(const [mod, want] of [[0,[8]], [1,[16,24]], [2,[4,5,6,7]]]){
+    let srcs;
+    if(mod===2){ // FSK: host-demod the SAADC envelope (ioProx/HID)
+      const samples = await t55ReadSamples(0, 0, rf);
+      srcs = [samples.length ? t55FskBits(samples, rf) : ""];
+    } else {
+      srcs = [await t55Read(0, 0, rf, 0, mod)];
+      if(mod===0) srcs.push(await t55Read(0, 0, rf, 2, 0));
+    }
+    if(srcs.some(b => b && t55LockConfig(b, rf, want, mod===2))) return true;
   }
   return false;
 }
