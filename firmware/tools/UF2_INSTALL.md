@@ -85,8 +85,10 @@ export GNU_PREFIX=arm-none-eabi
 
 (or edit `Makefile.posix`). Match `GNU_VERSION` to your installed toolchain.
 
-**macOS notes.** `lsusb` isn't present by default — `brew install usbutils`
-provides it (the older `lsusb` formula is deprecated). On Apple Silicon,
+**macOS notes.** To list USB devices natively, use `ioreg -p IOUSB` (no
+install). `lsusb` isn't present by default; the `flash-*.sh` scripts call it,
+so to run them unmodified install it with `brew install usbutils` (the older
+`lsusb` formula is deprecated). On Apple Silicon,
 `nrfutil nrf5sdk-tools` is an x86 binary and needs Rosetta
 (`softwareupdate --install-rosetta`); note Rosetta is slated for removal in a
 future macOS, so a native nrfutil will eventually be required.
@@ -330,8 +332,9 @@ the modern nrfutil (v7+) on `PATH` plus plugins. `nrfutil --version` must be
 Rosetta error from `nrf5sdk-tools`** — see the macOS and toolchain notes under
 Prerequisites. The `flash-*.sh` helpers also detect the drive/device with
 `lsusb` and `findmnt`, which are Linux-only: on macOS install `usbutils` for
-`lsusb`, and for the UF2 step copy the file by hand instead of
-`flash-uf2-app.sh`, e.g. `cp objects/ultra-application.uf2 /Volumes/CHAMELEON/`.
+`lsusb` (to just check enumeration natively, `ioreg -p IOUSB`), and for the UF2
+step copy the file by hand instead of `flash-uf2-app.sh`, e.g.
+`cp objects/ultra-application.uf2 /Volumes/CHAMELEON/`.
 
 **`Unknown CURRENT_DEVICE_TYPE`** — set `CURRENT_DEVICE_TYPE=ultra` or `=lite`
 before `./build.sh` (default `ultra`).
