@@ -322,10 +322,15 @@ class HWInfo(DeviceRequiredUnit):
         if link_speed:
             lines.append(f"{'link speed':<{w}}  {link_speed}")
         lines.append(f"{'latency':<{w}}  {latency_ms:.1f} ms (round-trip)")
-        if args.bench or args.bench_kb is not None or args.bench_chunk is not None:
+        # Callers like `hw bl`/`hw version` reuse this on_exec with an args
+        # namespace that has no bench options, so read them defensively.
+        bench = getattr(args, "bench", False)
+        bench_kb = getattr(args, "bench_kb", None)
+        bench_chunk = getattr(args, "bench_chunk", None)
+        if bench or bench_kb is not None or bench_chunk is not None:
             try:
-                nbytes, dt = self.run_throughput_bench(args.bench_kb or 32,
-                                                       args.bench_chunk or 4096)
+                nbytes, dt = self.run_throughput_bench(bench_kb or 32,
+                                                       bench_chunk or 4096)
                 kbps = (nbytes / dt / 1024.0) if dt else 0.0
                 lines.append(f"{'throughput':<{w}}  {kbps:.1f} KB/s ({nbytes/1024:.0f} KB in {dt*1000:.0f} ms)")
             except Exception as e:
