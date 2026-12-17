@@ -275,8 +275,8 @@ class HWInfo(DeviceRequiredUnit):
         total = 0
         t0 = time.perf_counter()
         while total < target:
-            resp = self.cmd.mf1_read_emu_block_data(0, chunk_blocks)
-            chunk = getattr(resp, 'parsed', None) or getattr(resp, 'data', None)
+            # @expect_response unwraps to resp.parsed, i.e. the raw bytes.
+            chunk = self.cmd.mf1_read_emu_block_data(0, chunk_blocks)
             if not chunk:
                 break
             total += len(chunk)
