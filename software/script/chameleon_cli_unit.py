@@ -257,7 +257,26 @@ class HWInfo(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Show connection, firmware, bootloader and hardware info"
+        parser.add_argument('--bench', action='store_true',
+                            help='Measure link throughput: bulk device->host read of the MIFARE emulator buffer, shown as KB/s. Needs a MIFARE slot active.')
+        parser.add_argument('--bench-blocks', type=int, default=256, metavar='N',
+                            help='Blocks (x16 bytes) to read per bench pass (default 256 = 4096 B).')
         return parser
+
+    def run_throughput_bench(self, blocks: int, iters: int = 3):
+        """Bulk device->host read of the emulator buffer to gauge link
+        throughput (the notification path). Best of `iters` drops scheduling
+        noise. Returns (bytes_read, best_seconds)."""
+        best = None
+        nbytes = blocks * 16
+        for _ in range(iters):
+            t0 = time.perf_counter()
+            data = self.cmd.mf1_read_emu_block_data(0, blocks)
+            dt = time.perf_counter() - t0
+            nbytes = len(data)
+            if best is None or dt < best:
+                best = dt
+        return nbytes, best
 
     def get_link_speed(self) -> Union[str, None]:
         transport = getattr(self.device_com, "transport_type", None)
@@ -292,6 +311,13 @@ class HWInfo(DeviceRequiredUnit):
         if link_speed:
             lines.append(f"{'link speed':<{w}}  {link_speed}")
         lines.append(f"{'latency':<{w}}  {latency_ms:.1f} ms (round-trip)")
+        if getattr(args, 'bench', False):
+            try:
+                nbytes, dt = self.run_throughput_bench(args.bench_blocks)
+                kbps = (nbytes / dt / 1024.0) if dt else 0.0
+                lines.append(f"{'throughput':<{w}}  {kbps:.1f} KB/s ({nbytes} B, best of 3)")
+            except Exception as e:
+                lines.append(f"{'throughput':<{w}}  {CY}unavailable ({e}); activate a MIFARE slot{C0}")
         lines.append(f"{'model':<{w}}  Phreakbyte edition ({model})")
         lines.append(f"{'firmware':<{w}}  {fw_version} ({git_version})")
 
