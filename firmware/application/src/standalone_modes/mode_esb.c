@@ -51,10 +51,13 @@ static uint8_t  m_cur      = DEFAULT_CHANNEL;
 static uint32_t m_hop_at;
 static bool     m_hop_init;
 static bool     m_have_addr;
-static uint32_t m_chan_rx[101];
+#define CHAN_RX_COUNT   101u
+static uint32_t *m_chan_rx;
 static uint8_t  m_last_len;
 
-static uint32_t m_log_words[(LOG_SZ + 3) / 4];
+/* Log + per-channel counters come from the shared scratch arena on arm (log
+ * also on the first non-active read), not private .bss: one mode at a time. */
+static uint32_t *m_log_words;
 #define m_log ((uint8_t *)m_log_words)
 static size_t   m_used, m_cursor;
 static uint32_t m_overflow;
@@ -106,6 +109,10 @@ static size_t log_validate(size_t n) {
 
 static void log_ensure_loaded(void) {
     if (m_loaded) return;
+    if (m_log_words == NULL) {
+        m_log_words = app_standalone_scratch_alloc(LOG_SZ);
+        if (m_log_words == NULL) { m_loaded = true; m_used = 0; return; }
+    }
     m_loaded = true;
     size_t n = 0;
     if (app_standalone_load_result_buf(STANDALONE_MODE_ESB, m_log_words,
@@ -126,11 +133,13 @@ static void log_flush(void) {
 static standalone_rc_t on_enter(const uint8_t *cfg, size_t cfg_len) {
     cfg_parse(cfg, cfg_len);
     if (!m_have_addr) return STANDALONE_RC_INVALID_CFG;   /* refuse an unset address */
+    m_log_words = app_standalone_scratch_alloc(LOG_SZ);
+    m_chan_rx   = app_standalone_scratch_alloc(CHAN_RX_COUNT * sizeof(uint32_t));
+    if (m_log_words == NULL || m_chan_rx == NULL) return STANDALONE_RC_INTERNAL;
     m_last_len = 0;
     m_overflow = 0;
     log_ensure_loaded();
-    m_hop_init = false;
-    memset(m_chan_rx, 0, sizeof(m_chan_rx));
+    m_hop_init = false;   /* m_chan_rx is zeroed by the arena allocator */
     m_cur = (m_channel == HOP_CHANNEL) ? 0 : m_channel;
     if (!esb_radio_start(m_addr, m_cur, m_bitrate != 0)) return STANDALONE_RC_INTERNAL;
     NRF_LOG_INFO("esb: rx %s channel %u", m_channel == HOP_CHANNEL ? "hop from" : "on", m_cur);
@@ -208,6 +217,16 @@ static void clear_result(void) {
     log_flush();
 }
 
+/* Arena handed to another owner: drop the buffers and force a reload next use. */
+static void release_scratch(void) {
+    m_log_words = NULL;
+    m_chan_rx   = NULL;
+    m_loaded    = false;
+    m_dirty     = false;
+    m_used      = 0;
+    m_cursor    = 0;
+}
+
 /* Keep short: the whole `standalone status` reply is built in a 512-byte buffer. */
 static size_t get_status(char *out, size_t out_max) {
     size_t len = 0;
@@ -250,4 +269,6 @@ const standalone_mode_iface_t mode_esb_iface = {
     .ensure_loaded    = log_ensure_loaded,
     .get_status       = get_status,
     .on_config        = on_config,
+    .uses_scratch     = true,
+    .release_scratch  = release_scratch,
 };

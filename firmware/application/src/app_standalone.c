@@ -132,6 +132,106 @@ static struct {
 static volatile bool m_disarm_pending = false;
 
 /* -------------------------------------------------------------------------
+ * Shared scratch arena
+ *
+ * Per-mode need in bytes (0 when the mode is not built). Each literal is the
+ * sum of the buffers that mode's on_enter carves from the arena; the comment
+ * names the source constants. The arena is the max over enabled modes, not the
+ * sum, because only one mode runs at once. A mode whose on_enter alloc exceeds
+ * its need here gets NULL and refuses to arm, so a stale literal fails loudly.
+ * ------------------------------------------------------------------------- */
+#if CONFIG_STANDALONE_RELAY
+#define SA_NEED_RELAY       (4096u + 1024u)   /* RELAY_RESULT_BUF_BYTES + RELAY_TRACE_BUF_BYTES */
+#else
+#define SA_NEED_RELAY       0u
+#endif
+#if CONFIG_STANDALONE_ESB
+#define SA_NEED_ESB         (2048u + 404u)    /* LOG_SZ + m_chan_rx[101] */
+#else
+#define SA_NEED_ESB         0u
+#endif
+#if CONFIG_STANDALONE_ESB_PROMISC
+#define SA_NEED_ESB_PROMISC 2048u             /* LOG_SZ */
+#else
+#define SA_NEED_ESB_PROMISC 0u
+#endif
+#if CONFIG_STANDALONE_ZIGBEE
+#define SA_NEED_ZIGBEE      2048u             /* LOG_SZ */
+#else
+#define SA_NEED_ZIGBEE      0u
+#endif
+#if CONFIG_STANDALONE_EMUL_TRACE
+#define SA_NEED_EMUL_TRACE  (2080u + 320u)    /* RESULT_BUFFER_BYTES + SESSION_ACCUM_BYTES */
+#else
+#define SA_NEED_EMUL_TRACE  0u
+#endif
+#if CONFIG_STANDALONE_NFC_CANARY
+#define SA_NEED_NFC_CANARY  2080u             /* CANARY_LOG_BYTES */
+#else
+#define SA_NEED_NFC_CANARY  0u
+#endif
+#if CONFIG_STANDALONE_AUTHTRACE
+#define SA_NEED_AUTHTRACE   2080u             /* RESULT_BUFFER_BYTES */
+#else
+#define SA_NEED_AUTHTRACE   0u
+#endif
+#if CONFIG_STANDALONE_HF14A_TAP_SNIFF
+#define SA_NEED_TAP_SNIFF   2080u             /* RESULT_BUFFER_BYTES */
+#else
+#define SA_NEED_TAP_SNIFF   0u
+#endif
+#if CONFIG_STANDALONE_U2F
+#define SA_NEED_U2F         640u              /* m_big */
+#else
+#define SA_NEED_U2F         0u
+#endif
+#if CONFIG_STANDALONE_AUTOCLONE
+#define SA_NEED_AUTOCLONE   (1024u + 64u)     /* src[MFC1K_BLOCKS][BLK_SIZE] + valid[MFC1K_BLOCKS] */
+#else
+#define SA_NEED_AUTOCLONE   0u
+#endif
+
+#define SA_MAX2(a, b)  ((a) > (b) ? (a) : (b))
+#define STANDALONE_SCRATCH_BYTES \
+    SA_MAX2(SA_NEED_RELAY, \
+    SA_MAX2(SA_NEED_ESB, \
+    SA_MAX2(SA_NEED_ESB_PROMISC, \
+    SA_MAX2(SA_NEED_ZIGBEE, \
+    SA_MAX2(SA_NEED_EMUL_TRACE, \
+    SA_MAX2(SA_NEED_NFC_CANARY, \
+    SA_MAX2(SA_NEED_AUTHTRACE, \
+    SA_MAX2(SA_NEED_TAP_SNIFF, \
+    SA_MAX2(SA_NEED_U2F, SA_NEED_AUTOCLONE)))))))))
+
+/* The arena and everything that touches it compile only when a pooled mode is
+ * built. With none enabled this code and its symbols are absent, so a build
+ * like usb_net + gdb_gateway is byte-for-byte as if these changes weren't here
+ * -- important because its RAM sits at the cliff, where even a small .text or
+ * .bss shift tips alignment padding by ~2 KB. */
+#if STANDALONE_SCRATCH_BYTES > 0
+
+#define SA_SCRATCH_WORDS  ((STANDALONE_SCRATCH_BYTES + 3u) / 4u)
+
+static uint32_t m_scratch[SA_SCRATCH_WORDS];
+static size_t   m_scratch_off;                               /* bytes handed out */
+static standalone_mode_t m_scratch_owner = STANDALONE_MODE_DISABLED;
+
+void *app_standalone_scratch_alloc(size_t bytes) {
+    size_t take = (bytes + 3u) & ~(size_t)3u;
+    if (take > sizeof(m_scratch) - m_scratch_off) return NULL;
+    uint8_t *p = (uint8_t *)m_scratch + m_scratch_off;
+    m_scratch_off += take;
+    memset(p, 0, take);
+    return p;
+}
+
+size_t app_standalone_scratch_free(void) {
+    return sizeof(m_scratch) - m_scratch_off;
+}
+
+#endif /* STANDALONE_SCRATCH_BYTES > 0 */
+
+/* -------------------------------------------------------------------------
  * Mode registry
  * ------------------------------------------------------------------------- */
 
@@ -221,6 +321,20 @@ static const standalone_mode_iface_t *active_mode(void) {
     if (m_ctx.mode == STANDALONE_MODE_DISABLED) return NULL;
     return find_mode(m_ctx.mode);
 }
+
+/* Reset the arena and hand it to new_owner, first telling the previous owner to
+ * drop its pointers. Only call when no mode is live on the arena (arm, or a
+ * disarmed non-active result read). */
+#if STANDALONE_SCRATCH_BYTES > 0
+static void scratch_handoff(standalone_mode_t new_owner) {
+    if (m_scratch_owner != STANDALONE_MODE_DISABLED) {
+        const standalone_mode_iface_t *prev = find_mode(m_scratch_owner);
+        if (prev != NULL && prev->release_scratch != NULL) prev->release_scratch();
+    }
+    m_scratch_off = 0;
+    m_scratch_owner = new_owner;
+}
+#endif
 
 /* -------------------------------------------------------------------------
  * Persistence (synchronous FDS - same pattern as settings.c)
@@ -415,7 +529,14 @@ static bool mode_permitted(const standalone_mode_iface_t *m, uint8_t flags) {
  * ------------------------------------------------------------------------- */
 
 static standalone_rc_t enter_mode(const standalone_mode_iface_t *m) {
-    if (m == NULL || m->on_enter == NULL) return STANDALONE_RC_OK;
+    if (m == NULL) return STANDALONE_RC_OK;
+
+    /* Give this mode sole ownership of the scratch arena before on_enter. */
+#if STANDALONE_SCRATCH_BYTES > 0
+    scratch_handoff(m->id);
+#endif
+
+    if (m->on_enter == NULL) return STANDALONE_RC_OK;
 
     uint8_t cfg[STANDALONE_CONFIG_MAX_BYTES];
     size_t  cfg_len = 0;
@@ -458,6 +579,10 @@ static void transition_arm(void) {
 static void transition_disarm(void) {
     const standalone_mode_iface_t *m = active_mode();
     (void)exit_mode(m);
+    /* Release the arena so a later non-active result read reloads from FDS. */
+#if STANDALONE_SCRATCH_BYTES > 0
+    scratch_handoff(STANDALONE_MODE_DISABLED);
+#endif
     m_ctx.state = STANDALONE_STATE_DISARMED;
     NRF_LOG_INFO("standalone: disarmed");
     standalone_feedback(SL_FB_DISARMED);
@@ -599,13 +724,23 @@ standalone_rc_t app_standalone_clear_result(void) {
     return STANDALONE_RC_OK;
 }
 
-/* Explicit-mode variants of the two above: find_mode() instead of
- * active_mode(), so a specific mode's result buffer can be read/cleared
- * regardless of which mode (if any) is currently armed. Safe to use on a
- * non-active mode: each mode's read_result()/clear_result() keeps its own
- * read cursor and FDS lazy-load as file-local state (see mode_authtrace.c
- * m_st for the pattern), same as app_standalone_get_result_avail() already
- * relies on via find_mode() for GET_SIZES. */
+#if STANDALONE_SCRATCH_BYTES > 0
+/* True if `mode` currently owns the scratch arena (armed on it), so its RAM
+ * buffers are live and its own callbacks can be used directly. */
+static bool mode_is_live(standalone_mode_t mode) {
+    return mode == m_ctx.mode && m_ctx.state != STANDALONE_STATE_DISARMED;
+}
+#endif
+
+/* Explicit-mode variants: a specific mode's result can be read/cleared
+ * regardless of which mode (if any) is armed.
+ *
+ * A non-pooled mode keeps its own .bss buffer, so its read_result()/
+ * clear_result() work any time (own read cursor + FDS lazy-load as file-local
+ * state; see mode_authtrace.c m_st for the pattern). A pooled (uses_scratch)
+ * mode's buffer exists only while it owns the arena, so for a non-live pooled
+ * mode we lend it the arena first — allowed only when disarmed, else the live
+ * mode's capture would be clobbered (RC_BUSY). */
 standalone_rc_t app_standalone_read_result_mode(standalone_mode_t mode,
         uint8_t *out, size_t out_max, size_t *out_len) {
     if (out == NULL || out_len == NULL) return STANDALONE_RC_INVALID_CFG;
@@ -615,12 +750,28 @@ standalone_rc_t app_standalone_read_result_mode(standalone_mode_t mode,
         *out_len = 0;
         return STANDALONE_RC_NO_RESULT;
     }
+#if STANDALONE_SCRATCH_BYTES > 0
+    if (m->uses_scratch && !mode_is_live(mode)) {
+        if (m_ctx.state != STANDALONE_STATE_DISARMED) return STANDALONE_RC_BUSY;
+        if (m_scratch_owner != mode) scratch_handoff(mode);
+    }
+#endif
     return m->read_result(out, out_max, out_len);
 }
 
 standalone_rc_t app_standalone_clear_result_mode(standalone_mode_t mode) {
     const standalone_mode_iface_t *m = find_mode(mode);
     if (m == NULL || m->clear_result == NULL) return STANDALONE_RC_NO_RESULT;
+#if STANDALONE_SCRATCH_BYTES > 0
+    if (m->uses_scratch && !mode_is_live(mode)) {
+        /* Non-live pooled mode: wipe the FDS record directly and drop any
+         * arena copy it still owns, without touching the live mode's capture. */
+        if (m_ctx.state != STANDALONE_STATE_DISARMED) return STANDALONE_RC_BUSY;
+        (void)app_standalone_save_result_buf(mode, NULL, 0);
+        if (m_scratch_owner == mode) scratch_handoff(STANDALONE_MODE_DISABLED);
+        return STANDALONE_RC_OK;
+    }
+#endif
     m->clear_result();
     return STANDALONE_RC_OK;
 }
@@ -644,9 +795,14 @@ size_t app_standalone_get_result_avail(standalone_mode_t mode) {
     if (mode >= STANDALONE_MODE__COUNT) return 0;
     const standalone_mode_iface_t *m = find_mode(mode);
     if (m == NULL || m->get_result_size == NULL) return 0;
-    /* Trigger lazy-load from FDS into the mode's RAM buffer if not already
-     * done.  Each mode has its own static buffer so multiple modes can be
-     * loaded simultaneously without conflict. */
+    /* Pooled mode that isn't live has no RAM buffer to load into; its size is
+     * the FDS record length. A live or non-pooled mode uses its own buffer:
+     * lazy-load from FDS if needed, then report the RAM size. */
+#if STANDALONE_SCRATCH_BYTES > 0
+    if (m->uses_scratch && !mode_is_live(mode)) {
+        return app_standalone_get_stored_size(mode);
+    }
+#endif
     if (m->ensure_loaded != NULL) m->ensure_loaded();
     return m->get_result_size();
 }

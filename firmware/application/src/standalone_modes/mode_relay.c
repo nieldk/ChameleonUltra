@@ -101,10 +101,13 @@ bool g_is_standalone_armed = false;
 /* Trace buffer per session (accumulates during relay, flushed on save) */
 #define RELAY_TRACE_BUF_BYTES  1024u
 
-static uint32_t m_result_words[(RELAY_RESULT_BUF_BYTES + 3) / 4];
+/* Result + live-trace buffers come from the shared scratch arena on arm (result
+ * also on the first non-active read), not private .bss: one mode at a time.
+ * Prior sessions survive a disarm via FDS, reloaded on the next arm. */
+static uint32_t *m_result_words;
 #define m_result_buf ((uint8_t *)m_result_words)
 
-static uint8_t  m_trace_buf[RELAY_TRACE_BUF_BYTES];
+static uint8_t  *m_trace_buf;
 static uint16_t m_trace_len;
 static uint16_t m_trace_frame_count;
 
@@ -229,6 +232,10 @@ static void on_frame_isr(const uint8_t *data, uint16_t bits, const uint8_t *pari
  * ------------------------------------------------------------------------- */
 static void result_ensure_loaded(void) {
     if (m_st.result_loaded) return;
+    if (m_result_words == NULL) {
+        m_result_words = app_standalone_scratch_alloc(RELAY_RESULT_BUF_BYTES);
+        if (m_result_words == NULL) { m_st.result_loaded = true; return; }
+    }
     m_st.result_loaded = true;
     size_t loaded = 0;
     standalone_rc_t rc = app_standalone_load_result_buf(
@@ -820,19 +827,17 @@ static const ble_relay_callbacks_t k_relay_cbs = {
 };
 
 static standalone_rc_t on_enter(const uint8_t *cfg, size_t cfg_len) {
-    size_t  saved_write   = m_st.result_write;
-    size_t  saved_read    = m_st.result_read;
-    uint8_t saved_count   = m_st.session_count;
-    bool    saved_loaded  = m_st.result_loaded;
-
     memset(&m_st, 0, sizeof(m_st));
     m_trace_len         = 0;
     m_trace_frame_count = 0;
 
-    m_st.result_write  = saved_write;
-    m_st.result_read   = saved_read;
-    m_st.session_count = saved_count;
-    m_st.result_loaded = saved_loaded;
+    /* Buffers are pooled, so prior sessions don't survive in RAM across a
+     * disarm; reload them from FDS (where every session was already saved). */
+    m_result_words = app_standalone_scratch_alloc(RELAY_RESULT_BUF_BYTES);
+    m_trace_buf    = app_standalone_scratch_alloc(RELAY_TRACE_BUF_BYTES);
+    if (m_result_words == NULL || m_trace_buf == NULL) return STANDALONE_RC_INTERNAL;
+    m_st.result_loaded = false;
+    result_ensure_loaded();
 
     m_st.active           = true;
     g_is_standalone_armed = true;
@@ -1319,7 +1324,7 @@ static standalone_rc_t read_result(uint8_t *out, size_t out_max, size_t *out_len
 }
 
 static void clear_result(void) {
-    memset(m_result_words, 0, sizeof(m_result_words));
+    if (m_result_words != NULL) memset(m_result_words, 0, RELAY_RESULT_BUF_BYTES);
     m_st.result_write   = 0;
     m_st.result_read    = 0;
     m_st.session_count  = 0;
@@ -1331,6 +1336,18 @@ static void clear_result(void) {
 }
 
 static void ensure_loaded(void) { result_ensure_loaded(); }
+
+/* Arena handed to another owner: drop the buffers and force a reload next use. */
+static void release_scratch(void) {
+    m_result_words      = NULL;
+    m_trace_buf         = NULL;
+    m_st.result_loaded  = false;
+    m_st.result_write   = 0;
+    m_st.result_read    = 0;
+    m_st.session_count  = 0;
+    m_trace_len         = 0;
+    m_trace_frame_count = 0;
+}
 
 /* -------------------------------------------------------------------------
  * Diagnostic accessor (CMD 7008)
@@ -1383,4 +1400,6 @@ const standalone_mode_iface_t mode_relay_iface = {
     .read_result     = read_result,
     .clear_result    = clear_result,
     .ensure_loaded   = ensure_loaded,
+    .uses_scratch    = true,
+    .release_scratch = release_scratch,
 };
