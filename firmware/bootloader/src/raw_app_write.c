@@ -102,6 +102,12 @@ static raw_app_err_t raw_app_commit(uint32_t magic)
     s_dfu_settings.bank_0.bank_code  = NRF_DFU_BANK_VALID_APP;
     s_dfu_settings.bank_0.image_size = m_len;
     s_dfu_settings.bank_0.image_crc  = 0;
+    /* app_is_valid() gates boot on boot_validation_app, not image_crc. A stale
+     * VALIDATE_CRC passes only on a System-OFF wake (do_crc=false); on a normal
+     * USB-attached soft reset (do_crc=true) it fails and the bootloader loops
+     * back into DFU until the user unplugs. The image is already verified above
+     * (CRC + app_verify), so mark it NO_VALIDATION to boot on any reset. */
+    s_dfu_settings.boot_validation_app.type = NO_VALIDATION;
     uf2_settings_store();
     nrf_delay_ms(100);
     NVIC_SystemReset();

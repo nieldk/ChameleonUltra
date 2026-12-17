@@ -176,6 +176,11 @@ void uf2_dfu_complete(void) {
     s_dfu_settings.bank_0.bank_code  = NRF_DFU_BANK_VALID_APP;
     s_dfu_settings.bank_0.image_size = uf2_ghostfat_blocks_written() * 256u;
     s_dfu_settings.bank_0.image_crc  = 0;
+    /* app_is_valid() gates boot on boot_validation_app, not image_crc. A stale
+     * VALIDATE_CRC passes only on a System-OFF wake; on a USB-attached soft reset
+     * it fails and the bootloader loops back into DFU until the user unplugs. The
+     * image is already verified above (app_verify), so mark it NO_VALIDATION. */
+    s_dfu_settings.boot_validation_app.type = NO_VALIDATION;
 
     uf2_settings_store();
 
