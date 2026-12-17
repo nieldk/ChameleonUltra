@@ -3,9 +3,6 @@ name: Build DFU packages
 on:
   push:
     branches: [main]
-    paths:
-      - 'firmware/**'
-      - '.github/workflows/build-dfu.yaml'
     tags:
       - 'v*'
   pull_request:
@@ -133,6 +130,10 @@ jobs:
           mkdir -p ../dist
           cp objects/${{ matrix.device }}-dfu-app.zip     ../dist/ 2>/dev/null || true
           cp objects/${{ matrix.device }}-application.uf2 ../dist/ 2>/dev/null || true
+          # Raw stamped app hex (matches dfu-app.zip) and composite bootloader hex,
+          # device-prefixed so the ultra and lite matrix jobs don't collide.
+          cp objects/application.hex ../dist/${{ matrix.device }}-application.hex 2>/dev/null || true
+          cp objects/bootloader.hex  ../dist/${{ matrix.device }}-bootloader.hex  2>/dev/null || true
           ls -la ../dist
 
       - name: Upload build artifacts
