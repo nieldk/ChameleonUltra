@@ -80,6 +80,7 @@
 #define DATA_CMD_GET_BATTERY_INFO_EX            (1063)  /* RRG uses 1043 here, taken by GET_BLE_NAME in this fork */
 #define DATA_CMD_GET_LF_XTAL_TRIM               (1064)  /* -> i16 tenths-of-ppm, see settings.h lf_xtal_trim_ppm_x10 */
 #define DATA_CMD_SET_LF_XTAL_TRIM               (1065)  /* i16 tenths-of-ppm */
+#define DATA_CMD_BLE_BENCH                      (1066)  /* req u16 N -> N bytes (<=4096) in one response; link-throughput probe, see hw info --bench */
 
 //
 // ******************************************************************

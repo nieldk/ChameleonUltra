@@ -2505,6 +2505,16 @@ static data_frame_tx_t *cmd_processor_mf1_write_emu_block_data(uint16_t cmd, uin
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
 
+/* Link-throughput probe: return N bytes (big-endian u16, clamped to 4096) in
+ * one response so the host can time a bulk device->host transfer (hw info
+ * --bench). Reuses the 4K emulator buffer -- the content is irrelevant. */
+static data_frame_tx_t *cmd_processor_ble_bench(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint16_t n = (length >= 2) ? (((uint16_t)data[0] << 8) | data[1]) : 0;
+    if (n > 4096) n = 4096;
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_MIFARE_4096);
+    return data_frame_make(cmd, STATUS_SUCCESS, n, buffer->buffer);
+}
+
 static data_frame_tx_t *cmd_processor_mf1_read_emu_block_data(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     if ((length != 2) || (data[1] < 1) || (data[1] > 32) || (data[0] + data[1] > NFC_TAG_MF1_BLOCK_MAX)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
@@ -5327,6 +5337,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_GET_BOOTLOADER_VERSION,       NULL,                        cmd_processor_get_bootloader_version,        NULL                   },
     {    DATA_CMD_GET_DFU_APP_VERSION,          NULL,                        cmd_processor_get_dfu_app_version,           NULL                   },
     {    DATA_CMD_GET_FREE_MEMORY,              NULL,                        cmd_processor_get_free_memory,               NULL                   },
+    {    DATA_CMD_BLE_BENCH,                    NULL,                        cmd_processor_ble_bench,                     NULL                   },
     {    DATA_CMD_GET_BLE_NAME,                 NULL,                        cmd_processor_get_ble_name,                  NULL                   },
     {    DATA_CMD_LOG_GET_STATUS,               NULL,                        cmd_processor_log_get_status,                NULL                   },
     {    DATA_CMD_LOG_SET_LEVEL,                NULL,                        cmd_processor_log_set_level,                 NULL                   },
