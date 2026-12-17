@@ -259,10 +259,10 @@ class HWInfo(DeviceRequiredUnit):
         parser.description = "Show connection, firmware, bootloader and hardware info"
         parser.add_argument('--bench', action='store_true',
                             help='Measure link throughput: bulk device->host read of the MIFARE emulator buffer, shown as KB/s. Needs a MIFARE slot active.')
-        parser.add_argument('--bench-kb', type=int, default=32, metavar='N',
-                            help='Total KB to transfer for the throughput bench (default 32).')
-        parser.add_argument('--bench-blocks', type=int, default=32, metavar='N',
-                            help='Blocks (x16 bytes) per read, 1-32 (firmware max; default 32 = 512 B).')
+        parser.add_argument('--bench-kb', type=int, default=None, metavar='N',
+                            help='Total KB to transfer for the throughput bench (default 32). Implies --bench.')
+        parser.add_argument('--bench-blocks', type=int, default=None, metavar='N',
+                            help='Blocks (x16 bytes) per read, 1-32 (firmware max; default 32 = 512 B). Implies --bench.')
         return parser
 
     def run_throughput_bench(self, target_kb: int, chunk_blocks: int = 32):
@@ -315,9 +315,10 @@ class HWInfo(DeviceRequiredUnit):
         if link_speed:
             lines.append(f"{'link speed':<{w}}  {link_speed}")
         lines.append(f"{'latency':<{w}}  {latency_ms:.1f} ms (round-trip)")
-        if getattr(args, 'bench', False):
+        if args.bench or args.bench_kb is not None or args.bench_blocks is not None:
             try:
-                nbytes, dt = self.run_throughput_bench(args.bench_kb, args.bench_blocks)
+                nbytes, dt = self.run_throughput_bench(args.bench_kb or 32,
+                                                       args.bench_blocks or 32)
                 kbps = (nbytes / dt / 1024.0) if dt else 0.0
                 lines.append(f"{'throughput':<{w}}  {kbps:.1f} KB/s ({nbytes/1024:.0f} KB in {dt*1000:.0f} ms)")
             except Exception as e:
