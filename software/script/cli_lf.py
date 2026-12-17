@@ -10,6 +10,7 @@ import re
 import struct
 import argparse
 import sys
+import collections
 
 import lf_info
 from fdxb_country import country_code_name
@@ -987,6 +988,60 @@ def _t55_amplitude_bits(samples, rf_n):
     return s0 if v0 <= v1 else s1
 
 
+def _t55_fsk_bits(samples, rf_n):
+    """Demodulate a SAADC amplitude capture of an FSK-modulated T55xx block (RF/n
+    carrier cycles per data bit, each bit a burst of one of two field clocks) into
+    a data bitstring. The envelope oscillates at the field clock; the interval
+    between rising edges IS the field-clock period. The two field clocks are the
+    two smallest frequent periods (switching artifacts at bit boundaries are always
+    larger); classify each cycle short/long, then recover bits by run length so
+    phase drift doesn't accumulate. Shorter field clock -> '1'. Returns '' if the
+    capture isn't two-frequency (so Manchester/biphase stay unaffected). The 32-bit
+    framing and polarity are resolved downstream by _t55_lock_config/_t55_stream_block."""
+    n = len(samples)
+    if rf_n is None or n < rf_n * 4:
+        return ""
+    lo, hi = min(samples), max(samples)
+    if hi - lo < 8:
+        return ""
+    thr = (lo + hi) / 2.0
+    b = [1 if s >= thr else 0 for s in samples]
+    rises = [i for i in range(1, n) if b[i] and not b[i - 1]]
+    if len(rises) < 4:
+        return ""
+    intervals = [(rises[i], rises[i + 1] - rises[i]) for i in range(len(rises) - 1)]
+    intervals = [(p, w) for p, w in intervals if 3 <= w <= rf_n]
+    if len(intervals) < 4:
+        return ""
+    widths = [w for _, w in intervals]
+    hist = collections.Counter(widths)
+    total = len(widths)
+    freq = sorted(w for w, c in hist.items() if c >= max(4, total // 50))
+    if len(freq) < 2:
+        return ""  # one dominant period: not FSK
+    c0 = freq[0]
+    c1 = next((w for w in freq if w - c0 >= 2), None)
+    if c1 is None:
+        return ""
+    split = (c0 + c1) / 2.0
+    cls = [0] * n
+    for pos, w in intervals:
+        v = 1 if w < split else 0
+        for k in range(pos, min(pos + w, n)):
+            cls[k] = v
+    out = []
+    i = rises[0]
+    while i < n:
+        j = i
+        while j < n and cls[j] == cls[i]:
+            j += 1
+        k = int(round((j - i) / rf_n))
+        if k:
+            out.append(str(cls[i]) * k)
+        i = j
+    return "".join(out)
+
+
 def _t55_find_word(samples, word_bytes, rf_n):
     """Search both half-bit phases and both Manchester polarities for a 32-bit
     word. Returns (polarity, bit_offset) or None."""
@@ -1164,6 +1219,11 @@ def _t55_block_sources(cmd, block, rf, pwd, page1, dl=0):
         b = _t55_amplitude_bits(samples, rf)
         if b:
             out.append(b)
+        # FSK fallback: returns "" unless the envelope is genuinely two-frequency,
+        # so ASK/Manchester tags are unaffected; lets an FSK tag's blocks read.
+        fb = _t55_fsk_bits(samples, rf)
+        if fb:
+            out.append(fb)
     return out
 
 
@@ -1183,10 +1243,16 @@ def _t55_detect_sources(cmd, rf, pwd, modcode, dl=0):
             b = _t55_amplitude_bits(samples, rf)
             if b:
                 out.append(b)
-    else:
+    elif modcode == 1:
         n, items = cmd.lf_t55xx_read(0, rf, pwd, False, modulation=1, dl_mode=dl)
         if items:
             out.append("".join("1" if b else "0" for b in items))
+    else:  # modcode 2: FSK, host-demodulated from the SAADC envelope
+        n, samples = cmd.lf_t55xx_read(0, rf, pwd, False, adc=True, dl_mode=dl)
+        if n:
+            b = _t55_fsk_bits(samples, rf)
+            if b:
+                out.append(b)
     return out
 
 
@@ -1564,9 +1630,10 @@ class LFT55xxDetect(ReaderRequiredUnit):
             "Detect a T55xx tag by reading block 0 and stride-locking its config: "
             "slides a 32-bit window over the demodulated stream and accepts the first "
             "window that repeats and parses to a valid config at the read rate. Tries "
-            "Manchester (amplitude path) and biphase (firmware diphase). FSK/PSK are not "
-            "wired; streaming tags with no addressable config block (e.g. FDX-B) are "
-            "reported as such. Sets the default RF/n for subsequent `read`."
+            "Manchester (amplitude path), biphase (firmware diphase) and FSK (host "
+            "envelope demod, e.g. ioProx/HID). PSK is not wired; streaming tags with no "
+            "addressable config block (e.g. FDX-B) are reported as such. Sets the default "
+            "RF/n for subsequent `read`."
         )
         parser.add_argument(
             "-p",
@@ -1606,7 +1673,8 @@ class LFT55xxDetect(ReaderRequiredUnit):
         # word AND self-consistent: block 0 must say <that modulation> at the very
         # rate we read it at. That consistency check is what makes a hit trustworthy.
         # Manchester (8) uses the robust amplitude path; biphase (16/24) uses the
-        # firmware diphase demod. FSK/PSK are not wired yet.
+        # firmware diphase demod. FSK is host-demodulated from the SAADC envelope
+        # (_t55_fsk_bits); PSK is not wired yet.
         # Page 1 trace data is streamed at the tag's own rate and modulation and is
         # not password gated, so a trace hit pins both and spares the full sweep.
         hint = None
@@ -1625,6 +1693,7 @@ class LFT55xxDetect(ReaderRequiredUnit):
         for modname, modcode, want in (
             ("manchester", 0, (8,)),
             ("biphase", 1, (16, 24)),
+            ("fsk", 2, (4, 5, 6, 7)),
         ):
             if hint and modname != hint[1]:
                 continue
@@ -1683,7 +1752,7 @@ class LFT55xxDetect(ReaderRequiredUnit):
               f"page 1 is silent too.{C0}")
         print(
             f"{CY}   Likely a streaming tag with no addressable config block (e.g. FDX-B — "
-            f"use `lf fdxb`), or FSK/PSK (not wired into t55xx read), or a rate not tried. "
+            f"use `lf fdxb`), or PSK (not wired into t55xx read), or a rate not tried. "
             f"`lf t55xx read -b 0 --adc` shows the raw envelope.{C0}"
         )
 
