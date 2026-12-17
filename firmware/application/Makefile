@@ -768,10 +768,23 @@ SRC_FILES += \
   $(SRC_COMMON)/sdk_validation.c
 endif
 
-# Optimization flags
+# Optimization flags.
+# OPT_SIZE=1 builds the whole app for size (-Os) to reclaim flash when a feature
+# combo (e.g. usb_net + gdb_gateway + 14b + a mode) overflows FLASH. This also
+# changes the hot LF/RF/crypto paths, which are tuned at -O3, so verify timing
+# on hardware before relying on it. The per-file -Os overrides above are a
+# subset of this and remain in effect either way.
+OPT_SIZE ?= 0
+ifeq ($(strip $(OPT_SIZE)),1)
+OPT = -Os -g3
+else
 OPT = -O3 -g3
-# Uncomment the line below to enable link time optimization
-#OPT += -flto
+endif
+# LTO=1 is an alternative flash lever (cross-TU inlining); same hardware-timing
+# caveat, and some SDK units are sensitive to it.
+ifeq ($(strip $(LTO)),1)
+OPT += -flto
+endif
 
 # C flags common to all targets
 CFLAGS += $(OPT)
