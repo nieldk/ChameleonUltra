@@ -52,6 +52,7 @@ NRF_LOG_MODULE_REGISTER();
 #define SEC_PARAMS_MAX_KEY_SIZE         16                                          /**< Maximum encryption key size in octets. */
 
 #define APP_BLE_CONN_CFG_TAG            1                                           /**< A tag identifying the SoftDevice BLE configuration. */
+#define BLE_HVN_TX_QUEUE_SIZE           6                                           /**< GATTS notification (HVN) TX queue depth: notifications shipped per connection event. Default is 1; deeper = more NUS throughput, at ~queue*MTU of SoftDevice RAM. */
 #define NUS_SERVICE_UUID_TYPE           BLE_UUID_TYPE_VENDOR_BEGIN                  /**< UUID type for the Nordic UART Service (vendor specific). */
 
 #define APP_BLE_OBSERVER_PRIO           3                                           /**< Application's BLE observer priority. You shouldn't need to modify this value. */
@@ -228,17 +229,19 @@ void nus_data_response(uint8_t *p_data, uint16_t length) {
         if (err_code == NRF_SUCCESS) {
             count += remain;
             remain = length - count;
-        }
-        // NRF_LOG_INFO("Data send length(count): %d", count);
-        if (err_code == NRF_ERROR_BUSY) {
-            continue;
-        }
-        if ((err_code != NRF_ERROR_INVALID_STATE) &&
-                (err_code != NRF_ERROR_RESOURCES) &&
-                (err_code != NRF_ERROR_NOT_FOUND)) {
+            /* Keep feeding the TX queue; don't wait after a success. */
+        } else if (err_code == NRF_ERROR_RESOURCES) {
+            /* TX queue full: sleep until the SoftDevice frees a slot
+             * (HVN_TX_COMPLETE / next connection event) instead of
+             * busy-spinning, then retry the same chunk. */
+            (void)sd_app_evt_wait();
+        } else if (err_code == NRF_ERROR_BUSY) {
+            /* Transient; retry the same chunk. */
+        } else if ((err_code != NRF_ERROR_INVALID_STATE) &&
+                   (err_code != NRF_ERROR_NOT_FOUND)) {
             APP_ERROR_CHECK(err_code);
         }
-
+        // NRF_LOG_INFO("Data send length(count): %d", count);
     } while (count != length && g_is_ble_connected);
 }
 
@@ -561,6 +564,19 @@ static void ble_stack_init(void) {
     // Fetch the start address of the application RAM.
     uint32_t ram_start = 0;
     err_code = nrf_sdh_ble_default_cfg_set(APP_BLE_CONN_CFG_TAG, &ram_start);
+    APP_ERROR_CHECK(err_code);
+
+    /* Deepen the GATTS notification (HVN) TX queue. The default is 1, so only
+     * one NUS notification ships per connection event -- the throughput ceiling
+     * once MTU/DLE/2M PHY are maxed. A deeper queue lets the SoftDevice send
+     * several per event. This raises the SoftDevice RAM requirement (ram_start),
+     * which application.ld's RAM ORIGIN was bumped to cover; if a future change
+     * grows it past ORIGIN, nrf_sdh_ble_enable() below logs the required value. */
+    ble_cfg_t ble_cfg;
+    memset(&ble_cfg, 0, sizeof(ble_cfg));
+    ble_cfg.conn_cfg.conn_cfg_tag = APP_BLE_CONN_CFG_TAG;
+    ble_cfg.conn_cfg.params.gatts_conn_cfg.hvn_tx_queue_size = BLE_HVN_TX_QUEUE_SIZE;
+    err_code = sd_ble_cfg_set(BLE_CONN_CFG_GATTS, &ble_cfg, ram_start);
     APP_ERROR_CHECK(err_code);
 
     /* NOTE: extended advertising for the relay does NOT require sd_ble_cfg_set
