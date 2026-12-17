@@ -208,7 +208,22 @@ static uint8_t *stb_dma_at(unsigned bank) {
     return dma_rx + bank * STB_DMA_BANK_BYTES;
 }
 
-__attribute__((section(".data.st25tb"), noinline, aligned(4))) static void
+/* Copy .ramfunc from its FLASH load address to RAM. Runs via __libc_init_array
+ * at boot, long before any ST25TB emulation, so stb_transmit is in place when
+ * called. Word copy: the section is 4-aligned at both ends. */
+extern uint32_t __ramfunc_start__, __ramfunc_end__, __ramfunc_load__;
+__attribute__((constructor)) static void st25tb_ramfunc_init(void) {
+    uint32_t *d = &__ramfunc_start__;
+    const uint32_t *s = &__ramfunc_load__;
+    while (d < &__ramfunc_end__) {
+        *d++ = *s++;
+    }
+}
+
+/* RAM-resident (see .ramfunc in application.ld): runs from RAM so flash wait
+ * states don't jitter the bit timing. Copied flash->RAM by the constructor
+ * above before any emulation starts. */
+__attribute__((section(".ramfunc"), noinline, aligned(4))) static void
 stb_transmit(const uint8_t *data, unsigned length, uint32_t reply_at) {
     /* Active NFCT suppresses this board's GPIO load modulation. */
     NRF_NFCT->TASKS_DISABLE = 1;

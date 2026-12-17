@@ -126,6 +126,21 @@ SECTIONS
     PROVIDE(__stop_log_backends = .);
   } > FLASH
 
+  /* RAM-resident functions: executed from RAM for timing determinism. Stored in
+   * FLASH (this LMA sits in the RX text region, so no RWX LOAD segment) with VMA
+   * in RAM; copied to RAM by st25tb_ramfunc __attribute__((constructor)) at boot.
+   * The .ramfunc name (not .data*) also silences the GAS section-attributes
+   * warning for the code placed there. */
+  .ramfunc :
+  {
+    . = ALIGN(4);
+    PROVIDE(__ramfunc_start__ = .);
+    *(.ramfunc .ramfunc.*)
+    . = ALIGN(4);
+    PROVIDE(__ramfunc_end__ = .);
+  } > RAM AT > FLASH
+  PROVIDE(__ramfunc_load__ = LOADADDR(.ramfunc));
+
 } INSERT AFTER .text
 
 
