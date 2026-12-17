@@ -55,21 +55,23 @@ so existing tooling such as ChameleonUltraGUI continues to work.
 
 ## Install
 
-**Prebuilt UF2 (recommended):** follow
-[`firmware/tools/UF2_INSTALL.md`](firmware/tools/UF2_INSTALL.md). In short: enter
-the bootloader, then drag the `.uf2` onto the `CHAMELEON` drive.
+**Prebuilt app UF2 (quickest, once the bootloader is installed):** download
+`ultra-application.uf2` (or `lite-application.uf2`) from the
+[Releases page](https://github.com/nieldk/ChameleonUltra/releases), enter UF2
+mode (hold **A**, plug USB), and drag it onto the `CHAMELEON` drive. This
+updates the application only; the first-time bootloader install over stock
+firmware builds from source (see below), since the SD+BL package isn't in
+Releases.
 
-**Build from source:**
+**Build from source:** full walkthrough, including the first-time bootloader
+install, in [`firmware/tools/UF2_INSTALL.md`](firmware/tools/UF2_INSTALL.md).
+In short:
 
 ```
+git submodule update --init   # tiny-crypto-c; build fails without it
 cd firmware
 ./build.sh
-```
-
-Then flash with the UF2 helper:
-
-```
-./flash-uf2-app.sh
+./flash-uf2-app.sh            # hold A, plug USB to enter UF2 mode
 ```
 
 Other flash paths (`flash-dfu-app.sh`, `flash-dfu-full.sh`) remain available

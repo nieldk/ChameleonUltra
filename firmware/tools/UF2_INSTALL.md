@@ -16,6 +16,10 @@ drive for drag-and-drop `.uf2` updates *and* a CDC serial-DFU port for
 
 Ultra and Lite are both supported; the scripts auto-detect which is attached.
 
+**Button legend (held while plugging in USB):** **A** enters the UF2 drive
+(drag-and-drop app), **B** enters CDC serial DFU (SoftDevice + bootloader).
+Without USB power the buttons are ignored.
+
 ---
 
 ## What you get
@@ -59,10 +63,33 @@ nrfutil install nrf5sdk-tools   # build.sh:  pkg generate, settings generate
 nrfutil install device          # flash-*.sh: nrfutil device program
 ```
 
-**mergehex** comes from Nordic's
-[nRF Command Line Tools](https://www.nordicsemi.com/Products/Development-tools/nRF-Command-Line-Tools)
-and is used by `build.sh` to merge the full-image hex. Install it and put its
-`bin/` on your `PATH`.
+**mergehex** is used by `build.sh` to merge the full-image hex. It ships in
+Nordic's
+[nRF Command Line Tools](https://www.nordicsemi.com/Products/Development-tools/nRF-Command-Line-Tools);
+install it and put its `bin/` on your `PATH`. Nordic has
+[deprecated](https://devzone.nordicsemi.com/f/nordic-q-a/119649) that package,
+but the `mergehex` binary still works. If you can't or won't install it, the
+standalone Python
+[`mergehex.py`](https://github.com/nrfconnect/sdk-zephyr/blob/main/scripts/build/mergehex.py)
+performs the same merge.
+
+**Toolchain path.** `build.sh` reads the ARM toolchain location from
+`firmware/nrf52_sdk/components/toolchain/gcc/Makefile.posix`. If `arm-none-eabi-gcc`
+isn't on the default `/usr/bin/`, point it there, e.g.:
+
+```bash
+export GNU_INSTALL_ROOT=/Applications/ArmGNUToolchain/16.2.rel1/arm-none-eabi/bin/
+export GNU_VERSION=16.2.rel1
+export GNU_PREFIX=arm-none-eabi
+```
+
+(or edit `Makefile.posix`). Match `GNU_VERSION` to your installed toolchain.
+
+**macOS notes.** `lsusb` isn't present by default — `brew install usbutils`
+provides it (the older `lsusb` formula is deprecated). On Apple Silicon,
+`nrfutil nrf5sdk-tools` is an x86 binary and needs Rosetta
+(`softwareupdate --install-rosetta`); note Rosetta is slated for removal in a
+future macOS, so a native nrfutil will eventually be required.
 
 Verify:
 
@@ -81,7 +108,16 @@ mergehex --version
 ```bash
 git clone https://github.com/nieldk/ChameleonUltra.git
 cd ChameleonUltra
+git submodule update --init             # tiny-crypto-c (DESFire DES/3DES); build fails without it
 ```
+
+> **Only updating the app on a device that already runs this bootloader?**
+> You can skip the build. Download `ultra-application.uf2` (or
+> `lite-application.uf2`) from the
+> [Releases page](https://github.com/nieldk/ChameleonUltra/releases) and jump
+> to Step 5. Building is still required for the first install over stock (it
+> produces the SD+BL package, which is not in Releases) and for the newest or
+> a custom-configured image.
 
 ## Step 2 — build
 
@@ -184,12 +220,12 @@ both over USB:
 ./flash-uf2-app.sh
 ```
 
-Waits for the `CHAMELEON` drive (enter UF2 mode: hold **B**, plug USB), copies
+Waits for the `CHAMELEON` drive (enter UF2 mode: hold **A**, plug USB), copies
 `ultra-application.uf2` onto it, device resets into the app:
 
 ```
 Waiting for CHAMELEON UF2 drive...
-Enter UF2 mode: hold B and plug USB
+Enter UF2 mode: hold A and plug USB
 Found at /run/media/<user>/CHAMELEON — flashing objects/ultra-application.uf2 ...
 Done. Device will reset into application.
 ```
@@ -202,7 +238,7 @@ Done. Device will reset into application.
 
 Unplug and replug **without** holding B — the device boots normally.
 
-To confirm the UF2 path, enter UF2 mode (hold **B**, plug USB). The `CHAMELEON`
+To confirm the UF2 path, enter UF2 mode (hold **A**, plug USB). The `CHAMELEON`
 drive mounts (auto on most Linux desktops; Finder/File Explorer on macOS/Windows);
 `dmesg` shows a `RRG ChameleonUltra` USB Mass Storage device. `INFO_UF2.TXT`
 present with no `FAIL.TXT` means the last flash was clean.
@@ -211,7 +247,7 @@ present with no `FAIL.TXT` means the last flash was clean.
 
 ## Step 7 — future updates
 
-**Enter UF2 mode** by cold-boot + hold **B** + plug, or from the running app:
+**Enter UF2 mode** by cold-boot + hold **A** + plug, or from the running app:
 
 ```bash
 $ python3 software/script/chameleon_cli_main.py
@@ -288,7 +324,14 @@ the modern nrfutil (v7+) on `PATH` plus plugins. `nrfutil --version` must be
 6.x or lower, `pip uninstall nrfutil` and install the standalone binary.
 
 **`mergehex: command not found`** — install nRF Command Line Tools, add its
-`bin/` to `PATH`.
+`bin/` to `PATH`, or use the Python `mergehex.py` (see Prerequisites).
+
+**macOS: `lsusb: command not found` / `arm-none-eabi-gcc: command not found` /
+Rosetta error from `nrf5sdk-tools`** — see the macOS and toolchain notes under
+Prerequisites. The `flash-*.sh` helpers also detect the drive/device with
+`lsusb` and `findmnt`, which are Linux-only: on macOS install `usbutils` for
+`lsusb`, and for the UF2 step copy the file by hand instead of
+`flash-uf2-app.sh`, e.g. `cp objects/ultra-application.uf2 /Volumes/CHAMELEON/`.
 
 **`Unknown CURRENT_DEVICE_TYPE`** — set `CURRENT_DEVICE_TYPE=ultra` or `=lite`
 before `./build.sh` (default `ultra`).
