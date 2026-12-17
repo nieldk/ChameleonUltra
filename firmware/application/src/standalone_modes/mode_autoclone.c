@@ -65,13 +65,17 @@ static struct {
     bool     src_is_lf;      /* source was an LF EM410x tag, not HF 14A */
     uint8_t  em_scan[7];     /* scan_em410x output: [tag_type:2][id:5] when src_is_lf */
     picc_14a_tag_t src_tag;
-    uint8_t  src[MFC1K_BLOCKS][BLK_SIZE];
-    bool     valid[MFC1K_BLOCKS];
     size_t   write_cursor;
     size_t   read_cursor;
     uint8_t  buffer[RESULT_BUFFER_BYTES];
 }
 m_st;
+
+/* Source-card working buffers, live only while armed, so they come from the
+ * shared scratch arena rather than private .bss. The result (m_st.buffer) is
+ * not pooled: it must stay readable after disarm. */
+static uint8_t (*m_src)[BLK_SIZE];     /* [MFC1K_BLOCKS][BLK_SIZE] */
+static bool     *m_valid;              /* [MFC1K_BLOCKS] */
 
 static void apply_defaults(cfg_t *c) {
     memset(c, 0, sizeof(*c));
@@ -148,9 +152,9 @@ static bool find_key(uint8_t sec, uint8_t type, uint8_t out[6]) {
 /* Capture the source: always clone the UID (keyless); read data sectors whose
  * key is in the dict. Returns the number of valid blocks buffered (>=1). */
 static uint8_t read_source(void) {
-    memset(m_st.valid, 0, sizeof(m_st.valid));
-    build_block0(m_st.src[0], &m_st.src_tag);   // UID clone works on any card
-    m_st.valid[0] = true;
+    memset(m_valid, 0, MFC1K_BLOCKS);
+    build_block0(m_src[0], &m_st.src_tag);   // UID clone works on any card
+    m_valid[0] = true;
 
     for (uint8_t sec = 0; sec < MFC1K_SECTORS; sec++) {
         bsp_wdt_feed();
@@ -162,20 +166,20 @@ static uint8_t read_source(void) {
         for (uint8_t i = 0; i < 4; i++) {
             uint8_t blk = MFC_BLK(sec, i);
             if (sec == 0 && i == 0) continue;               // keep constructed block 0
-            if (pcd_14a_reader_mf1_read(blk, m_st.src[blk]) == STATUS_HF_TAG_OK)
-                m_st.valid[blk] = true;
+            if (pcd_14a_reader_mf1_read(blk, m_src[blk]) == STATUS_HF_TAG_OK)
+                m_valid[blk] = true;
         }
         uint8_t tr = MFC_BLK(sec, 3);
-        if (m_st.valid[tr]) {
-            memcpy(&m_st.src[tr][0], ka, 6);                // key A proven by the auth
+        if (m_valid[tr]) {
+            memcpy(&m_src[tr][0], ka, 6);                // key A proven by the auth
             uint8_t kb[6];
-            if (find_key(sec, PICC_AUTHENT1B, kb)) memcpy(&m_st.src[tr][10], kb, 6);
+            if (find_key(sec, PICC_AUTHENT1B, kb)) memcpy(&m_src[tr][10], kb, 6);
         }
     }
     pcd_14a_reader_mf1_unauth();
 
     uint8_t valid = 0;
-    for (uint8_t b = 0; b < MFC1K_BLOCKS; b++) if (m_st.valid[b]) valid++;
+    for (uint8_t b = 0; b < MFC1K_BLOCKS; b++) if (m_valid[b]) valid++;
     return valid;
 }
 
@@ -185,8 +189,8 @@ static uint8_t write_magic(void) {
     if (pcd_14a_reader_gen1a_unlock() != STATUS_HF_TAG_OK) return 0;
     for (uint8_t blk = 0; blk < MFC1K_BLOCKS; blk++) {
         bsp_wdt_feed();
-        if (!m_st.valid[blk]) continue;
-        if (pcd_14a_reader_mf1_write(blk, m_st.src[blk]) == STATUS_HF_TAG_OK) written++;
+        if (!m_valid[blk]) continue;
+        if (pcd_14a_reader_mf1_write(blk, m_src[blk]) == STATUS_HF_TAG_OK) written++;
     }
     pcd_14a_reader_gen1a_uplock();
     return written;
@@ -209,7 +213,7 @@ static void clone_to_slot(void) {
     memcpy(res->ats.data, m_st.src_tag.ats, m_st.src_tag.ats_len);
 
     for (uint8_t blk = 0; blk < MFC1K_BLOCKS; blk++)
-        if (m_st.valid[blk]) memcpy(info->memory[blk], m_st.src[blk], BLK_SIZE);
+        if (m_valid[blk]) memcpy(info->memory[blk], m_src[blk], BLK_SIZE);
 
     tag_emulation_save();
 }
@@ -222,6 +226,9 @@ static standalone_rc_t on_enter(const uint8_t *cfg, size_t cfg_len) {
         if (cfg_valid(&p)) m_st.cfg = p;
         else NRF_LOG_WARNING(MODE_NAME ": invalid cfg, using defaults");
     }
+    m_src   = app_standalone_scratch_alloc(MFC1K_BLOCKS * BLK_SIZE);
+    m_valid = app_standalone_scratch_alloc(MFC1K_BLOCKS);
+    if (m_src == NULL || m_valid == NULL) return STANDALONE_RC_INTERNAL;
     m_st.active      = true;
     m_st.have_source = false;
     NRF_LOG_INFO(MODE_NAME ": armed");
@@ -233,6 +240,13 @@ static standalone_rc_t on_exit(void) {
     m_st.have_source = false;
     if (get_device_mode() == DEVICE_MODE_READER) tag_mode_enter();
     return STANDALONE_RC_OK;
+}
+
+/* Arena handed to another owner: drop the working buffers. The result buffer
+ * (m_st.buffer) is private .bss and stays readable after disarm. */
+static void release_scratch(void) {
+    m_src   = NULL;
+    m_valid = NULL;
 }
 
 /* LF fallback: read an EM410x tag. scan_em410x() drives the 125kHz radio
@@ -371,6 +385,7 @@ const standalone_mode_iface_t mode_autoclone_iface = {
     .read_result     = read_result,
     .clear_result    = clear_result,
     .ensure_loaded   = NULL,
+    .release_scratch = release_scratch,
 };
 
 #endif /* PROJECT_CHAMELEON_ULTRA */

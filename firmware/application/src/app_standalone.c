@@ -185,6 +185,11 @@ static volatile bool m_disarm_pending = false;
 #else
 #define SA_NEED_U2F         0u
 #endif
+#if CONFIG_STANDALONE_AUTOCLONE
+#define SA_NEED_AUTOCLONE   (1024u + 64u)     /* src[MFC1K_BLOCKS][BLK_SIZE] + valid[MFC1K_BLOCKS] */
+#else
+#define SA_NEED_AUTOCLONE   0u
+#endif
 
 #define SA_MAX2(a, b)  ((a) > (b) ? (a) : (b))
 #define STANDALONE_SCRATCH_BYTES \
@@ -195,7 +200,8 @@ static volatile bool m_disarm_pending = false;
     SA_MAX2(SA_NEED_EMUL_TRACE, \
     SA_MAX2(SA_NEED_NFC_CANARY, \
     SA_MAX2(SA_NEED_AUTHTRACE, \
-    SA_MAX2(SA_NEED_TAP_SNIFF, SA_NEED_U2F))))))))
+    SA_MAX2(SA_NEED_TAP_SNIFF, \
+    SA_MAX2(SA_NEED_U2F, SA_NEED_AUTOCLONE)))))))))
 
 #if STANDALONE_SCRATCH_BYTES > 0
 #define SA_SCRATCH_WORDS  ((STANDALONE_SCRATCH_BYTES + 3u) / 4u)

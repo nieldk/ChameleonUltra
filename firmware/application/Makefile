@@ -711,6 +711,15 @@ CFLAGS += -DDFC_FILE_POOL_SIZE=1024 -DDFC_MAX_FILE_DATA=1024
 %/nfcb_reader.c.o: CFLAGS += -Os
 %/st25tb_reader.c.o: CFLAGS += -Os
 
+# Standalone mode glue (framework, per-mode state machines, result/command
+# handling) runs at button/host cadence, not per sample, so -O3 inlining buys
+# nothing and costs flash that limits how many modes fit in one build. Build
+# this glue for size. The timing-critical RF receive paths live in the separate
+# <proto>/*_radio.c files and keep the global -O3 -- they are not matched here.
+STANDALONE_SIZE_OBJS := $(patsubst %.c,%,$(notdir $(wildcard $(PROJ_DIR)/standalone_modes/*.c))) \
+                        app_standalone app_cmd_standalone standalone_led
+$(foreach o,$(STANDALONE_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os))
+
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
 # emulator->credential->num_files` over a DFC_MAX_FILES-sized array. Every
 # site that increments num_files (dfc_der.c's decoder, dfc_credential.c's
