@@ -52,7 +52,7 @@ NRF_LOG_MODULE_REGISTER();
 #define SEC_PARAMS_MAX_KEY_SIZE         16                                          /**< Maximum encryption key size in octets. */
 
 #define APP_BLE_CONN_CFG_TAG            1                                           /**< A tag identifying the SoftDevice BLE configuration. */
-#define BLE_HVN_TX_QUEUE_SIZE           6                                           /**< GATTS notification (HVN) TX queue depth: notifications shipped per connection event. Default is 1; deeper = more NUS throughput, at ~queue*MTU of SoftDevice RAM. */
+#define BLE_HVN_TX_QUEUE_SIZE           4                                           /**< GATTS notification (HVN) TX queue depth: notifications shipped per connection event. Default is 1; deeper = more NUS throughput, at ~queue*MTU of SoftDevice RAM. Was 6; lowered to 4 so the SoftDevice RAM fits a smaller application.ld ORIGIN bump, leaving room for ENABLE_ST25TB_EMULATE. */
 #define NUS_SERVICE_UUID_TYPE           BLE_UUID_TYPE_VENDOR_BEGIN                  /**< UUID type for the Nordic UART Service (vendor specific). */
 
 #define APP_BLE_OBSERVER_PRIO           3                                           /**< Application's BLE observer priority. You shouldn't need to modify this value. */

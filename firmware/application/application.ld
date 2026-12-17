@@ -6,12 +6,13 @@ GROUP(-lgcc -lc -lnosys)
 MEMORY
 {
   FLASH (rx) : ORIGIN = 0x27000, LENGTH = 0x89000
-  /* ORIGIN raised 0x800 above the stock 0x20002ae8: the deeper GATTS HVN TX
-   * queue (BLE_HVN_TX_QUEUE_SIZE in ble_main.c) needs more SoftDevice RAM, so
-   * app RAM starts higher. If the SoftDevice's required ram_start exceeds this,
-   * nrf_sdh_ble_enable() logs the value to use. LENGTH is also still grown at
-   * the top end from the NOINIT region's unused slack (see noinit.ld). */
-  RAM (rwx) :  ORIGIN = 0x200032e8, LENGTH = 0x37518
+  /* ORIGIN raised 0x380 above the stock 0x20002ae8: the deeper GATTS HVN TX
+   * queue (BLE_HVN_TX_QUEUE_SIZE=4 in ble_main.c) needs more SoftDevice RAM, so
+   * app RAM starts higher. Was 0x800 (queue 6); lowered to 0x380 to give app RAM
+   * back so ENABLE_ST25TB_EMULATE fits. If the SoftDevice's required ram_start
+   * exceeds this, nrf_sdh_ble_enable() logs the value to use. LENGTH is also
+   * still grown at the top end from the NOINIT region's unused slack. */
+  RAM (rwx) :  ORIGIN = 0x20002e68, LENGTH = 0x37998
 }
 
 SECTIONS
