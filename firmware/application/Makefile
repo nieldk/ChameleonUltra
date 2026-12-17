@@ -711,13 +711,17 @@ CFLAGS += -DDFC_FILE_POOL_SIZE=1024 -DDFC_MAX_FILE_DATA=1024
 %/nfcb_reader.c.o: CFLAGS += -Os
 %/st25tb_reader.c.o: CFLAGS += -Os
 
-# Standalone mode glue (framework, per-mode state machines, result/command
-# handling) runs at button/host cadence, not per sample, so -O3 inlining buys
-# nothing and costs flash that limits how many modes fit in one build. Build
-# this glue for size. The timing-critical RF receive paths live in the separate
-# <proto>/*_radio.c files and keep the global -O3 -- they are not matched here.
-STANDALONE_SIZE_OBJS := $(patsubst %.c,%,$(notdir $(wildcard $(PROJ_DIR)/standalone_modes/*.c))) \
-                        app_standalone app_cmd_standalone standalone_led
+# Pooled-mode state machines run at button/host cadence, not per sample, so -O3
+# inlining buys nothing and costs flash that limits how many modes fit. Build
+# just these (the ones that share the scratch arena) for size. Deliberately NOT
+# the framework glue or the non-pooled modes: a build without any pooled mode
+# (e.g. usb_net + gdb_gateway) must compile byte-for-byte as on main, since its
+# RAM sits at the cliff where a code-size shift tips .bss padding. The
+# timing-critical RF receive lives in the separate <proto>/*_radio.c files and
+# keeps -O3.
+STANDALONE_SIZE_OBJS := mode_authtrace mode_emultrace mode_hf14a_tap_sniff \
+                        mode_nfc_canary nfc_canary_core mode_relay mode_zigbee \
+                        mode_esb mode_esb_promisc mode_u2f mode_autoclone
 $(foreach o,$(STANDALONE_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os))
 
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
