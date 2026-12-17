@@ -261,24 +261,25 @@ class HWInfo(DeviceRequiredUnit):
                             help='Measure link throughput: bulk device->host read of the MIFARE emulator buffer, shown as KB/s. Needs a MIFARE slot active.')
         parser.add_argument('--bench-kb', type=int, default=32, metavar='N',
                             help='Total KB to transfer for the throughput bench (default 32).')
-        parser.add_argument('--bench-blocks', type=int, default=64, metavar='N',
-                            help='Blocks (x16 bytes) per read, 1-255 (default 64 = 1 KB, fits a 1K slot). Use 255 on a 4K slot for fewer round-trips.')
+        parser.add_argument('--bench-blocks', type=int, default=32, metavar='N',
+                            help='Blocks (x16 bytes) per read, 1-32 (firmware max; default 32 = 512 B).')
         return parser
 
-    def run_throughput_bench(self, target_kb: int, chunk_blocks: int = 64):
+    def run_throughput_bench(self, target_kb: int, chunk_blocks: int = 32):
         """Bulk device->host read of the emulator buffer to gauge link
-        throughput (the notification path). Reads chunk_blocks (<=255, the
-        protocol's 1-byte count) at a time until ~target_kb KB has moved.
+        throughput (the notification path). Reads chunk_blocks (<=32, the
+        firmware's per-call max) at a time until ~target_kb KB has moved.
         Returns (bytes_read, seconds)."""
-        chunk_blocks = max(1, min(255, chunk_blocks))
+        chunk_blocks = max(1, min(32, chunk_blocks))
         target = max(1, target_kb) * 1024
         total = 0
         t0 = time.perf_counter()
         while total < target:
-            data = self.cmd.mf1_read_emu_block_data(0, chunk_blocks)
-            if not data:
+            resp = self.cmd.mf1_read_emu_block_data(0, chunk_blocks)
+            chunk = getattr(resp, 'parsed', None) or getattr(resp, 'data', None)
+            if not chunk:
                 break
-            total += len(data)
+            total += len(chunk)
         return total, time.perf_counter() - t0
 
     def get_link_speed(self) -> Union[str, None]:
