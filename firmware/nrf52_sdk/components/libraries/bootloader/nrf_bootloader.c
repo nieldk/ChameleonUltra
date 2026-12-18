@@ -141,6 +141,12 @@ static void do_systemoff(void * p_context) {
     // reinit leds status
     init_leds();
     set_slot_light_color(3);
+    // Arm BOTH buttons (A = BUTTON_2 and B = BUTTON_1) as System OFF wake
+    // sources. dfu_enter_button_init() only senses the DFU-enter button (B), so
+    // without this, sleeping from the bootloader left A unable to wake the
+    // device (it just stayed off). Matches the app's sleep, where both wake.
+    nrf_gpio_cfg_sense_input(BUTTON_1, BUTTON_PULL, NRF_GPIO_PIN_SENSE_HIGH);
+    nrf_gpio_cfg_sense_input(BUTTON_2, BUTTON_PULL, NRF_GPIO_PIN_SENSE_HIGH);
     // systemoff mode, deepsleep
     nrf_power_system_off();
 }
