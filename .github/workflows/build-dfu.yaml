@@ -28,6 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: true
+          fetch-depth: 0        # full history + tags so `git describe` sets the FW version
 
       - name: Set up Python
         uses: actions/setup-python@v5
