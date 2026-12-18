@@ -1,4 +1,5 @@
 #include "idteck.h"
+#include "utils/lf_pwm_pool.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -19,11 +20,12 @@
 #define IDTECK_PWM_ENTRIES        (IDTECK_BIT_COUNT * LF_PSK1_RF32_SUBCYCLES_PER_BIT)
 #define IDTECK_T55XX_BLOCK_COUNT  (3)   // config word + 2 data blocks
 
-static nrf_pwm_values_wave_form_t m_idteck_pwm_seq_vals[IDTECK_PWM_ENTRIES] = {};
+#define m_idteck_pwm_seq_vals LF_PWM_POOL
+_Static_assert((IDTECK_PWM_ENTRIES) <= LF_PWM_POOL_MAX, "m_idteck_pwm_seq_vals exceeds LF PWM pool");
 
 static nrf_pwm_sequence_t m_idteck_pwm_seq = {
     .values.p_wave_form = m_idteck_pwm_seq_vals,
-    .length = NRF_PWM_VALUES_LENGTH(m_idteck_pwm_seq_vals),
+    .length = ((IDTECK_PWM_ENTRIES) * 4),
     .repeats = 0,
     .end_delay = 0,
 };

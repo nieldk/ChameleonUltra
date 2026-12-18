@@ -1,4 +1,5 @@
 #include "hidprox.h"
+#include "utils/lf_pwm_pool.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -23,11 +24,12 @@
 #define LF_FSK2a_PWM_HI_FREQ_LOOP (6)
 #define LF_FSK2a_PWM_HI_FREQ_TOP_VALUE (8)
 
-static nrf_pwm_values_wave_form_t m_hidprox_pwm_seq_vals[HIDPROX_RAW_SIZE * 6] = {};
+#define m_hidprox_pwm_seq_vals LF_PWM_POOL
+_Static_assert((HIDPROX_RAW_SIZE * 6) <= LF_PWM_POOL_MAX, "m_hidprox_pwm_seq_vals exceeds LF PWM pool");
 
 nrf_pwm_sequence_t m_hidprox_pwm_seq = {
     .values.p_wave_form = m_hidprox_pwm_seq_vals,
-    .length = NRF_PWM_VALUES_LENGTH(m_hidprox_pwm_seq_vals),
+    .length = ((HIDPROX_RAW_SIZE * 6) * 4),
     .repeats = 0,
     .end_delay = 0,
 };

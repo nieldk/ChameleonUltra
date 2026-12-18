@@ -1,4 +1,5 @@
 #include "ioprox.h"
+#include "utils/lf_pwm_pool.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,11 +19,12 @@
 #define LF_FSK2a_PWM_HI_FREQ_LOOP (8)
 #define LF_FSK2a_PWM_HI_FREQ_TOP_VALUE (8)
 
-static nrf_pwm_values_wave_form_t m_ioprox_pwm_seq_vals[IOPROX_RAW_SIZE * 6] = {};
+#define m_ioprox_pwm_seq_vals LF_PWM_POOL
+_Static_assert((IOPROX_RAW_SIZE * 6) <= LF_PWM_POOL_MAX, "m_ioprox_pwm_seq_vals exceeds LF PWM pool");
 
 nrf_pwm_sequence_t m_ioprox_pwm_seq = {
     .values.p_wave_form = m_ioprox_pwm_seq_vals,
-    .length = NRF_PWM_VALUES_LENGTH(m_ioprox_pwm_seq_vals),
+    .length = ((IOPROX_RAW_SIZE * 6) * 4),
     .repeats = 0,
     .end_delay = 0,
 };

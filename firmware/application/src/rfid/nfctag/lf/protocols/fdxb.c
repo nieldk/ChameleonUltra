@@ -1,4 +1,5 @@
 #include "fdxb.h"
+#include "utils/lf_pwm_pool.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -53,11 +54,12 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-static nrf_pwm_values_wave_form_t m_fdxb_pwm_seq_vals[FDXB_PWM_SIZE] = {};
+#define m_fdxb_pwm_seq_vals LF_PWM_POOL
+_Static_assert((FDXB_PWM_SIZE) <= LF_PWM_POOL_MAX, "m_fdxb_pwm_seq_vals exceeds LF PWM pool");
 
 static nrf_pwm_sequence_t const m_fdxb_pwm_seq = {
     .values.p_wave_form = m_fdxb_pwm_seq_vals,
-    .length = NRF_PWM_VALUES_LENGTH(m_fdxb_pwm_seq_vals),
+    .length = ((FDXB_PWM_SIZE) * 4),
     .repeats = 0,
     .end_delay = 0,
 };

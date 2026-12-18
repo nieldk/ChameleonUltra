@@ -1,4 +1,5 @@
 #include "viking.h"
+#include "utils/lf_pwm_pool.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -32,11 +33,12 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-static nrf_pwm_values_wave_form_t m_viking_pwm_seq_vals[VIKING_RAW_SIZE] = {};
+#define m_viking_pwm_seq_vals LF_PWM_POOL
+_Static_assert((VIKING_RAW_SIZE) <= LF_PWM_POOL_MAX, "m_viking_pwm_seq_vals exceeds LF PWM pool");
 
 nrf_pwm_sequence_t const m_viking_pwm_seq = {
     .values.p_wave_form = m_viking_pwm_seq_vals,
-    .length = NRF_PWM_VALUES_LENGTH(m_viking_pwm_seq_vals),
+    .length = ((VIKING_RAW_SIZE) * 4),
     .repeats = 0,
     .end_delay = 0,
 };

@@ -1,4 +1,5 @@
 #include "pac.h"
+#include "utils/lf_pwm_pool.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -293,11 +294,12 @@ static bool pac_decoder_feed(pac_codec *d, uint16_t raw_sample) {
 
 // --- Modulator (emulation) ---
 
-static nrf_pwm_values_wave_form_t m_pac_pwm_seq_vals[PAC_FRAME_BITS] = {};
+#define m_pac_pwm_seq_vals LF_PWM_POOL
+_Static_assert((PAC_FRAME_BITS) <= LF_PWM_POOL_MAX, "m_pac_pwm_seq_vals exceeds LF PWM pool");
 
 static const nrf_pwm_sequence_t m_pac_pwm_seq = {
     .values.p_wave_form = m_pac_pwm_seq_vals,
-    .length = NRF_PWM_VALUES_LENGTH(m_pac_pwm_seq_vals),
+    .length = ((PAC_FRAME_BITS) * 4),
     .repeats = 0,
     .end_delay = 0,
 };

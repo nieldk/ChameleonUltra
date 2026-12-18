@@ -1,4 +1,5 @@
 #include "pyramid.h"
+#include "utils/lf_pwm_pool.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -25,11 +26,12 @@
 #define PYRAMID_BIT_TICKS (50)   // RF/50: carrier ticks per data bit
 
 // Worst case is all-fc/8: ceil(128*50/8) = 800 cycles. Round up for headroom.
-static nrf_pwm_values_wave_form_t m_pyramid_pwm_seq_vals[PYRAMID_RAW_BITS * 7] = {};
+#define m_pyramid_pwm_seq_vals LF_PWM_POOL
+_Static_assert((PYRAMID_RAW_BITS * 7) <= LF_PWM_POOL_MAX, "m_pyramid_pwm_seq_vals exceeds LF PWM pool");
 
 static nrf_pwm_sequence_t m_pyramid_pwm_seq = {
     .values.p_wave_form = m_pyramid_pwm_seq_vals,
-    .length = NRF_PWM_VALUES_LENGTH(m_pyramid_pwm_seq_vals),
+    .length = ((PYRAMID_RAW_BITS * 7) * 4),
     .repeats = 0,
     .end_delay = 0,
 };

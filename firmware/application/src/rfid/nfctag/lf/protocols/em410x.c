@@ -1,4 +1,5 @@
 #include "em410x.h"
+#include "utils/lf_pwm_pool.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,19 +40,21 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-static nrf_pwm_values_wave_form_t m_em410x_pwm_seq_vals_base[EM_RAW_SIZE] = {};
-static nrf_pwm_values_wave_form_t m_em410x_pwm_seq_vals_electra[EM_RAW_SIZE * 2] = {};
+#define m_em410x_pwm_seq_vals_base LF_PWM_POOL
+_Static_assert((EM_RAW_SIZE) <= LF_PWM_POOL_MAX, "m_em410x_pwm_seq_vals_base exceeds LF PWM pool");
+#define m_em410x_pwm_seq_vals_electra LF_PWM_POOL
+_Static_assert((EM_RAW_SIZE * 2) <= LF_PWM_POOL_MAX, "m_em410x_pwm_seq_vals_electra exceeds LF PWM pool");
 
 nrf_pwm_sequence_t const m_em410x_pwm_seq_base = {
     .values.p_wave_form = m_em410x_pwm_seq_vals_base,
-    .length = NRF_PWM_VALUES_LENGTH(m_em410x_pwm_seq_vals_base),
+    .length = ((EM_RAW_SIZE) * 4),
     .repeats = 0,
     .end_delay = 0,
 };
 
 nrf_pwm_sequence_t const m_em410x_pwm_seq_electra = {
     .values.p_wave_form = m_em410x_pwm_seq_vals_electra,
-    .length = NRF_PWM_VALUES_LENGTH(m_em410x_pwm_seq_vals_electra),
+    .length = ((EM_RAW_SIZE * 2) * 4),
     .repeats = 0,
     .end_delay = 0,
 };
