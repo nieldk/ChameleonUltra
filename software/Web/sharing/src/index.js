@@ -195,9 +195,39 @@ export class RsessRoom extends DurableObject {
   safeSend(ws, data) { try { ws.send(data); } catch (e) { /* socket is gone; its close/error handler cleans up */ } }
 }
 
+// Proxy the latest nightly DFU zip from GitHub with CORS. GitHub does not send
+// CORS on release-asset bytes, so a browser cannot fetch them cross-origin; the
+// Worker fetches them server-side and re-serves with Access-Control-Allow-Origin.
+async function serveFirmware(model, env) {
+  const cors = {
+    "Access-Control-Allow-Origin": env && env.ALLOWED_ORIGIN ? env.ALLOWED_ORIGIN : "*",
+    "Cache-Control": "no-store",
+  };
+  try {
+    const prefix = model === "lite" ? "lite" : "ultra";
+    const asset = prefix + "-dfu-app.zip";
+    const ghHdr = { "User-Agent": "phreakbyte-fw-proxy" };
+    const rels = await (await fetch(
+      "https://api.github.com/repos/nieldk/ChameleonUltra/releases",
+      { headers: { ...ghHdr, Accept: "application/vnd.github+json" } })).json();
+    const rel = (rels || []).find((r) => r.tag_name === "nightly") || (rels || [])[0];
+    const a = rel && (rel.assets || []).find((x) => x.name === asset);
+    if (!a) return new Response("asset not found: " + asset, { status: 404, headers: cors });
+    const bin = await fetch(a.url, { headers: { ...ghHdr, Accept: "application/octet-stream" } });
+    if (!bin.ok) return new Response("asset fetch failed: " + bin.status, { status: 502, headers: cors });
+    return new Response(bin.body, {
+      headers: { ...cors, "Content-Type": "application/zip",
+                 "Content-Disposition": `attachment; filename="${asset}"` },
+    });
+  } catch (e) {
+    return new Response("fw proxy error: " + e.message, { status: 500, headers: cors });
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.searchParams.has("fw")) return serveFirmware(url.searchParams.get("fw"), env);
     const id = (url.searchParams.get("session") || "").trim();
     const isMeta = url.searchParams.get("log") === "1" || url.searchParams.get("stats") === "1";
     if (request.headers.get("Upgrade") !== "websocket" && !isMeta) {

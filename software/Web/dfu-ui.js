@@ -13,6 +13,16 @@
   if (!src) return;                                  // panel not present
   src.addEventListener('change', function () { file.hidden = src.value !== 'upload'; });
 
+  // Firmware proxy base: the rsess Worker's origin (derived from the relay URL
+  // field, ws->http), else the CSP-allowed default. GitHub can't be fetched
+  // directly from the browser, so the nightly goes through the Worker's ?fw=.
+  function fwProxyBase() {
+    var el = $id('relayUrl');
+    var v = (el && el.value || '').trim();
+    if (v) { try { return new URL(v.replace(/^ws/, 'http')).origin; } catch (e) {} }
+    return 'https://phreakbyte-rsess-relay.phreakbyte.workers.dev';
+  }
+
   // Step 1 — load the image (+ model) and reboot into the bootloader.
   $id('f_prep').addEventListener('click', async function () {
     try {
@@ -26,8 +36,8 @@
         fwBytes = await file.files[0].arrayBuffer();
       } else {
         try { model = (await request(CU.GET_DEVICE_MODEL)).data[0]; } catch (e) { model = 0; }
-        log('Fetching latest nightly (' + (model === 1 ? 'lite' : 'ultra') + ')…');
-        fwBytes = await DFU.fetchNightly(model);
+        log('Fetching latest nightly (' + (model === 1 ? 'lite' : 'ultra') + ') via proxy…');
+        fwBytes = await DFU.fetchNightly(model, fwProxyBase());
       }
       await DFU.parseDfuZip(fwBytes);                // validate before rebooting
       log('Firmware ready (' + fwBytes.byteLength + ' bytes). Entering bootloader…');

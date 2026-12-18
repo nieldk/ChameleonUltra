@@ -246,15 +246,16 @@
   }
 
   // ---- firmware sources ---------------------------------------------------
-  async function fetchNightly(model) {
+  // GitHub does not send CORS on release-asset bytes, so the browser cannot fetch
+  // them directly; go through a same-host proxy (the rsess Worker's ?fw= route),
+  // which is already allowed by the page CSP's connect-src.
+  async function fetchNightly(model, proxyBase) {
     var prefix = (model === 1) ? 'lite' : 'ultra';
-    var asset = prefix + '-dfu-app.zip';
-    var rels = await (await fetch('https://api.github.com/repos/nieldk/ChameleonUltra/releases')).json();
-    var nightly = rels.filter(function (x) { return x.tag_name === 'nightly'; })[0] || rels[0];
-    if (!nightly) throw new Error('no releases found');
-    var a = (nightly.assets || []).filter(function (x) { return x.name === asset; })[0];
-    if (!a) throw new Error('no ' + asset + ' in ' + nightly.tag_name);
-    return await (await fetch(a.browser_download_url)).arrayBuffer();
+    if (!proxyBase) throw new Error('no firmware proxy configured (GitHub blocks direct browser download)');
+    var sep = proxyBase.indexOf('?') >= 0 ? '&' : '?';
+    var r = await fetch(proxyBase + sep + 'fw=' + prefix);
+    if (!r.ok) throw new Error('nightly proxy returned ' + r.status);
+    return await r.arrayBuffer();
   }
 
   global.DFU = {
