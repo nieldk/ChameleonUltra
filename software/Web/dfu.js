@@ -254,7 +254,10 @@
     if (!proxyBase) throw new Error('no firmware proxy configured (GitHub blocks direct browser download)');
     var sep = proxyBase.indexOf('?') >= 0 ? '&' : '?';
     var r = await fetch(proxyBase + sep + 'fw=' + prefix);
-    if (!r.ok) throw new Error('nightly proxy returned ' + r.status);
+    if (!r.ok) {
+      var t = await r.text().catch(function () { return ''; });
+      throw new Error('nightly proxy returned ' + r.status + (t ? ': ' + t.slice(0, 160) : ''));
+    }
     return await r.arrayBuffer();
   }
 

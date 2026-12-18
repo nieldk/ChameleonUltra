@@ -208,14 +208,11 @@ async function serveFirmware(model, env) {
   try {
     const prefix = model === "lite" ? "lite" : "ultra";
     const asset = prefix + "-dfu-app.zip";
-    const ghHdr = { "User-Agent": "phreakbyte-fw-proxy" };
-    const rels = await (await fetch(
-      "https://api.github.com/repos/nieldk/ChameleonUltra/releases",
-      { headers: { ...ghHdr, Accept: "application/vnd.github+json" } })).json();
-    const rel = (rels || []).find((r) => r.tag_name === "nightly") || (rels || [])[0];
-    const a = rel && (rel.assets || []).find((x) => x.name === asset);
-    if (!a) return new Response("asset not found: " + asset, { status: 404, headers: cors });
-    const bin = await fetch(a.url, { headers: { ...ghHdr, Accept: "application/octet-stream" } });
+    // Fetch the stable nightly asset URL directly (server-side follows the
+    // redirect to the signed blob). Avoids the api.github.com unauthenticated
+    // rate limit (60/hr per IP) that was returning 500s.
+    const url = "https://github.com/nieldk/ChameleonUltra/releases/download/nightly/" + asset;
+    const bin = await fetch(url, { headers: { "User-Agent": "phreakbyte-fw-proxy" } });
     if (!bin.ok) return new Response("asset fetch failed: " + bin.status, { status: 502, headers: cors });
     return new Response(bin.body, {
       headers: { ...cors, "Content-Type": "application/zip",
