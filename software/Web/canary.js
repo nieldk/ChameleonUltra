@@ -255,7 +255,7 @@ async function connect(){
   try{
     if(!device){
       device=await navigator.bluetooth.requestDevice({
-        filters:[{namePrefix:"Chameleon"},{services:[NUS]}], optionalServices:[NUS]});
+        filters:[{namePrefix:"Chameleon"},{services:[NUS]}], optionalServices:[NUS, 0xfe59]});
       device.addEventListener("gattserverdisconnected", onDrop);
     }
     wantConn=true;

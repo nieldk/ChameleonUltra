@@ -79,15 +79,7 @@
   function okResp(r, op) { return r && r.length >= 3 && r[0] === OP.RESPONSE && r[1] === op && r[2] === RES_OK; }
 
   // ---- Web Bluetooth transport -------------------------------------------
-  async function bleConnect(log) {
-    if (!navigator.bluetooth) throw new Error('Web Bluetooth not available (use Chrome/Edge, or Bluefy on iOS)');
-    log('Select the device advertising in DFU mode (CU / CL)…');
-    var dev = await navigator.bluetooth.requestDevice({
-      filters: [{ namePrefix: 'CU' }, { namePrefix: 'CL' }, { services: [DFU_SVC] }],
-      optionalServices: [DFU_SVC]
-    });
-    var server = await dev.gatt.connect();
-    var svc = await server.getPrimaryService(DFU_SVC);
+  async function bleTransport(dev, svc, log) {
     var cp = await svc.getCharacteristic(CP_UUID);
     var pk = await svc.getCharacteristic(PK_UUID);
     var waiter = null;
@@ -120,6 +112,33 @@
       async close() { try { await cp.stopNotifications(); } catch (e) {} try { dev.gatt.disconnect(); } catch (e) {} }
     };
   }
+  // Fresh pick (two-click fallback): user selects the CU/CL DFU advertiser.
+  async function bleConnect(log) {
+    if (!navigator.bluetooth) throw new Error('Web Bluetooth not available (use Chrome/Edge, or Bluefy on iOS)');
+    log('Select the device advertising in DFU mode (CU / CL)…');
+    var dev = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'CU' }, { namePrefix: 'CL' }, { services: [DFU_SVC] }],
+      optionalServices: [DFU_SVC]
+    });
+    var svc = await (await dev.gatt.connect()).getPrimaryService(DFU_SVC);
+    return bleTransport(dev, svc, log);
+  }
+  // One-click: reuse the already-granted device object (the app connection), which
+  // works without a new picker IF the bootloader keeps the same BLE address and
+  // DFU_SVC was in that device's optionalServices. Returns null if it never shows.
+  async function bleReuse(dev, log) {
+    if (!dev || !dev.gatt) return null;
+    log('Reconnecting to the device in DFU mode…');
+    var svc = null;
+    for (var i = 0; i < 30 && !svc; i++) {
+      try {
+        if (!dev.gatt.connected) await dev.gatt.connect();
+        svc = await dev.gatt.getPrimaryService(DFU_SVC);
+      } catch (e) { svc = null; await sleep(1000); }
+    }
+    if (!svc) return null;
+    return bleTransport(dev, svc, log);
+  }
 
   // ---- Web Serial transport (SLIP) ---------------------------------------
   var SLIP_END = 0xC0, SLIP_ESC = 0xDB, SLIP_ESC_END = 0xDC, SLIP_ESC_ESC = 0xDD;
@@ -138,6 +157,19 @@
     if (!('serial' in navigator)) throw new Error('Web Serial not available (use desktop Chrome/Edge)');
     log('Select the bootloader serial port…');
     var port = await navigator.serial.requestPort();
+    return serialTransportFromPort(port, log);
+  }
+  // One-click: reuse an already-granted port (opens without a picker). Returns
+  // null if none opens — e.g. the bootloader re-enumerated as a new device.
+  async function serialReuse(log) {
+    if (!('serial' in navigator)) return null;
+    var ports = await navigator.serial.getPorts();
+    for (var i = ports.length - 1; i >= 0; i--) {
+      try { return await serialTransportFromPort(ports[i], log); } catch (e) {}
+    }
+    return null;
+  }
+  async function serialTransportFromPort(port, log) {
     await port.open({ baudRate: 115200 });
     var writer = port.writable.getWriter();
     var reader = port.readable.getReader();
@@ -265,7 +297,9 @@
     parseDfuZip: parseDfuZip,
     fetchNightly: fetchNightly,
     bleConnect: bleConnect,
+    bleReuse: bleReuse,
     serialConnect: serialConnect,
+    serialReuse: serialReuse,
     runDfu: runDfu
   };
 })(window);

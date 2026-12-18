@@ -500,7 +500,7 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
 
     <h2><span class="sec-num">D6</span>Firmware flash <button class="ghost" style="visibility:hidden">·</button></h2>
     <div class="block">
-      <div class="det">Flash Phreakbyte firmware over DFU, here. Step 1 loads the image and reboots the device into the bootloader; step 2 reconnects to the bootloader — you pick the <b>CU/CL</b> device (BLE) or its serial port (USB) — and writes it. Keep the device powered. Needs Chrome/Edge (BLE or USB), or Bluefy on iOS for BLE.</div>
+      <div class="det">Flash Phreakbyte firmware over DFU, here. <b>Load &amp; flash</b> loads the image, reboots into the bootloader, and reconnects to it automatically — no device picker. Only if the bootloader can't be reached automatically does the second button let you pick the <b>CU/CL</b> device (BLE) or its serial port (USB). Keep the device powered. Needs Chrome/Edge (BLE or USB), or Bluefy on iOS for BLE.</div>
       <div class="row">
         <label class="cfgf">Source
           <select id="f_src"><option value="nightly">Latest nightly</option><option value="upload">Upload .zip</option></select>
@@ -511,8 +511,8 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
         </label>
       </div>
       <div class="ctl" style="margin-top:10px">
-        <button class="small" id="f_prep">1 · Load &amp; enter bootloader</button>
-        <button class="small" id="f_flash" disabled>2 · Select device &amp; flash</button>
+        <button class="small" id="f_prep">Load &amp; flash</button>
+        <button class="small" id="f_flash" disabled>Pick device &amp; flash (if needed)</button>
       </div>
       <div class="row" style="margin-top:8px"><progress id="f_prog" value="0" max="100" style="width:100%"></progress></div>
       <div class="result" id="f_result"></div>
