@@ -112,31 +112,24 @@
       async close() { try { await cp.stopNotifications(); } catch (e) {} try { dev.gatt.disconnect(); } catch (e) {} }
     };
   }
-  // Fresh pick (two-click fallback): user selects the CU/CL DFU advertiser.
+  // The bootloader advertises as CU-<hex>/CL-<hex> at the app address + 1 — a new
+  // device, so the browser grants it via its chooser (requestDevice). Call this
+  // inside the flash click's user-activation window.
   async function bleConnect(log) {
     if (!navigator.bluetooth) throw new Error('Web Bluetooth not available (use Chrome/Edge, or Bluefy on iOS)');
-    log('Select the device advertising in DFU mode (CU / CL)…');
+    log('Choose the device in DFU mode (CU-… / CL-…)…');
     var dev = await navigator.bluetooth.requestDevice({
-      filters: [{ namePrefix: 'CU' }, { namePrefix: 'CL' }, { services: [DFU_SVC] }],
+      filters: [{ namePrefix: 'CU-' }, { namePrefix: 'CL-' }, { services: [DFU_SVC] }],
       optionalServices: [DFU_SVC]
     });
-    var svc = await (await dev.gatt.connect()).getPrimaryService(DFU_SVC);
-    return bleTransport(dev, svc, log);
-  }
-  // One-click: reuse the already-granted device object (the app connection), which
-  // works without a new picker IF the bootloader keeps the same BLE address and
-  // DFU_SVC was in that device's optionalServices. Returns null if it never shows.
-  async function bleReuse(dev, log) {
-    if (!dev || !dev.gatt) return null;
-    log('Reconnecting to the device in DFU mode…');
     var svc = null;
-    for (var i = 0; i < 30 && !svc; i++) {
+    for (var i = 0; i < 50 && !svc; i++) {
       try {
         if (!dev.gatt.connected) await dev.gatt.connect();
         svc = await dev.gatt.getPrimaryService(DFU_SVC);
-      } catch (e) { svc = null; await sleep(1000); }
+      } catch (e) { svc = null; await sleep(200); }
     }
-    if (!svc) return null;
+    if (!svc) throw new Error('could not open the DFU service on the chosen device');
     return bleTransport(dev, svc, log);
   }
 
@@ -163,9 +156,12 @@
   // null if none opens — e.g. the bootloader re-enumerated as a new device.
   async function serialReuse(log) {
     if (!('serial' in navigator)) return null;
-    var ports = await navigator.serial.getPorts();
-    for (var i = ports.length - 1; i >= 0; i--) {
-      try { return await serialTransportFromPort(ports[i], log); } catch (e) {}
+    for (var attempt = 0; attempt < 16; attempt++) {         // ~8s for the DFU port to appear
+      var ports = await navigator.serial.getPorts();
+      for (var i = ports.length - 1; i >= 0; i--) {
+        try { return await serialTransportFromPort(ports[i], log); } catch (e) {}
+      }
+      await sleep(500);
     }
     return null;
   }
@@ -297,7 +293,6 @@
     parseDfuZip: parseDfuZip,
     fetchNightly: fetchNightly,
     bleConnect: bleConnect,
-    bleReuse: bleReuse,
     serialConnect: serialConnect,
     serialReuse: serialReuse,
     runDfu: runDfu

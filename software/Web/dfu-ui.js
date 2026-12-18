@@ -1,13 +1,14 @@
 /* dfu-ui.js — wires the Firmware-flash panel to dfu.js.
- * Uses canary.js globals (request, connected, device, usbPort, wantConn) and
- * fullcmd.js's CU map. One-click where possible: after ENTER_BOOTLOADER it
- * reuses the already-granted BLE device (or an already-granted serial port) so
- * no device picker is needed. Falls back to a manual picker (step 2) only if
- * the device re-advertises somewhere this page can't reach without a gesture.
+ * Uses canary.js globals (request, connected, wantConn) and fullcmd.js's CU map.
+ * One Flash button: enter the bootloader, then grab the DFU device inside the
+ * same click (BLE chooser for the CU-/CL- advertiser, or an already-granted USB
+ * port), then load firmware and flash. The chooser is the browser's permission
+ * ask; it must fire within the click's user-activation window, so firmware is
+ * loaded AFTER the device is connected, not before.
  */
 (function () {
   'use strict';
-  var fwBytes = null, model = 0, bleDev = null;
+  var model = 0;
   function $id(id) { return document.getElementById(id); }
   function log(msg) { var el = $id('f_log'); if (el) { el.textContent += msg + '\n'; el.scrollTop = el.scrollHeight; } }
   function result(msg, cls) { var el = $id('f_result'); if (el) { el.textContent = msg; el.className = 'result' + (cls ? ' ' + cls : ''); } }
@@ -26,59 +27,46 @@
     return 'https://phreakbyte-rsess-relay.phreakbyte.workers.dev';
   }
 
-  async function flashWith(t) {
-    var img = await DFU.parseDfuZip(fwBytes);
-    result('Flashing — do not disconnect…', '');
+  async function loadFirmware() {
+    if (src.value === 'upload') {
+      if (!file.files || !file.files[0]) throw new Error('choose a .zip first');
+      log('Reading ' + file.files[0].name + '…');
+      return await file.files[0].arrayBuffer();
+    }
+    try { model = (await request(CU.GET_DEVICE_MODEL)).data[0]; } catch (e) { model = 0; }
+    log('Fetching latest nightly (' + (model === 1 ? 'lite' : 'ultra') + ') via proxy…');
+    return await DFU.fetchNightly(model, fwProxyBase());
+  }
+
+  $id('f_flash').addEventListener('click', async function () {
+    var btn = this; btn.disabled = true;
+    var t = null;
     try {
+      result('', ''); $id('f_log').textContent = ''; $id('f_prog').value = 0;
+      if (typeof connected === 'function' && !connected()) throw new Error('connect to the device first');
+      if (src.value === 'upload' && (!file.files || !file.files[0])) throw new Error('choose a .zip first');
+      var tp = $id('f_tp').value;
+
+      // Enter the bootloader and immediately claim the DFU device, so the BLE
+      // chooser / USB port request happen while the click is still "active".
+      try { wantConn = false; } catch (e) {}
+      log('Entering bootloader…');
+      await Promise.race([request(CU.ENTER_BOOTLOADER).catch(function () {}), sleep(1500)]);
+
+      if (tp === 'serial') t = await DFU.serialReuse(log) || await DFU.serialConnect(log);
+      else                 t = await DFU.bleConnect(log);   // chooser for CU-… / CL-…
+
+      log('Loading firmware…');
+      var img = await DFU.parseDfuZip(await loadFirmware());
+      result('Flashing — do not disconnect…', '');
       await DFU.runDfu(t, img.init, img.fw, function (p) { $id('f_prog').value = p; }, log);
       result('Done — device rebooting into the new firmware. Reconnect when it is back.', 'ok');
       log('Done.');
-    } finally { try { await t.close(); } catch (e) {} }
-  }
-
-  // Step 1 — load the image, reboot into the bootloader, and (one-click) reuse
-  // the current connection to flash. Only enables step 2 if that reuse fails.
-  $id('f_prep').addEventListener('click', async function () {
-    try {
-      result('', ''); $id('f_log').textContent = ''; $id('f_prog').value = 0;
-      $id('f_flash').disabled = true; fwBytes = null;
-      if (typeof connected === 'function' && !connected()) throw new Error('connect to the device first');
-      var tp = $id('f_tp').value;
-      bleDev = (tp === 'ble' && typeof device !== 'undefined') ? device : null;
-
-      if (src.value === 'upload') {
-        if (!file.files || !file.files[0]) throw new Error('choose a .zip first');
-        log('Reading ' + file.files[0].name + '…');
-        fwBytes = await file.files[0].arrayBuffer();
-      } else {
-        try { model = (await request(CU.GET_DEVICE_MODEL)).data[0]; } catch (e) { model = 0; }
-        log('Fetching latest nightly (' + (model === 1 ? 'lite' : 'ultra') + ') via proxy…');
-        fwBytes = await DFU.fetchNightly(model, fwProxyBase());
-      }
-      await DFU.parseDfuZip(fwBytes);                          // validate before rebooting
-      log('Firmware ready (' + fwBytes.byteLength + ' bytes). Entering bootloader…');
-      try { wantConn = false; } catch (e) {}                   // stop canary fighting for the link
-      try { await request(CU.ENTER_BOOTLOADER); } catch (e) {} // device drops the link entering DFU
-      await sleep(2500);                                       // let it reboot and re-advertise
-
-      var t = (tp === 'serial') ? await DFU.serialReuse(log) : await DFU.bleReuse(bleDev, log);
-      if (t) { await flashWith(t); return; }                   // one-click path done
-
-      log('Could not auto-reconnect — pick the device with step 2.');
-      result('Device is in the bootloader. Click step 2 to select it and flash.', 'ok');
-      $id('f_flash').disabled = false;
-    } catch (e) { result('Failed: ' + e.message, 'err'); log('ERROR ' + e.message); }
-  });
-
-  // Step 2 — manual picker fallback (fresh user gesture).
-  $id('f_flash').addEventListener('click', async function () {
-    if (!fwBytes) { result('Run step 1 first.', 'err'); return; }
-    var btn = this; btn.disabled = true;
-    try {
-      var tp = $id('f_tp').value;
-      var t = (tp === 'serial') ? await DFU.serialConnect(log) : await DFU.bleConnect(log);
-      await flashWith(t);
-    } catch (e) { result('Flash failed: ' + e.message, 'err'); log('ERROR ' + e.message); }
-    finally { btn.disabled = false; }
+    } catch (e) {
+      result('Flash failed: ' + e.message, 'err'); log('ERROR ' + e.message);
+    } finally {
+      if (t) { try { await t.close(); } catch (e) {} }
+      btn.disabled = false;
+    }
   });
 })();
