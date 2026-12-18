@@ -199,8 +199,10 @@ export class RsessRoom extends DurableObject {
 // CORS on release-asset bytes, so a browser cannot fetch them cross-origin; the
 // Worker fetches them server-side and re-serves with Access-Control-Allow-Origin.
 async function serveFirmware(model, env) {
+  // Public firmware, no credentials -> allow any origin (the page may be served
+  // from a different host than the relay's ALLOWED_ORIGIN).
   const cors = {
-    "Access-Control-Allow-Origin": env && env.ALLOWED_ORIGIN ? env.ALLOWED_ORIGIN : "*",
+    "Access-Control-Allow-Origin": "*",
     "Cache-Control": "no-store",
   };
   try {
