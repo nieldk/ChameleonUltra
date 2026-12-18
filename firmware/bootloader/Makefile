@@ -111,7 +111,6 @@ SRC_FILES += \
   $(PROJ_DIR)/bl_info.c \
   $(PROJ_DIR)/app_verify.c \
   $(PROJ_DIR)/bl_recovery.c \
-  $(PROJ_DIR)/bl_egg.c \
   $(SDK_ROOT)/components/libraries/bootloader/serial_dfu/nrf_dfu_serial.c \
   $(SDK_ROOT)/components/libraries/bootloader/serial_dfu/nrf_dfu_serial_usb.c \
   $(SDK_ROOT)/components/libraries/bootloader/ble_dfu/nrf_dfu_ble.c \
