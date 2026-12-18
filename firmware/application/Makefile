@@ -17,6 +17,41 @@ $(OUTPUT_DIRECTORY)/application.out: \
 # ---------------------------------------------------------------------------
 -include ../standalone_modes.mk
 
+# ---------------------------------------------------------------------------
+# Family bundles. Set a *_SUITE=1 to turn on a coherent group of standalone
+# modes in one flag; each member is still individually overridable on the
+# command line (CLI > suite > default-off), because this block sets members
+# with ?= and runs before the per-flag defaults below. Bundles only group the
+# toggleable standalone modes -- the HF14A core, EMV, DESFire and the LF
+# protocols are always compiled (see standalone-modes.md for the budget).
+# ---------------------------------------------------------------------------
+HF14A_SUITE   ?= 0   # MIFARE/14A standalone modes
+HF14B_SUITE   ?= 0   # ISO14443-B: 14b scan + ST25TB emulation
+WIRELESS_SUITE ?= 0  # 2.4GHz timeslot RX: ESB + Zigbee + spectrum
+
+ifeq ($(strip $(HF14A_SUITE)),1)
+STANDALONE_AUTHTRACE       ?= 1
+STANDALONE_EMUL_TRACE      ?= 1
+STANDALONE_HF14A_TAP_SNIFF ?= 1
+STANDALONE_READ_REPLAY     ?= 1
+STANDALONE_AUTOCLONE       ?= 1
+STANDALONE_DICT_CHECK      ?= 1
+STANDALONE_NFC_CANARY      ?= 1
+STANDALONE_SLOT_CYCLE      ?= 1
+endif
+
+ifeq ($(strip $(HF14B_SUITE)),1)
+ENABLE_HF14B_SCAN     ?= 1
+ENABLE_ST25TB_EMULATE ?= 1
+endif
+
+ifeq ($(strip $(WIRELESS_SUITE)),1)
+STANDALONE_ESB         ?= 1
+STANDALONE_ESB_PROMISC ?= 1
+STANDALONE_ZIGBEE      ?= 1
+STANDALONE_SPECTRUM    ?= 1
+endif
+
 STANDALONE_AUTHTRACE       ?= 0   # disabled by default
 STANDALONE_SLOT_CYCLE      ?= 0   # disabled by default
 STANDALONE_AUTOCLONE       ?= 0   # disabled by default

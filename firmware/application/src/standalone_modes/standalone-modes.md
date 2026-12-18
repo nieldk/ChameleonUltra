@@ -17,6 +17,44 @@ for the build flags and `../../../standalone_modes.mk.sample` for a
 persistent per-build config, or ask whoever built your firmware which
 modes they included.
 
+## Build options: bundles & presets
+
+Modes are off by default and chosen per build — on the command line, or in a
+persistent `standalone_modes.mk` (copy `standalone_modes.mk.sample`). Related
+modes can be enabled together with a **family bundle**; a single-mode override
+still wins (precedence: command line > bundle > default-off):
+
+- `HF14A_SUITE=1` — authtrace, emultrace, hf14a-tap-sniff, read_replay, autoclone, dict-check, nfc-canary, slot-cycle
+- `HF14B_SUITE=1` — `ENABLE_HF14B_SCAN` + `ENABLE_ST25TB_EMULATE`
+- `WIRELESS_SUITE=1` — esb, esb-promisc, zigbee, spectrum
+
+### Always compiled
+
+The HF14A core, EMV, DESFire (including MIFARE Plus SL3, which reuses the
+DESFire crypto) and all LF protocols are built unconditionally — the baseline
+the presets add to, not toggles. The ceilings are the 561152 B app flash
+region and the RAM gap between the heap and the 8 KB stack.
+
+### Presets (measured, arm-none-eabi-gcc 13, Ultra)
+
+| preset | flags | flash free | RAM free |
+|---|---|---|---|
+| rfid-pentest | `HF14A_SUITE=1` | ~20.6 KB | ~41.6 KB |
+| wireless | `WIRELESS_SUITE=1` | ~19.5 KB | ~39.6 KB |
+| debug | `ENABLE_ST25TB_EMULATE=1 STANDALONE_GDB_GATEWAY=1 ENABLE_HF14B_SCAN=0` | ~9.4 KB | ~32.0 KB |
+
+"Free" is headroom left; a different toolchain version shifts these a little.
+
+### Compatibility
+
+- `STANDALONE_USB_NET` and `STANDALONE_ACR122U` both swap the USB stack to
+  TinyUSB and are mutually exclusive; USB_NET also needs `fetch_usbnet_deps.sh`.
+- `ENABLE_ST25TB_EMULATE` no longer requires `ENABLE_HF14B_SCAN`: the ISO15693
+  CRC is inlined, so you can drop the 14B scan reader to free flash and keep
+  ST25TB emulation (you lose only `hf 14b scan` / `hf st25tb scan`).
+- ST25TB emulation + `STANDALONE_GDB_GATEWAY` + `STANDALONE_USB_NET` together
+  overflow flash; pick two.
+
 ## How every mode works (the pattern)
 
 1. **Select** the mode: `standalone set-mode <name>`
