@@ -158,6 +158,35 @@ def _wrap_text(text: str, width: int) -> list:
     return lines or ['']
 
 
+def _hard_break(word: str, width: int) -> list:
+    """Split a single token (no spaces) into pieces of at most `width` visible
+    columns, never cutting inside an ANSI escape and re-applying the last color
+    code on each following piece. For tokens that have no break point of their
+    own -- hex dumps, long IDs -- so they can't overflow the box and get chopped
+    at the terminal edge."""
+    if width < 1:
+        width = 1
+    pieces, cur, vis, active, i, n = [], '', 0, '', 0, len(word)
+    while i < n:
+        m = _ANSI_RE.match(word, i)
+        if m:
+            cur += m.group(0)
+            active = m.group(0)
+            i = m.end()
+            continue
+        if vis >= width:
+            pieces.append(cur)
+            cur = active + word[i]
+            vis = 1
+        else:
+            cur += word[i]
+            vis += 1
+        i += 1
+    if _vlen(cur) > 0 or not pieces:
+        pieces.append(cur)
+    return pieces
+
+
 def _wrap_ansi(line: str, width: int) -> list:
     """Generic word-wrap for a single display line that may contain ANSI
     color codes. Used as _box()'s fallback for any line a caller did not
@@ -165,7 +194,9 @@ def _wrap_ansi(line: str, width: int) -> list:
     raw (uncolored-stripped) string on literal spaces keeps each code
     attached to whichever word it was already touching. Whatever color was
     still open at a break is re-applied at the start of the next line, so a
-    span that happens to straddle the wrap point doesn't look reset."""
+    span that happens to straddle the wrap point doesn't look reset. A single
+    token wider than `width` (hex dump, long ID) is hard-split so it never
+    overflows the box."""
     words = line.split(' ')
     out_lines = []
     cur_words = []
@@ -173,6 +204,18 @@ def _wrap_ansi(line: str, width: int) -> list:
     active = ''
     for w in words:
         wlen = _vlen(w)
+        if wlen > width:
+            # No break point in this token: flush the pending line, then
+            # hard-split it at the column width.
+            if cur_words:
+                out_lines.append(' '.join(cur_words))
+                cur_words = []
+                cur_vlen = 0
+            out_lines.extend(_hard_break(active + w if active else w, width))
+            codes = _ANSI_RE.findall(w)
+            if codes:
+                active = codes[-1]
+            continue
         piece_len = wlen + (1 if cur_words else 0)
         if cur_words and cur_vlen + piece_len > width:
             out_lines.append(' '.join(cur_words))
