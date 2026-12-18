@@ -550,6 +550,9 @@ ifeq ($(strip $(ENABLE_HF14B_SCAN)),1)
     $(PROJ_DIR)/rfid/reader/hf/nfcb_reader.c \
     $(PROJ_DIR)/rfid/reader/hf/st25tb_reader.c \
     $(PROJ_DIR)/rfid/reader/hf/cts_reader.c
+endif
+# ST25TB emulation shares only the ISO15693 CRC (now inlined), not the 14B
+# reader, so it builds independently of ENABLE_HF14B_SCAN.
 ifeq ($(strip $(ENABLE_ST25TB_EMULATE)),1)
   SRC_FILES +=\
     $(PROJ_DIR)/rfid/st25tb/model.c \
@@ -557,7 +560,6 @@ ifeq ($(strip $(ENABLE_ST25TB_EMULATE)),1)
     $(PROJ_DIR)/rfid/nfctag/hf/nfc_st25tb.c \
     $(PROJ_DIR)/rfid/nfctag/hf/nfc_st25tb_radio.c \
     $(PROJ_DIR)/utils/rf_timeslot.c
-endif
 endif
 # Append reader module source code to compile list.
   SRC_FILES +=\

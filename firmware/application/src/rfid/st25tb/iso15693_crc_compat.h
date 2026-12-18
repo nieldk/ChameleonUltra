@@ -7,12 +7,19 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-#include "nfcb_decode.h"
 
 #define ISO15693_CRC_SIZE 2u
 
+/* CRC-16/X-25, identical to nfcb_crc_b(). Inlined so ST25TB emulation needs
+ * none of the ISO14443-B reader source (builds with ENABLE_HF14B_SCAN=0). */
 static inline uint16_t iso15693_crc16(const uint8_t *data, uint16_t len) {
-    return nfcb_crc_b(data, len);
+    uint16_t crc = 0xffff;
+    while (len--) {
+        crc ^= *data++;
+        for (unsigned i = 0; i < 8; i++)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0x8408 : 0);
+    }
+    return (uint16_t)~crc;
 }
 
 static inline void iso15693_append_crc(uint8_t *data, uint16_t len) {
