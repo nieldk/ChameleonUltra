@@ -498,7 +498,28 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
       <div class="result" id="d_pwrResult"></div>
     </div>
 
-    <h2><span class="sec-num">D6</span>Button actions &amp; pairing requirement</h2>
+    <h2><span class="sec-num">D6</span>Firmware flash <button class="ghost" style="visibility:hidden">·</button></h2>
+    <div class="block">
+      <div class="det">Flash Phreakbyte firmware over DFU, here. Step 1 loads the image and reboots the device into the bootloader; step 2 reconnects to the bootloader — you pick the <b>CU/CL</b> device (BLE) or its serial port (USB) — and writes it. Keep the device powered. Needs Chrome/Edge (BLE or USB), or Bluefy on iOS for BLE.</div>
+      <div class="row">
+        <label class="cfgf">Source
+          <select id="f_src"><option value="nightly">Latest nightly</option><option value="upload">Upload .zip</option></select>
+        </label>
+        <input type="file" id="f_file" accept=".zip" hidden>
+        <label class="cfgf">Transport
+          <select id="f_tp"><option value="ble">Bluetooth (BLE)</option><option value="serial">USB (serial)</option></select>
+        </label>
+      </div>
+      <div class="ctl" style="margin-top:10px">
+        <button class="small" id="f_prep">1 · Load &amp; enter bootloader</button>
+        <button class="small" id="f_flash" disabled>2 · Select device &amp; flash</button>
+      </div>
+      <div class="row" style="margin-top:8px"><progress id="f_prog" value="0" max="100" style="width:100%"></progress></div>
+      <div class="result" id="f_result"></div>
+      <pre id="f_log" class="det" style="max-height:160px;overflow:auto;white-space:pre-wrap"></pre>
+    </div>
+
+    <h2><span class="sec-num">D7</span>Button actions &amp; pairing requirement</h2>
     <div class="block">
       <div class="row">
         <label class="cfgf">Button<select id="d_btnSel"><option value="A">A</option><option value="B">B</option></select></label>
@@ -527,7 +548,7 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
       <div class="result" id="d_btnResult"></div>
     </div>
 
-    <h2><span class="sec-num">D7</span>Debug log</h2>
+    <h2><span class="sec-num">D8</span>Debug log</h2>
     <div class="block">
       <div class="ctl">
         <button class="ghost small" id="d_logstatus">Get log status</button>
@@ -549,7 +570,7 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
       <pre id="d_logText" style="display:none;max-height:320px;overflow-y:auto"></pre>
     </div>
 
-    <h2><span class="sec-num">D8</span>Flash diagnostics</h2>
+    <h2><span class="sec-num">D9</span>Flash diagnostics</h2>
     <div class="block">
       <div class="ctl">
         <button class="ghost small" id="d_blinfo">Bootloader info (BL_INFO)</button>
@@ -1405,8 +1426,10 @@ AABBCCDDEEFF</textarea></label>
 <script src="plot.js?v=1"></script>
 <script src="logic.js?v=1"></script>
 <script src="shellspec.js?v=1"></script>
+<script src="dfu.js?v=1"></script>
 <script src="fullcmd.js?v=28"></script>
 <script src="logic_tab.js?v=1"></script>
 <script src="terminal.js?v=26"></script>
+<script src="dfu-ui.js?v=1"></script>
 </body>
 </html>
