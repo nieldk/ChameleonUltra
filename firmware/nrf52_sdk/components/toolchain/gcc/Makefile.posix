@@ -9,6 +9,9 @@ GNU_PREFIX ?= arm-none-eabi
 # Resolved path to <prefix>-gcc on PATH, if any (empty when not found).
 _GNU_GCC := $(shell command -v $(GNU_PREFIX)-gcc 2>/dev/null)
 
+# Where GNU_INSTALL_ROOT came from: PATH (auto), or command line/environment/file.
+_GNU_ROOT_SRC := $(if $(filter undefined,$(origin GNU_INSTALL_ROOT)),PATH,$(origin GNU_INSTALL_ROOT))
+
 ifeq ($(origin GNU_INSTALL_ROOT),undefined)
   ifneq ($(_GNU_GCC),)
     GNU_INSTALL_ROOT := $(dir $(_GNU_GCC))
@@ -17,10 +20,26 @@ ifeq ($(origin GNU_INSTALL_ROOT),undefined)
   endif
 endif
 
+_GNU_VER_SET := $(origin GNU_VERSION)
+
 ifeq ($(origin GNU_VERSION),undefined)
   ifneq ($(_GNU_GCC),)
     GNU_VERSION := $(shell "$(_GNU_GCC)" -dumpversion)
   else
     GNU_VERSION := 9.3.1
+  endif
+endif
+
+# Report the compiler this build uses, once per make run, so a wrong pick
+# (system or Homebrew copy instead of the intended one) is visible.
+_GNU_CC      := $(GNU_INSTALL_ROOT)$(GNU_PREFIX)-gcc
+_GNU_CC_VER  := $(shell "$(_GNU_CC)" -dumpversion 2>/dev/null)
+_GNU_CC_DESC := $(shell "$(_GNU_CC)" --version 2>/dev/null | head -n 1)
+$(info Toolchain: $(_GNU_CC) [$(if $(_GNU_CC_DESC),$(_GNU_CC_DESC),NOT FOUND)] root from $(_GNU_ROOT_SRC), GNU_VERSION=$(GNU_VERSION))
+ifneq ($(_GNU_VER_SET),undefined)
+  ifneq ($(_GNU_CC_VER),)
+    ifeq ($(filter $(GNU_VERSION)%,$(_GNU_CC_VER)),)
+      $(warning GNU_VERSION=$(GNU_VERSION) does not match the compiler ($(_GNU_CC_VER)))
+    endif
   endif
 endif
