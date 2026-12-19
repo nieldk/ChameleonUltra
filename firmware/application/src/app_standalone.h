@@ -69,6 +69,7 @@ typedef enum {
     STANDALONE_MODE_ESB_PRX     = 0x13,  /* emulate a Unifying receiver: RX + decrypt keystrokes (test peer) */
     STANDALONE_MODE_ZB_TX       = 0x14,  /* transmit a raw 802.15.4 frame (e.g. a NWK Leave to force re-pair) */
     STANDALONE_MODE_ACR122U     = 0x15,  /* emulate an ACS ACR122U PC/SC MIFARE reader over USB CCID */
+    STANDALONE_MODE_USB_MSC     = 0x16,  /* read-only USB drive with the stored results (MODExx.BIN) */
 
     STANDALONE_MODE__COUNT              /* sentinel - keep last */
 } standalone_mode_t;
@@ -199,6 +200,7 @@ extern const standalone_mode_iface_t mode_nfc_canary_iface;    /* NFCT only, wor
 
 extern const standalone_mode_iface_t mode_gdb_gateway_iface;   /* USB GDB gateway, no RF/reader */
 extern const standalone_mode_iface_t mode_u2f_iface;           /* FIDO U2F over NFC, NFCT only */
+extern const standalone_mode_iface_t mode_usb_msc_iface;       /* USB data drive, no RF */
 extern const standalone_mode_iface_t mode_usb_net_iface;       /* USB Ethernet + TCP CLI link, no RF */
 extern const standalone_mode_iface_t mode_zigbee_iface;        /* passive 802.15.4 RX via SoftDevice timeslots */
 extern const standalone_mode_iface_t mode_spectrum_iface;      /* one-shot 2.4 GHz ISM energy-detect sweep */

@@ -7901,6 +7901,7 @@ class StandaloneConfig(DeviceRequiredUnit):
         standalone config usb-net --port 19999
         standalone config usb-net --gateway on
         standalone config usb-net --auto on --class rndis
+        standalone config usb-msc --auto on
         standalone config zigbee --channel 15
         standalone config zigbee --channels 15,20,25
         standalone config zigbee --channels 15,20-23 --dwell 1000
@@ -7941,7 +7942,7 @@ class StandaloneConfig(DeviceRequiredUnit):
         parser.add_argument('--gateway', choices=['on', 'off'], default=None,
                             help='[usb-net] DHCP offers the CU as default gateway (default off)')
         parser.add_argument('--auto', choices=['on', 'off'], default=None,
-                            help='[usb-net] keep USB Ethernet on whenever USB is attached, beside any other mode')
+                            help='[usb-net/usb-msc] keep it on whenever USB is attached, beside any other mode')
         parser.add_argument('--class', dest='net_class', choices=['ecm', 'rndis', 'default'], default=None,
                             help='[usb-net] host class: ecm (Linux, macOS), rndis (Windows), default = build default')
         parser.add_argument('--channel', type=int, default=None,
@@ -8368,6 +8369,24 @@ class StandaloneConfig(DeviceRequiredUnit):
                     print(line)
             else:
                 print(color_string((CY, "no persisted config — port 18888, gateway off, auto off, class = build default")))
+            return
+
+        if mode == StandaloneMode.USB_MSC:
+            if any(v is not None for v in (args.block, args.key_type, args.key, args.timeout,
+                                           args.port, args.gateway, args.net_class)):
+                print(color_string((CR, "usb-msc config uses only --auto")))
+                return
+            blob = self.cmd.standalone_get_config(mode)
+            flags = blob[1] if blob and len(blob) >= 2 and blob[0] == 1 else 0
+            if args.auto is not None:
+                flags = (flags | 1) if args.auto == 'on' else (flags & ~1)
+                resp = self.cmd.standalone_set_config(mode, struct.pack('<BB', 1, flags))
+                if resp.status == Status.SUCCESS:
+                    print(color_string((CG, f"usb-msc auto {args.auto}; applies on the next USB attach")))
+                else:
+                    print(color_string((CR, f"set-config failed: status={resp.status}")))
+                return
+            print(f"auto: {'on' if flags & 1 else 'off'}")
             return
 
         if mode == StandaloneMode.READ_REPLAY:

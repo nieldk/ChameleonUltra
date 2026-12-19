@@ -46,6 +46,7 @@ NRF_LOG_MODULE_REGISTER();
 #endif
 #include "rfid/nfctag/lf/interactive/lf_ia_hitag2.h"
 #include "usb_main.h"
+#include "usb_msc_data.h"
 #include "rgb_marquee.h"
 #include "tag_persistence.h"
 #include "settings.h"
@@ -1304,6 +1305,7 @@ int main(void) {
     rgb_marquee_init();       // Light effect initialization
     app_standalone_init();    // Standalone (host-less) mode subsystem
     usbnet_boot();            // usb_net: apply stored config before USB enumerates
+    usb_msc_data_boot();      // usb_msc: attach the data drive if configured
     BOOT_STEP("standalone");
 
     ble_passkey_init();       // init ble connect key.

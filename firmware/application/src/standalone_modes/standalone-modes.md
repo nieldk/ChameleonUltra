@@ -49,6 +49,9 @@ region and the RAM gap between the heap and the 8 KB stack.
 
 - `STANDALONE_USB_NET` and `STANDALONE_ACR122U` both swap the USB stack to
   TinyUSB and are mutually exclusive; USB_NET also needs `fetch_usbnet_deps.sh`.
+- `USB_MSC_DATA` needs the nRF SDK USB stack, so it cannot be built with
+  `STANDALONE_USB_NET` or `STANDALONE_ACR122U`. It costs about 13 KB flash and
+  5 KB RAM; `HF14A_SUITE` still fits with it, `HF14A_SUITE` + `WIRELESS_SUITE` does not.
 - `ENABLE_ST25TB_EMULATE` no longer requires `ENABLE_HF14B_SCAN`: the ISO15693
   CRC is inlined, so you can drop the 14B scan reader to free flash and keep
   ST25TB emulation (you lose only `hf 14b scan` / `hf st25tb scan`).
@@ -715,6 +718,21 @@ passthrough layer haven't been exercised live yet -- treat those two as
 bring-up until reported otherwise.
 
 ---
+## `usb-msc` ,  read-only USB data drive  *(Lite + Ultra, needs `USB_MSC_DATA=1`)*
+
+Adds a read-only USB drive (`CHAMDATA`, FAT12) next to the serial port with
+`INFO.TXT` and one `MODExx.BIN` per mode that has a stored result (`xx` = hex
+mode id, same bytes as `standalone get-result`, max 2080 bytes each). Host
+writes are dropped; nothing is written to flash.
+
+```
+standalone config usb-msc --auto on   # attach on every USB attach (persisted)
+standalone set-mode usb-msc           # or: attach while armed
+```
+
+With USB already attached, a change applies at the next USB attach (replug or
+reset). The file list is rebuilt on each mount. See `docs/usb-msc-data.md`.
+
 ## `zigbee` ,  passive 802.15.4 receive  *(Lite + Ultra, needs `STANDALONE_ZIGBEE=1`)*
 
 Receive only, nothing is transmitted. One channel, or hopping over 11-26. The SoftDevice

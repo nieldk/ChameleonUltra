@@ -67,6 +67,7 @@ GDB_GATEWAY_PKT            ?= 0x200   # RSP PacketSize; raise (e.g. 0x800) for f
 STANDALONE_U2F             ?= 0   # disabled by default (FIDO U2F over NFC; needs micro-ecc)
 STANDALONE_USB_NET         ?= 0   # disabled by default (USB Ethernet; swaps the USB stack to TinyUSB + lwIP, needs ../fetch_usbnet_deps.sh)
 STANDALONE_ACR122U         ?= 0   # disabled by default (ACR122U-style PC/SC MIFARE reader emulation over USB CCID; swaps the USB stack to TinyUSB, no lwIP; needs ../fetch_usbnet_deps.sh; cannot combine with STANDALONE_USB_NET yet -- experimental, no real-hardware PC/SC testing yet)
+USB_MSC_DATA              ?= 0   # disabled by default (read-only USB drive with the stored standalone results, MODExx.BIN; nRF SDK USB stack only, cannot combine with STANDALONE_USB_NET/STANDALONE_ACR122U)
 STANDALONE_ZIGBEE          ?= 0   # disabled by default (passive 802.15.4 receive in SoftDevice timeslots)
 STANDALONE_SPECTRUM        ?= 0   # disabled by default (one-shot 2.4 GHz ISM energy-detect sweep in SoftDevice timeslots)
 STANDALONE_ESB             ?= 0   # disabled by default (passive ESB-framed RX, known address, in SoftDevice timeslots)
@@ -98,6 +99,7 @@ CFLAGS += -DCONFIG_STANDALONE_NFC_CANARY=$(STANDALONE_NFC_CANARY)
 CFLAGS += -DCONFIG_STANDALONE_HF14A_TAP_SNIFF=$(STANDALONE_HF14A_TAP_SNIFF)
 CFLAGS += -DCONFIG_STANDALONE_RELAY=$(STANDALONE_RELAY)
 CFLAGS += -DCONFIG_STANDALONE_GDB_GATEWAY=$(STANDALONE_GDB_GATEWAY)
+CFLAGS += -DCONFIG_USB_MSC_DATA=$(USB_MSC_DATA)
 CFLAGS += -DCONFIG_ENABLE_HF14B_SCAN=$(ENABLE_HF14B_SCAN)
 CFLAGS += -DCONFIG_ENABLE_ST25TB_EMULATE=$(ENABLE_ST25TB_EMULATE)
 CFLAGS += -DCONFIG_STANDALONE_U2F=$(STANDALONE_U2F)
@@ -349,6 +351,17 @@ ifeq ($(strip $(STANDALONE_RELAY)),1)
 SRC_FILES += $(PROJ_DIR)/standalone_modes/mode_relay.c
 SRC_FILES += $(PROJ_DIR)/ble_relay.c
 SRC_FILES += $(PROJ_DIR)/rfid/nfctag/hf/nfc_relay_tag.c
+endif
+ifeq ($(strip $(USB_MSC_DATA)),1)
+ifneq ($(filter 1,$(strip $(STANDALONE_USB_NET)) $(strip $(STANDALONE_ACR122U))),)
+$(error USB_MSC_DATA needs the nRF SDK USB stack; it cannot combine with STANDALONE_USB_NET or STANDALONE_ACR122U)
+endif
+CFLAGS += -DAPP_USBD_MSC_ENABLED=1
+SRC_FILES += \
+  $(SDK_ROOT)/components/libraries/usbd/class/msc/app_usbd_msc.c \
+  $(PROJ_DIR)/usb_msc_data.c \
+  $(PROJ_DIR)/standalone_modes/mode_usb_msc.c
+INC_FOLDERS += $(SDK_ROOT)/components/libraries/block_dev
 endif
 ifeq ($(strip $(STANDALONE_GDB_GATEWAY)),1)
 SRC_FILES += $(PROJ_DIR)/standalone_modes/mode_gdb_gateway.c

@@ -1,6 +1,7 @@
 #include "usb_main.h"
 #include "syssleep.h"
 #include "dataframe.h"
+#include "usb_msc_data.h"
 #if CONFIG_STANDALONE_GDB_GATEWAY
 #include "gdb_rsp.h"
 #endif
@@ -117,6 +118,7 @@ static void usbd_user_ev_handler(app_usbd_event_type_t event) {
         case APP_USBD_EVT_STOPPED:
             NRF_LOG_INFO("USB STOPPED");
             app_usbd_disable();
+            usb_msc_data_apply();
             break;
 
         case APP_USBD_EVT_POWER_DETECTED:
@@ -164,6 +166,7 @@ void usb_cdc_init(void) {
     app_usbd_class_inst_t const *class_cdc_acm = app_usbd_cdc_acm_class_inst_get(&m_app_cdc_acm);
     ret = app_usbd_class_append(class_cdc_acm);
     APP_ERROR_CHECK(ret);
+
 }
 
 void usb_cdc_write(const void *p_buf, uint16_t length) {

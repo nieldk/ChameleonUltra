@@ -81,6 +81,9 @@
 #ifndef CONFIG_STANDALONE_USB_NET
 #define CONFIG_STANDALONE_USB_NET  1
 #endif
+#ifndef CONFIG_USB_MSC_DATA
+#define CONFIG_USB_MSC_DATA  0
+#endif
 #ifndef CONFIG_STANDALONE_ACR122U
 #define CONFIG_STANDALONE_ACR122U  0
 #endif
@@ -271,6 +274,9 @@ static const standalone_mode_iface_t *const m_modes[] = {
 #endif
 #if CONFIG_STANDALONE_USB_NET
     &mode_usb_net_iface,
+#endif
+#if CONFIG_USB_MSC_DATA
+    &mode_usb_msc_iface,
 #endif
 #if CONFIG_STANDALONE_ZIGBEE
     &mode_zigbee_iface,
