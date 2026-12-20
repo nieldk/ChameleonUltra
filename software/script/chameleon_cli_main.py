@@ -358,7 +358,7 @@ class ChameleonCLI:
         except Exception:
             print(f"CLI exception: {color_string((CR, traceback.format_exc()))}")
         finally:
-            self.suggester.record(tree_node.fullname, ok)
+            self.suggester.record(tree_node.fullname, ok, cmd_str)
 
     @staticmethod
     def _split_commands(line):
@@ -381,14 +381,14 @@ class ChameleonCLI:
         if not hist_path.exists():
             return
         strings = list(FileHistory(str(hist_path)).load_history_strings())
-        seq = []
+        entries = []
         for line in reversed(strings):  # load returns newest first
             if line[:1] in (";", "#", "%"):
                 continue
             node, _ = self.get_cmd_node(chameleon_cli_unit.root, line.split())
             if node.cls and node.fullname and node.fullname != "exit":
-                seq.append(node.fullname)
-        self.suggester.seed_from_history(seq)
+                entries.append((node.fullname, line))
+        self.suggester.seed_from_history(entries)
 
     def startCLI(self, startup_port=None, auto_connect=True):
         """
