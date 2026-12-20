@@ -774,6 +774,15 @@ STANDALONE_SIZE_OBJS := mode_authtrace mode_emultrace mode_hf14a_tap_sniff \
                         mode_esb mode_esb_promisc mode_u2f mode_autoclone
 $(foreach o,$(STANDALONE_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os))
 
+# USB_MSC_DATA code runs at host-request cadence; build it for size. Only
+# compiled when the drive is enabled, so other builds are unchanged.
+ifeq ($(strip $(USB_MSC_DATA)),1)
+%/app_usbd_msc.c.o: CFLAGS += -Os
+%/usb_msc_data.c.o: CFLAGS += -Os
+%/mode_usb_msc.c.o: CFLAGS += -Os
+%/app_standalone.c.o: CFLAGS += -Os
+endif
+
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
 # emulator->credential->num_files` over a DFC_MAX_FILES-sized array. Every
 # site that increments num_files (dfc_der.c's decoder, dfc_credential.c's
