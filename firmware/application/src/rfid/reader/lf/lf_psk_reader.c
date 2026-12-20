@@ -4,6 +4,7 @@
 #include "bsp_wdt.h"
 #include "bsp_time.h"
 #include "circular_buffer.h"
+#include "utils/pskdemod.h"
 #include "lf_125khz_radio.h"
 #include "lf_reader_main.h"
 #include "protocols/protocols.h"
@@ -13,8 +14,6 @@
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
-
-#define PSK_READER_BUFFER_SIZE (4096)
 
 static circular_buffer cb;
 
@@ -43,12 +42,10 @@ bool psk_generic_read(const protocol *p, uint8_t *data, uint32_t timeout_ms, boo
     // more sensitive to residual antenna ringing from that than an ASK/FSK
     // envelope decoder is, so give it more margin.
     bsp_delay_ms(40);
-    if (!cb_init(&cb, PSK_READER_BUFFER_SIZE, sizeof(uint16_t))) {
-        NRF_LOG_ERROR("PSK: cb_init failed (heap exhaustion)");
-        stop_lf_125khz_radio();
-        p->free(codec);
-        return false;
-    }
+    // Static sample pool, like the FSK readers: the heap grows into free RAM
+    // and a feature-heavy build can leave < this buffer free, so malloc here
+    // failed. PSK reads run one at a time, so the shared pool is safe.
+    cb_init_static(&cb, psk_shared_samples, PSK_SHARED_BUF_SIZE, sizeof(uint16_t));
     if (hi_rate) {
         lf_125khz_radio_saadc166_enable(saadc_cb);  // 166.67 kHz for PSK1 fc/2
     } else {
