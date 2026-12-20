@@ -14,6 +14,7 @@ import prompt_toolkit
 from prompt_toolkit.formatted_text import ANSI
 from prompt_toolkit.history import FileHistory
 from chameleon_utils import CR, CG, CY, color_string
+from cli_suggest import CommandSuggester, FrequencyAutoSuggest
 
 # Chameleon silhouette traced from a hand-drawn reference (coiled tail,
 # crested head, small reader board: a nod to the pm3 mini). The CHAMELEON
@@ -223,6 +224,7 @@ class ChameleonCLI:
     def __init__(self):
         # new a device communication instance(only communication)
         self.device_com = chameleon_com.ChameleonCom()
+        self.suggester = CommandSuggester()
 
     def get_cmd_node(
         self, node: chameleon_utils.CLITree, cmdline: list[str]
@@ -329,6 +331,7 @@ class ChameleonCLI:
             # don't exit process.
             return
 
+        ok = False
         try:
             # before process cmd, we need to do something...
             if not unit.before_exec(args_parse_result):
@@ -343,6 +346,7 @@ class ChameleonCLI:
             unit.after_exec(args_parse_result)
             if error is not None:
                 raise error
+            ok = True
 
         except (
             chameleon_utils.UnexpectedResponseError,
@@ -353,6 +357,8 @@ class ChameleonCLI:
             print(color_string((CR, str(e))))
         except Exception:
             print(f"CLI exception: {color_string((CR, traceback.format_exc()))}")
+        finally:
+            self.suggester.record(tree_node.fullname, ok)
 
     @staticmethod
     def _split_commands(line):
@@ -385,6 +391,7 @@ class ChameleonCLI:
             completer=self.completer,
             reserve_space_for_menu=menu_rows,
             history=FileHistory(str(pathlib.Path.home() / ".chameleon_history")),
+            auto_suggest=FrequencyAutoSuggest(self.suggester),
         )
 
         self.print_banner()
