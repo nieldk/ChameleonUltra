@@ -18,4 +18,8 @@ SECTIONS
     /* place all symbols in input sections that start with .noinit */
     KEEP(*(*.noinit*))
   } > NOINIT
+
+  /* Region bounds for the first-power wipe (app_main.c). */
+  PROVIDE(__noinit_region_start = ORIGIN(NOINIT));
+  PROVIDE(__noinit_region_end   = ORIGIN(NOINIT) + LENGTH(NOINIT));
 }

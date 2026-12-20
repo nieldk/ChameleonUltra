@@ -587,8 +587,11 @@ static void check_wakeup_src(void) {
     } else {
         NRF_LOG_INFO("First power system");
 
-        // Reset the noinit ram area
-        logflash_wipe_noinit(0x20038000, 0x8000);
+        // Reset the noinit ram area. Bounds come from noinit.ld: a fixed range
+        // that is larger than the region also wipes the stack below it.
+        extern uint8_t __noinit_region_start[], __noinit_region_end[];
+        logflash_wipe_noinit((uint32_t)__noinit_region_start,
+                             (uint32_t)(__noinit_region_end - __noinit_region_start));
         NRF_LOG_INFO("Reset noinit ram done.");
 
         // Initialize the default card slot data.
