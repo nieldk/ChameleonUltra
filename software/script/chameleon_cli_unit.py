@@ -7759,6 +7759,75 @@ for _mode in StandaloneMode:
     _mode_grp.command('clear-result')(_make_mode_clear_result_cls(_mode))
 
 
+def _decode_mode_from_name(name: str, override=None):
+    """StandaloneMode for MODExx.BIN (xx = hex id), or from an explicit --mode."""
+    import re
+    if override:
+        o = override.strip().lower().replace('-', '_')
+        for m in StandaloneMode:
+            if m != StandaloneMode.DISABLED and m.name.lower() == o:
+                return m
+        try:
+            return StandaloneMode(int(o, 16))
+        except ValueError:
+            return None
+    m = re.fullmatch(r'MODE([0-9A-F]{2})\.BIN', name.upper())
+    if not m:
+        return None
+    try:
+        return StandaloneMode(int(m.group(1), 16))
+    except ValueError:
+        return None
+
+
+@standalone.command('decode')
+class StandaloneDecode(BaseCLIUnit):
+    """
+    Decode saved standalone results from a file, no device needed.
+
+    Takes a MODExx.BIN from the CHAMDATA USB drive (xx = hex mode id), or
+    the drive folder to decode every MODExx.BIN in it. Same parser and
+    options as `standalone <mode> get-result`.
+    """
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = _standalone_result_args_parser('Decode saved standalone results offline')
+        parser.add_argument('path', metavar='<path>',
+                            help='MODExx.BIN, or the drive folder with MODExx.BIN files')
+        parser.add_argument('--mode', default=None, metavar='<name|hex>',
+                            help='mode for a file not named MODExx.BIN')
+        return parser
+
+    def on_exec(self, args):
+        from pathlib import Path
+        src = Path(args.path).expanduser()
+        if src.is_dir():
+            files = sorted(f for f in src.iterdir() if _decode_mode_from_name(f.name) is not None)
+            if not files:
+                print(color_string((CY, f"no MODExx.BIN files in {src}")))
+                return
+            if args.file:
+                print(color_string((CR, "--file needs a single MODExx.BIN, not a folder")))
+                return
+        elif src.is_file():
+            files = [src]
+        else:
+            print(color_string((CR, f"not found: {src}")))
+            return
+        many = len(files) > 1
+        for f in files:
+            mode = _decode_mode_from_name(f.name, args.mode)
+            if mode is None:
+                print(color_string((CR, f"{f.name}: unknown mode, use --mode <name|hex>")))
+                continue
+            if many:
+                print(color_string((CG, f"== {f.name} ({mode.name.lower().replace('_', '-')}) ==")))
+            fargs = argparse.Namespace(**vars(args))
+            if many and args.pm3:
+                fargs.pm3 = f"{args.pm3}-{f.stem[4:].lower()}"
+            _standalone_render_result(fargs, mode, f.read_bytes())
+
+
 import cli_zigbee  # noqa: F401,E402  (standalone zigbee scan/devices/dump)
 import cli_spectrum  # noqa: F401,E402  (standalone spectrum plot)
 

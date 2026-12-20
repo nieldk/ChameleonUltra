@@ -34,3 +34,18 @@ Behaviour:
 
 Not included: import (host to device) and storage beyond the 2080 byte
 per-mode FDS record.
+
+## Decoding the files offline
+
+`standalone decode` parses the saved files on the host, no device needed. It
+takes one `MODExx.BIN` (xx = hex mode id) or the drive folder, and accepts the
+same options as `standalone <mode> get-result`:
+
+```
+standalone decode /media/user/CHAMDATA
+standalone decode /media/user/CHAMDATA/MODE09.BIN --json
+standalone decode /media/user/CHAMDATA/MODE0B.BIN --pm3 sniff
+```
+
+For a folder, `--pm3 <prefix>` writes `<prefix>-<id>-NN.trace` per mode. A file
+not named `MODExx.BIN` needs `--mode <name|hex>`. `-f` needs a single file.
