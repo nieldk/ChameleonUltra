@@ -10,6 +10,7 @@
 #include "nrfx_ppi.h"
 #include "nrfx_timer.h"
 #include "rfid_main.h"
+#include "pskdemod.h"
 #include "bsp_delay.h"
 #include "bsp_wdt.h"
 #include "nrf.h"
@@ -329,8 +330,10 @@ static bool stb_probe_field(void) {
     return false;
 }
 
-/* Dedicated storage: this fork has no shared HF-sniff workspace to reuse. */
-static uint8_t stb_dma_storage[STB_DMA_BANK_COUNT * STB_DMA_BANK_BYTES + 2 * STB_DMA_GUARD_BYTES];
+/* DMA storage is the LF PWM pool (psk_shared_pwm_vals), idle while no LF tag
+ * emulates. tag_emulation.c keeps ST25TB off in a slot that also has an LF tag. */
+#define STB_DMA_STORAGE_BYTES (STB_DMA_BANK_COUNT * STB_DMA_BANK_BYTES + 2 * STB_DMA_GUARD_BYTES)
+_Static_assert(sizeof(psk_shared_pwm_vals) >= STB_DMA_STORAGE_BYTES, "ST25TB DMA storage exceeds the LF PWM pool");
 static const nrfx_timer_t stb_counter = NRFX_TIMER_INSTANCE(3);
 static const nrfx_timer_t stb_clock = NRFX_TIMER_INSTANCE(4);
 static nrf_ppi_channel_t stb_counter_ppi;
@@ -468,7 +471,7 @@ static void stb_stream_start(void) {
 }
 
 static void stb_stream_configure(void) {
-    uint8_t *storage = stb_dma_storage;
+    uint8_t *storage = (uint8_t *)psk_shared_pwm_vals;
     dma_rx = storage + STB_DMA_GUARD_BYTES;
     memset(storage, 0xa5, STB_DMA_GUARD_BYTES);
     memset(dma_rx + STB_DMA_BANK_COUNT * STB_DMA_BANK_BYTES, 0xa5, STB_DMA_GUARD_BYTES);

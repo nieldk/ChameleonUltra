@@ -425,6 +425,16 @@ bool tag_emulation_factory_data(uint8_t slot, tag_specific_type_t tag_type) {
     return false;
 }
 
+#if CONFIG_ENABLE_ST25TB_EMULATE
+/* ST25TB emulation borrows the LF PWM pool as its DMA storage, so it cannot
+ * run in a slot that also emulates an LF tag. */
+static bool st25tb_slot_usable(uint8_t slot) {
+    bool lf = slotConfig.slots[slot].enabled_lf && slotConfig.slots[slot].tag_lf != TAG_TYPE_UNDEFINED;
+    if (lf) NRF_LOG_WARNING("Slot %u: ST25TB emulation off, LF tag enabled in the same slot", slot);
+    return !lf;
+}
+#endif
+
 /**
  * Switch field induction monitoring status
  * @param enable: Whether to make the field induction
@@ -435,7 +445,7 @@ static void tag_emulation_sense_switch_all(bool enable) {
 #if CONFIG_ENABLE_ST25TB_EMULATE
     if (slotConfig.slots[slot].tag_hf == TAG_TYPE_ST25TB512_AT) {
         nfc_tag_14a_sense_switch(false);
-        nfc_st25tb_sense_switch(enable && slotConfig.slots[slot].enabled_hf && st25tb_loaded());
+        nfc_st25tb_sense_switch(enable && slotConfig.slots[slot].enabled_hf && st25tb_loaded() && st25tb_slot_usable(slot));
     } else if (enable && (slotConfig.slots[slot].enabled_hf) && (slotConfig.slots[slot].tag_hf != TAG_TYPE_UNDEFINED)) {
         nfc_st25tb_sense_switch(false);
         nfc_tag_14a_sense_switch(true);
@@ -473,7 +483,7 @@ void tag_emulation_sense_switch(tag_sense_type_t type, bool enable) {
 #if CONFIG_ENABLE_ST25TB_EMULATE
             if (slotConfig.slots[slot].tag_hf == TAG_TYPE_ST25TB512_AT) {
                 nfc_tag_14a_sense_switch(false);
-                nfc_st25tb_sense_switch(enable && slotConfig.slots[slot].enabled_hf && st25tb_loaded());
+                nfc_st25tb_sense_switch(enable && slotConfig.slots[slot].enabled_hf && st25tb_loaded() && st25tb_slot_usable(slot));
                 break;
             }
             nfc_st25tb_sense_switch(false);
@@ -680,6 +690,12 @@ void tag_emulation_slot_set_enable(uint8_t slot, tag_sense_type_t sense_type, bo
     // Set the capacity of the corresponding card slot directly
     if (sense_type == TAG_SENSE_LF) {
         slotConfig.slots[slot].enabled_lf = enable;
+#if CONFIG_ENABLE_ST25TB_EMULATE
+        /* LF on in the active ST25TB slot: stop ST25TB, it shares the LF pool */
+        if (enable && slot == tag_emulation_get_slot() && slotConfig.slots[slot].tag_hf == TAG_TYPE_ST25TB512_AT) {
+            nfc_st25tb_sense_switch(false);
+        }
+#endif
     }
     if (sense_type == TAG_SENSE_HF) {
         slotConfig.slots[slot].enabled_hf = enable;

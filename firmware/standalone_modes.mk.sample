@@ -39,7 +39,7 @@
 # USB_MSC_DATA             ?= 1   # read-only USB drive with the stored results (MODExx.BIN), attached at run time with `standalone config usb-msc --auto on` or by arming usb_msc; nRF SDK USB only, cannot combine with STANDALONE_USB_NET/STANDALONE_ACR122U; ~+13 KB flash, ~+5 KB RAM
 
 # ENABLE_HF14B_SCAN          ?= 0   # hf 14b scan + hf st25tb scan (share one ISO14443-B physical layer); on by default -- set 0 to free flash, needed alongside STANDALONE_GDB_GATEWAY+STANDALONE_USB_NET together
-# ENABLE_ST25TB_EMULATE      ?= 1   # ST25TB tag emulation (hf 14b eload); off by default -- needs ENABLE_HF14B_SCAN=1, adds ~14KB flash + a dedicated DMA buffer; does not fit alongside STANDALONE_USB_NET/STANDALONE_GDB_GATEWAY on this chip
+# ENABLE_ST25TB_EMULATE      ?= 1   # ST25TB tag emulation (hf 14b eload); off by default -- needs ENABLE_HF14B_SCAN=1, adds ~14KB flash (its DMA buffer is the LF PWM pool, so a slot with ST25TB must have no LF tag enabled); does not fit alongside STANDALONE_USB_NET/STANDALONE_GDB_GATEWAY on this chip
 #                                   # REAL ULTRA HARDWARE ONLY -- not the RRG devkit. The field-presence poll
 #                                   # toggles HF_ANT_SEL continuously while armed (~every 15ms idle, every
 #                                   # 200ms with a field present); silent on the Ultra's MOSFET antenna
