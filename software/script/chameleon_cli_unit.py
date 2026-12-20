@@ -4152,15 +4152,18 @@ def _nonce_cracking_lines(frames) -> list:
 # Sample period of the last `lf sniff` capture, in microseconds. 8 for a
 # normal (field-managed, 125kHz) capture; 6 for a --passive (TIMER3,
 # 166.67kHz) capture. Set by cli_lf.py's LFSniff on every successful sniff.
+# Last `lf sniff` sample buffer, or None before any sniff this session.
+_last_capture = None
 _last_capture_rate_us = 8
 
 
 def _get_capture():
     """Return last capture buffer or print error."""
     import chameleon_cli_unit as _m
-    if not _m._last_capture:
+    buf = getattr(_m, '_last_capture', None)
+    if not buf:
         return None
-    return _m._last_capture
+    return buf
 
 
 def _get_capture_rate_us():
