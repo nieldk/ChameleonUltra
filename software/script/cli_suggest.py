@@ -34,14 +34,32 @@ class CommandSuggester:
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS freq (cmd TEXT PRIMARY KEY, n INTEGER)"
         )
+        # hit-rate accounting for next-command prediction (not prefix completion)
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS stats (k TEXT PRIMARY KEY, v INTEGER)"
+        )
         self._db.commit()
+
+    def _bump(self, key):
+        self._db.execute(
+            "INSERT INTO stats (k, v) VALUES (?, 1) "
+            "ON CONFLICT(k) DO UPDATE SET v = v + 1",
+            (key,),
+        )
 
     def record(self, fullname, ok):
         """Log one executed command and whether it succeeded."""
         if not fullname:
             return
+        # score the prediction that would have been offered before this command
+        predicted = self.predict_next()
         after_fail = 1 if self._prev_failed else 0
         with self._lock:
+            self._bump("total")
+            if predicted is not None:
+                self._bump("predicted")
+                if predicted == fullname:
+                    self._bump("hit")
             self._db.execute(
                 "INSERT INTO trans (prev, cmd, after_fail, n) VALUES (?, ?, ?, 1) "
                 "ON CONFLICT(prev, cmd, after_fail) DO UPDATE SET n = n + 1",
@@ -72,6 +90,21 @@ class CommandSuggester:
                     (self._prev,),
                 ).fetchone()
         return row[0] if row else None
+
+    def stats(self):
+        """Next-command prediction accuracy so far."""
+        with self._lock:
+            rows = dict(self._db.execute("SELECT k, v FROM stats").fetchall())
+        total = rows.get("total", 0)
+        predicted = rows.get("predicted", 0)
+        hit = rows.get("hit", 0)
+        return {
+            "total": total,
+            "predicted": predicted,
+            "hit": hit,
+            "coverage": predicted / total if total else 0.0,
+            "hit_rate": hit / predicted if predicted else 0.0,
+        }
 
     def best_with_prefix(self, prefix):
         """Highest-frequency command starting with prefix, or None."""
