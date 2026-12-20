@@ -91,6 +91,37 @@ class CommandSuggester:
                 ).fetchone()
         return row[0] if row else None
 
+    def seed_from_history(self, fullnames):
+        """One-time seed of the normal transition and frequency tables from
+        prior command history (resolved names, oldest first). Outcomes are
+        unknown, so the failure-aware distribution and the hit-rate counters
+        are left to live use. Returns the number of commands seeded."""
+        with self._lock:
+            if self._db.execute(
+                "SELECT v FROM stats WHERE k = 'seeded'"
+            ).fetchone():
+                return 0
+            prev = _START
+            count = 0
+            for cmd in fullnames:
+                if not cmd:
+                    continue
+                self._db.execute(
+                    "INSERT INTO trans (prev, cmd, after_fail, n) VALUES (?, ?, 0, 1) "
+                    "ON CONFLICT(prev, cmd, after_fail) DO UPDATE SET n = n + 1",
+                    (prev, cmd),
+                )
+                self._db.execute(
+                    "INSERT INTO freq (cmd, n) VALUES (?, 1) "
+                    "ON CONFLICT(cmd) DO UPDATE SET n = n + 1",
+                    (cmd,),
+                )
+                prev = cmd
+                count += 1
+            self._bump("seeded")
+            self._db.commit()
+        return count
+
     def stats(self):
         """Next-command prediction accuracy so far."""
         with self._lock:

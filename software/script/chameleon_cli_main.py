@@ -374,12 +374,29 @@ class ChameleonCLI:
                 out.extend(p.strip() for p in s.split(";"))
         return [c for c in out if c != ""]
 
+    def _seed_suggester(self):
+        """First-run only: seed the suggester from existing shell history,
+        resolved to command paths. No-op once the db is marked seeded."""
+        hist_path = pathlib.Path.home() / ".chameleon_history"
+        if not hist_path.exists():
+            return
+        strings = list(FileHistory(str(hist_path)).load_history_strings())
+        seq = []
+        for line in reversed(strings):  # load returns newest first
+            if line[:1] in (";", "#", "%"):
+                continue
+            node, _ = self.get_cmd_node(chameleon_cli_unit.root, line.split())
+            if node.cls and node.fullname and node.fullname != "exit":
+                seq.append(node.fullname)
+        self.suggester.seed_from_history(seq)
+
     def startCLI(self, startup_port=None, auto_connect=True):
         """
             start listen input.
 
         :return:
         """
+        self._seed_suggester()
         self.completer = chameleon_utils.CustomNestedCompleter.from_clitree(
             chameleon_cli_unit.root
         )
