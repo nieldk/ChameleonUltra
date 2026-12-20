@@ -7780,27 +7780,89 @@ def _decode_mode_from_name(name: str, override=None):
         return None
 
 
+CHAMDATA_LABEL = 'CHAMDATA'
+
+
+def find_chamdata_drive():
+    """Mount point of the CHAMDATA drive, or None. Linux, macOS, Windows, WSL."""
+    import os
+    import subprocess
+    from pathlib import Path
+    plat = sys.platform
+    if plat == 'win32':
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        for i in range(26):
+            root = f"{chr(65 + i)}:\\"
+            buf = ctypes.create_unicode_buffer(261)
+            if k32.GetVolumeInformationW(root, buf, 261, None, None, None, None, 0) \
+                    and buf.value.upper() == CHAMDATA_LABEL:
+                return Path(root)
+        return None
+    if plat == 'darwin':
+        p = Path('/Volumes') / CHAMDATA_LABEL
+        return p if p.is_dir() else None
+    # Linux: mounted volumes whose label is CHAMDATA
+    try:
+        out = subprocess.run(['findmnt', '-rn', '-o', 'TARGET,LABEL'], capture_output=True,
+                             text=True, timeout=5).stdout
+        for line in out.splitlines():
+            tgt, _, lab = line.rpartition(' ')
+            if lab.upper() == CHAMDATA_LABEL and tgt:
+                return Path(tgt.encode().decode('unicode_escape'))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    user = os.environ.get('USER') or os.environ.get('LOGNAME') or ''
+    for base in (f'/media/{user}', f'/run/media/{user}', '/media', '/mnt'):
+        p = Path(base) / CHAMDATA_LABEL
+        if p.is_dir():
+            return p
+    # WSL: Windows drive letter via powershell, then its /mnt/<letter> mount
+    try:
+        if 'microsoft' in Path('/proc/version').read_text().lower():
+            out = subprocess.run(
+                ['powershell.exe', '-NoProfile', '-Command',
+                 f"(Get-Volume -FileSystemLabel {CHAMDATA_LABEL}).DriveLetter"],
+                capture_output=True, text=True, timeout=15).stdout.strip()
+            if len(out) == 1 and out.isalpha():
+                p = Path('/mnt') / out.lower()
+                if p.is_dir() and any(p.iterdir()):
+                    return p
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 @standalone.command('decode')
 class StandaloneDecode(BaseCLIUnit):
     """
     Decode saved standalone results from a file, no device needed.
 
-    Takes a MODExx.BIN from the CHAMDATA USB drive (xx = hex mode id), or
-    the drive folder to decode every MODExx.BIN in it. Same parser and
+    With no path, finds the mounted CHAMDATA drive and decodes every
+    MODExx.BIN on it. Or give one MODExx.BIN (xx = hex mode id) or a folder. Same parser and
     options as `standalone <mode> get-result`.
     """
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = _standalone_result_args_parser('Decode saved standalone results offline')
-        parser.add_argument('path', metavar='<path>',
-                            help='MODExx.BIN, or the drive folder with MODExx.BIN files')
+        parser.add_argument('path', metavar='<path>', nargs='?', default=None,
+                            help='MODExx.BIN or a folder of them (default: the mounted '
+                                 'CHAMDATA drive)')
         parser.add_argument('--mode', default=None, metavar='<name|hex>',
                             help='mode for a file not named MODExx.BIN')
         return parser
 
     def on_exec(self, args):
         from pathlib import Path
-        src = Path(args.path).expanduser()
+        if args.path:
+            src = Path(args.path).expanduser()
+        else:
+            src = find_chamdata_drive()
+            if src is None:
+                print(color_string((CR, "CHAMDATA drive not found. Attach the device "
+                                        "with the drive enabled and mount it, or pass a path.")))
+                return
+            print(color_string((CG, f"using {src}")))
         if src.is_dir():
             files = sorted(f for f in src.iterdir() if _decode_mode_from_name(f.name) is not None)
             if not files:

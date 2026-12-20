@@ -37,11 +37,15 @@ per-mode FDS record.
 
 ## Decoding the files offline
 
-`standalone decode` parses the saved files on the host, no device needed. It
+`standalone decode` parses the saved files on the host, no device needed. With
+no path it finds the mounted `CHAMDATA` drive (Linux via findmnt or the usual
+media folders, macOS `/Volumes`, Windows by volume label, WSL via the Windows
+drive letter) and decodes every file on it. Otherwise it
 takes one `MODExx.BIN` (xx = hex mode id) or the drive folder, and accepts the
 same options as `standalone <mode> get-result`:
 
 ```
+standalone decode
 standalone decode /media/user/CHAMDATA
 standalone decode /media/user/CHAMDATA/MODE09.BIN --json
 standalone decode /media/user/CHAMDATA/MODE0B.BIN --pm3 sniff
