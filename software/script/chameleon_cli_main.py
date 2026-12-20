@@ -14,6 +14,7 @@ import prompt_toolkit
 from prompt_toolkit.formatted_text import ANSI
 from prompt_toolkit.history import FileHistory
 from chameleon_utils import CR, CG, CY, color_string
+from cli_suggest import CommandSuggester, FrequencyAutoSuggest
 
 # Chameleon silhouette traced from a hand-drawn reference (coiled tail,
 # crested head, small reader board: a nod to the pm3 mini). The CHAMELEON
@@ -223,6 +224,7 @@ class ChameleonCLI:
     def __init__(self):
         # new a device communication instance(only communication)
         self.device_com = chameleon_com.ChameleonCom()
+        self.suggester = CommandSuggester()
 
     def get_cmd_node(
         self, node: chameleon_utils.CLITree, cmdline: list[str]
@@ -329,6 +331,7 @@ class ChameleonCLI:
             # don't exit process.
             return
 
+        ok = False
         try:
             # before process cmd, we need to do something...
             if not unit.before_exec(args_parse_result):
@@ -343,6 +346,7 @@ class ChameleonCLI:
             unit.after_exec(args_parse_result)
             if error is not None:
                 raise error
+            ok = True
 
         except (
             chameleon_utils.UnexpectedResponseError,
@@ -353,6 +357,8 @@ class ChameleonCLI:
             print(color_string((CR, str(e))))
         except Exception:
             print(f"CLI exception: {color_string((CR, traceback.format_exc()))}")
+        finally:
+            self.suggester.record(tree_node.fullname, ok)
 
     @staticmethod
     def _split_commands(line):
@@ -368,12 +374,29 @@ class ChameleonCLI:
                 out.extend(p.strip() for p in s.split(";"))
         return [c for c in out if c != ""]
 
+    def _seed_suggester(self):
+        """First-run only: seed the suggester from existing shell history,
+        resolved to command paths. No-op once the db is marked seeded."""
+        hist_path = pathlib.Path.home() / ".chameleon_history"
+        if not hist_path.exists():
+            return
+        strings = list(FileHistory(str(hist_path)).load_history_strings())
+        seq = []
+        for line in reversed(strings):  # load returns newest first
+            if line[:1] in (";", "#", "%"):
+                continue
+            node, _ = self.get_cmd_node(chameleon_cli_unit.root, line.split())
+            if node.cls and node.fullname and node.fullname != "exit":
+                seq.append(node.fullname)
+        self.suggester.seed_from_history(seq)
+
     def startCLI(self, startup_port=None, auto_connect=True):
         """
             start listen input.
 
         :return:
         """
+        self._seed_suggester()
         self.completer = chameleon_utils.CustomNestedCompleter.from_clitree(
             chameleon_cli_unit.root
         )
@@ -385,6 +408,7 @@ class ChameleonCLI:
             completer=self.completer,
             reserve_space_for_menu=menu_rows,
             history=FileHistory(str(pathlib.Path.home() / ".chameleon_history")),
+            auto_suggest=FrequencyAutoSuggest(self.suggester),
         )
 
         self.print_banner()
