@@ -721,8 +721,8 @@ bring-up until reported otherwise.
 ## `usb-msc` ,  read-only USB data drive  *(Lite + Ultra, needs `USB_MSC_DATA=1`)*
 
 Adds a read-only USB drive (`CHAMDATA`, FAT12) next to the serial port with
-`INFO.TXT` and one `MODExx.BIN` per mode that has a stored result (`xx` = hex
-mode id, same bytes as `standalone get-result`, max 2080 bytes each). Host
+`INFO.TXT` and one `<mode>.bin` per mode that has a stored result (e.g.
+`nfc_canary.bin`, same bytes as `standalone get-result`, max 2080 bytes each). Host
 writes are dropped; nothing is written to flash.
 
 ```

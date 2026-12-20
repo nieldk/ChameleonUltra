@@ -2164,8 +2164,8 @@ Decode saved standalone results offline
 - `--pairing` — [esb] derive the Unifying AES link key from captured pairing frames
 - `--key` — [esb] 16-byte device key (hex) to decrypt captured keyboard frames to text
 - `--layout` — [esb] keyboard layout for --key decryption (default us) (choices: us, dk; default: us)
-- `path` — MODExx.BIN or a folder of them (default: the mounted CHAMDATA drive)
-- `--mode` — mode for a file not named MODExx.BIN
+- `path` — a <mode>.bin file or a folder of them (default: the mounted CHAMDATA drive)
+- `--mode` — mode for a file not named <mode>.bin
 
 ### `standalone dict-check`
 

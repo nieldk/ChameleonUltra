@@ -316,6 +316,12 @@ static const standalone_mode_iface_t *find_mode(standalone_mode_t id) {
     return NULL;
 }
 
+/* Registered name of mode `id` (short ASCII), or NULL if not in this build. */
+const char *app_standalone_mode_name(standalone_mode_t id) {
+    const standalone_mode_iface_t *m = find_mode(id);
+    return m ? m->name : NULL;
+}
+
 /* True if `id` is registered in this build (DISABLED is always "available",
  * since it's the no-op exit state, not a compiled mode). Lets the host
  * query build-time availability (CONFIG_STANDALONE_*) without guessing. */

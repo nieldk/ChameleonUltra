@@ -7760,24 +7760,23 @@ for _mode in StandaloneMode:
 
 
 def _decode_mode_from_name(name: str, override=None):
-    """StandaloneMode for MODExx.BIN (xx = hex id), or from an explicit --mode."""
+    """StandaloneMode for <mode>.bin (e.g. nfc_canary.bin), modeXX.bin (hex id),
+    or an explicit --mode name/hex."""
     import re
-    if override:
-        o = override.strip().lower().replace('-', '_')
-        for m in StandaloneMode:
-            if m != StandaloneMode.DISABLED and m.name.lower() == o:
-                return m
+    stem = override if override else (name[:-4] if name.lower().endswith('.bin') else None)
+    if not stem:
+        return None
+    stem = stem.strip().lower().replace('-', '_')
+    for m in StandaloneMode:
+        if m != StandaloneMode.DISABLED and m.name.lower() == stem:
+            return m
+    h = re.fullmatch(r'mode([0-9a-f]{2})', stem) or (re.fullmatch(r'[0-9a-f]{1,2}', stem) if override else None)
+    if h:
         try:
-            return StandaloneMode(int(o, 16))
+            return StandaloneMode(int(h.group(1) if h.re.groups else stem, 16))
         except ValueError:
             return None
-    m = re.fullmatch(r'MODE([0-9A-F]{2})\.BIN', name.upper())
-    if not m:
-        return None
-    try:
-        return StandaloneMode(int(m.group(1), 16))
-    except ValueError:
-        return None
+    return None
 
 
 CHAMDATA_LABEL = 'CHAMDATA'
@@ -7839,17 +7838,17 @@ class StandaloneDecode(BaseCLIUnit):
     Decode saved standalone results from a file, no device needed.
 
     With no path, finds the mounted CHAMDATA drive and decodes every
-    MODExx.BIN on it. Or give one MODExx.BIN (xx = hex mode id) or a folder. Same parser and
+    <mode>.bin file on it, e.g. nfc_canary.bin. Or give one file or a folder. Same parser and
     options as `standalone <mode> get-result`.
     """
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = _standalone_result_args_parser('Decode saved standalone results offline')
         parser.add_argument('path', metavar='<path>', nargs='?', default=None,
-                            help='MODExx.BIN or a folder of them (default: the mounted '
+                            help='a <mode>.bin file or a folder of them (default: the mounted '
                                  'CHAMDATA drive)')
         parser.add_argument('--mode', default=None, metavar='<name|hex>',
-                            help='mode for a file not named MODExx.BIN')
+                            help='mode for a file not named <mode>.bin')
         return parser
 
     def on_exec(self, args):
@@ -7866,10 +7865,10 @@ class StandaloneDecode(BaseCLIUnit):
         if src.is_dir():
             files = sorted(f for f in src.iterdir() if _decode_mode_from_name(f.name) is not None)
             if not files:
-                print(color_string((CY, f"no MODExx.BIN files in {src}")))
+                print(color_string((CY, f"no result files in {src}")))
                 return
             if args.file:
-                print(color_string((CR, "--file needs a single MODExx.BIN, not a folder")))
+                print(color_string((CR, "--file needs a single file, not a folder")))
                 return
         elif src.is_file():
             files = [src]

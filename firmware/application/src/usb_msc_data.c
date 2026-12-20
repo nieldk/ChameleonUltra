@@ -1,8 +1,8 @@
 /*
  * usb_msc_data.c - read-only FAT12 view of the stored standalone results.
  *
- * Files: INFO.TXT and one MODExx.BIN per standalone mode that has a persisted
- * result (xx = hex mode id; content = the raw result record, same bytes as
+ * Files: INFO.TXT and one <mode>.bin per standalone mode that has a persisted
+ * result (long file names, e.g. nfc_canary.bin; content = the raw result record, same bytes as
  * "standalone get-result").
  *
  * Read-only by design: writes from the host are dropped, nothing here erases
@@ -33,7 +33,7 @@ NRF_LOG_MODULE_REGISTER();
 #define SECTOR_SIZE     512u
 #define TOTAL_SECTORS   4026u
 #define SECTORS_PER_FAT 12u
-#define ROOT_ENTRIES    32u
+#define ROOT_ENTRIES    64u
 #define FAT_START       1u
 #define ROOT_START      (FAT_START + 2u * SECTORS_PER_FAT)
 #define ROOT_SECTORS    ((ROOT_ENTRIES * 32u) / SECTOR_SIZE)
@@ -92,7 +92,6 @@ _Static_assert(sizeof(fat_bpb_t) <= SECTOR_SIZE, "bpb too large");
 _Static_assert(STANDALONE_MODE__COUNT <= 0x100, "mode id must fit two hex digits");
 _Static_assert((STANDALONE_MODE__COUNT - 1u) * REC_SECTORS + 1u + 2u < 340u,
                "FAT must fit in the first FAT sector");
-_Static_assert(STANDALONE_MODE__COUNT + 1u < ROOT_ENTRIES, "root dir too small");
 
 typedef struct {
     uint8_t  mode;
@@ -107,6 +106,7 @@ static uint32_t        m_volume_id;
 static char            m_info[SECTOR_SIZE];
 static uint32_t        m_info_size;
 static fat_dir_entry_t m_dir[ROOT_ENTRIES];
+static uint32_t        m_dir_used;
 static bool            m_valid;
 
 /* One-record cache: a multi-sector read of a file hits the same record. */
@@ -190,10 +190,79 @@ static const fat_bpb_t k_bpb_tmpl = {
     .fs_type             = { 'F', 'A', 'T', '1', '2', ' ', ' ', ' ' },
 };
 
+/* File base name: registered mode name, else "modeXX". Only [a-z0-9_-]. */
+static const char *mode_base(uint8_t mode, char *out, size_t cap) {
+    static const char hex[] = "0123456789abcdef";
+    const char *nm = app_standalone_mode_name((standalone_mode_t)mode);
+    size_t j = 0;
+    for (; nm && *nm && j + 1 < cap && j < 20; nm++) {
+        char c = *nm;
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        out[j++] = ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') ? c : '_';
+    }
+    if (j == 0) {
+        memcpy(out, "mode", 4);
+        out[4] = hex[mode >> 4];
+        out[5] = hex[mode & 15];
+        j = 6;
+    }
+    out[j] = 0;
+    return out;
+}
+
+/* Long file name: LFN entries (descending), then the 8.3 alias entry. The
+ * alias is 5 name chars + "~" + hex mode id, so it is unique per mode. */
+static uint8_t lfn_sum(const char *n11) {
+    uint8_t s = 0;
+    for (int i = 0; i < 11; i++) s = (uint8_t)(((s & 1u) ? 0x80u : 0u) + (s >> 1) + (uint8_t)n11[i]);
+    return s;
+}
+
+static void lfn_put(fat_dir_entry_t *e, const char *lname, size_t len, uint32_t seq,
+                    bool last, uint8_t sum) {
+    static const uint8_t pos[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
+    uint8_t *b = (uint8_t *)e;
+    memset(b, 0, 32);
+    b[0]  = (uint8_t)(seq | (last ? 0x40u : 0u));
+    b[11] = 0x0F;
+    b[13] = sum;
+    for (uint32_t k = 0; k < 13; k++) {
+        size_t   idx = (size_t)(seq - 1u) * 13u + k;
+        uint16_t ch  = idx < len ? (uint8_t)lname[idx] : (idx == len ? 0x0000u : 0xFFFFu);
+        b[pos[k]]     = (uint8_t)ch;
+        b[pos[k] + 1] = (uint8_t)(ch >> 8);
+    }
+}
+
+/* Appends the entries for lname (+".bin") at m_dir[m_dir_used]; false if full. */
+static bool dir_add_long(const char *base, uint8_t mode, uint16_t cluster, uint32_t size) {
+    static const char hex[] = "0123456789ABCDEF";
+    char     lname[40];
+    char     a[12];
+    size_t   len = (size_t)snprintf(lname, sizeof(lname), "%s.bin", base);
+    uint32_t n   = (uint32_t)((len + 12u) / 13u);
+    if (len >= sizeof(lname) || m_dir_used + n + 1u > ROOT_ENTRIES) return false;
+
+    size_t j = 0;
+    for (const char *c = base; *c && j < 5; c++) {
+        char u = (*c >= 'a' && *c <= 'z') ? (char)(*c - 32) : *c;
+        if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9')) a[j++] = u;
+    }
+    while (j < 5) a[j++] = '_';
+    a[5] = '~'; a[6] = hex[mode >> 4]; a[7] = hex[mode & 15];
+    memcpy(&a[8], "BIN", 3);
+    uint8_t sum = lfn_sum(a);
+
+    for (uint32_t s = n; s >= 1u; s--)
+        lfn_put(&m_dir[m_dir_used++], lname, len, s, s == n, sum);
+    dir_file(&m_dir[m_dir_used++], a, cluster, size);
+    return true;
+}
+
 /* ---- snapshot ------------------------------------------------------------ */
 
 static void snapshot_build(void) {
-    static const char hex[] = "0123456789ABCDEF";
+    char     nb[24];
     uint32_t h = 2166136261u;           /* FNV-1a over (mode,size) pairs */
     uint16_t next = INFO_CLUSTER + 1u;
     size_t   il = 0;
@@ -202,7 +271,7 @@ static void snapshot_build(void) {
     m_rec_mode = -1;
 
     il += (size_t)snprintf(m_info + il, sizeof(m_info) - il,
-                           "Standalone results (read-only)\r\nMODExx.BIN: xx = mode id (hex)\r\n");
+                           "Standalone results (read-only)\r\n<mode>.bin: raw result record\r\n");
 
     for (uint32_t m = 1; m < STANDALONE_MODE__COUNT; m++) {
         uint16_t sz = rec_load((uint8_t)m, m_rec, sizeof(m_rec));
@@ -219,7 +288,8 @@ static void snapshot_build(void) {
         h = (h ^ sz) * 16777619u;
         if (il < sizeof(m_info)) {
             il += (size_t)snprintf(m_info + il, sizeof(m_info) - il,
-                                   "MODE%c%c.BIN %u\r\n", hex[m >> 4], hex[m & 15], (unsigned)sz);
+                                   "%s.bin %u\r\n", mode_base((uint8_t)m, nb, sizeof(nb)),
+                                   (unsigned)sz);
         }
     }
     if (il >= sizeof(m_info)) il = sizeof(m_info) - 1u;
@@ -230,11 +300,11 @@ static void snapshot_build(void) {
     memcpy(m_dir[0].name, k_bpb_tmpl.volume_label, 11);
     m_dir[0].attr = 0x08;
     dir_file(&m_dir[1], "INFO    TXT", INFO_CLUSTER, m_info_size);
+    m_dir_used = 2;
     for (uint32_t i = 0; i < m_nfiles; i++) {
-        char n[12] = "MODE00  BIN";
-        n[4] = hex[m_files[i].mode >> 4];
-        n[5] = hex[m_files[i].mode & 15];
-        dir_file(&m_dir[2 + i], n, m_files[i].first_cluster, m_files[i].size);
+        if (!dir_add_long(mode_base(m_files[i].mode, nb, sizeof(nb)), m_files[i].mode,
+                          m_files[i].first_cluster, m_files[i].size))
+            NRF_LOG_WARNING("msc data: root dir full, mode %u hidden", m_files[i].mode);
     }
     m_valid = true;
     NRF_LOG_INFO("msc data: %u file(s)", (unsigned)m_nfiles);

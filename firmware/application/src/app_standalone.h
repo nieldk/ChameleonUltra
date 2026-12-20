@@ -246,6 +246,7 @@ size_t              app_standalone_get_status(char *out, size_t out_max);
 
 standalone_rc_t     app_standalone_set_config(standalone_mode_t mode,
         const uint8_t *cfg, size_t cfg_len);
+const char     *app_standalone_mode_name(standalone_mode_t id);
 standalone_rc_t     app_standalone_get_config(standalone_mode_t mode,
         uint8_t *cfg, size_t cfg_max,
         size_t *cfg_len);

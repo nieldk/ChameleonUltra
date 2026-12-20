@@ -15,7 +15,8 @@ Control:
 Files (FAT12, label `CHAMDATA`):
 
 * `INFO.TXT`: list of the files below with sizes.
-* `MODExx.BIN`: persisted result of standalone mode `xx` (hex mode id), the same
+* `<mode>.bin`: persisted result of a standalone mode, named after it (e.g.
+  `nfc_canary.bin`, `hf14a_tap_sniff.bin`), the same
   bytes `standalone get-result` returns. Max 2080 bytes each
   (`STANDALONE_RESULT_PERSIST_MAX`).
 
@@ -41,15 +42,15 @@ per-mode FDS record.
 no path it finds the mounted `CHAMDATA` drive (Linux via findmnt or the usual
 media folders, macOS `/Volumes`, Windows by volume label, WSL via the Windows
 drive letter) and decodes every file on it. Otherwise it
-takes one `MODExx.BIN` (xx = hex mode id) or the drive folder, and accepts the
+takes one `<mode>.bin` or the drive folder, and accepts the
 same options as `standalone <mode> get-result`:
 
 ```
 standalone decode
 standalone decode /media/user/CHAMDATA
-standalone decode /media/user/CHAMDATA/MODE09.BIN --json
-standalone decode /media/user/CHAMDATA/MODE0B.BIN --pm3 sniff
+standalone decode /media/user/CHAMDATA/nfc_canary.bin --json
+standalone decode /media/user/CHAMDATA/hf14a_tap_sniff.bin --pm3 sniff
 ```
 
 For a folder, `--pm3 <prefix>` writes `<prefix>-<id>-NN.trace` per mode. A file
-not named `MODExx.BIN` needs `--mode <name|hex>`. `-f` needs a single file.
+not named after its mode needs `--mode <name|hex>`. `-f` needs a single file.
