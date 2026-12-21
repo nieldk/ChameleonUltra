@@ -125,6 +125,22 @@ capture (`lf interactive trace` / `tuning` / `env`) debug a new reader or
 board without a reflash on the emulation side. See
 [lf-interactive-hitag2.md](lf-interactive-hitag2.md).
 
+## T55xx envelope password oracle
+
+`lf t55xx chk` and `bruteforce` gain an `--envelope` accept test (client only,
+`cli_lf.py`). A password-gated read answers only on the correct password, so the
+raw SAADC envelope (read mode 2, already captured) either carries tag modulation
+or just carrier and noise. Instead of requiring a clean 32-bit Manchester decode,
+the envelope is scored against a silent baseline taken from wrong-password reads:
+a response counts when its variance is at least 3x the baseline and its midline
+transition rate is coherent (near `2*len/rf`, so noise and DC steps are rejected).
+This catches weak or odd-rate responses the decoder drops. `chk --rank N` lists
+the N highest-scoring candidates as a best-effort guess. A tag that modulates for
+wrong passwords too is reported as unprotected and the run stops, since a password
+frame to an unprotected tag risks a bad write. Best effort, not per-bit recovery:
+the T5577 compare is all-or-nothing, so the gain is sensitivity, not a smaller
+search space. Host tests in `software/script/tests/test_t55_envelope.py`.
+
 ## DESFire EV3 slot types
 
 `TAG_TYPE_DESFIRE_EV3_2K/4K/8K` (1306–1308) sit beside the EV1/EV2 types. The

@@ -1828,6 +1828,7 @@ WARNING: may brick a non-password-protected chip — a password frame sent to a 
 - `-b`, `--block` — block to probe (default 7, the config block) (default: 7)
 - `--rf`
 - `--pg1` — Target page 1
+- `--envelope` — Accept by raw SAADC envelope response, not a clean 32-bit decode (catches weak or odd-rate responses the decoder misses)
 - `--r0` — downlink - fixed bit length
 - `--r1` — downlink - long leading reference
 - `--r2` — downlink - leading zero
@@ -1841,6 +1842,8 @@ Dictionary attack on a T55xx block. A wrong password gets no response from the t
 - `--rf`
 - `--pg1` — Target page 1
 - `--dict` — Password dictionary file (default: built-in t55xx_default_pwds.dic)
+- `--envelope` — Accept by raw SAADC envelope response, not a clean 32-bit decode (catches weak or odd-rate responses the decoder misses)
+- `--rank` — Best effort (implies --envelope): after the sweep, list the N highest-scoring passwords by envelope response (0 = off)
 - `--r0` — downlink - fixed bit length
 - `--r1` — downlink - long leading reference
 - `--r2` — downlink - leading zero
