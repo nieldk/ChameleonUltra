@@ -1262,6 +1262,76 @@ def _t55_block_sources(cmd, block, rf, pwd, page1, dl=0):
     return out
 
 
+# --- Envelope-response oracle (best-effort password scoring) ----------------
+# A password-gated read answers only on the correct password, so the SAADC
+# envelope carries tag modulation (correct) or just carrier + noise (wrong). The
+# decode oracle (_t55_read_word) needs a clean 32-bit Manchester period and so
+# misses weak or odd-rate responses; this scores the raw envelope against a
+# silent baseline taken from deliberately-wrong passwords. Best effort: the score
+# ranks how strongly the tag answered, it is not a clean-decode proof.
+
+# A response is coherent envelope modulation (variance over the silent baseline
+# by this ratio, transition rate near the expected half-cell rate). Noise is low
+# variance and transitions far too often; a DC step too seldom.
+_T55_ENV_RATIO = 3.0
+# Wrong-password sentinels for the silent baseline. Three cuts the odds that a
+# real password happens to match one.
+_T55_ENV_SENTINELS = (0x5A5A5A5A, 0xA5A5A5A5, 0x0F1E2D3C)
+
+
+def _t55_env_metrics(samples, rf):
+    """(variance, coherent) of a SAADC envelope past the field-on lead-in. A tag
+    modulating at RF/n flips the envelope about every rf/2 samples, so a real
+    response transitions near 2*len/rf times; noise crosses the midline far more
+    often, a DC step far less. coherent gates that band."""
+    if len(samples) < 160:
+        return 0.0, False
+    s = samples[96:]  # drop the field-on ramp
+    lo, hi = min(s), max(s)
+    mean = sum(s) / len(s)
+    var = sum((x - mean) ** 2 for x in s) / len(s)
+    if hi - lo < 4:  # essentially flat: no modulation
+        return var, False
+    mid = (lo + hi) / 2.0
+    b = [1 if x >= mid else 0 for x in s]
+    trans = sum(1 for i in range(1, len(b)) if b[i] != b[i - 1])
+    expected = 2.0 * len(s) / rf
+    coherent = 0.3 * expected <= trans <= 3.0 * expected
+    return var, coherent
+
+
+def _t55_env_capture(cmd, block, rf, pwd, page1, dl):
+    """One password-gated envelope read -> (variance, coherent)."""
+    n, samples = cmd.lf_t55xx_read(block, rf, pwd, page1, adc=True, dl_mode=dl)
+    if not n:
+        return 0.0, False
+    return _t55_env_metrics(samples, rf)
+
+
+def _t55_env_baseline(cmd, block, rf, page1, dl):
+    """Silent baseline variance from wrong passwords -> (baseline, unprotected).
+    unprotected flags a tag that modulates coherently for wrong passwords too:
+    nothing to recover, and password frames to it risk a bad write."""
+    vs, coh = [], []
+    for sv in _T55_ENV_SENTINELS:
+        v, c = _t55_env_capture(cmd, block, rf, sv.to_bytes(4, "big"), page1, dl)
+        vs.append(v)
+        coh.append(c)
+    unprotected = sum(coh) >= 2
+    silent = sorted(v for v, c in zip(vs, coh) if not c) or sorted(vs)
+    base = silent[len(silent) // 2]  # median of the silent captures
+    return max(base, 1.0), unprotected
+
+
+def _t55_env_score(cmd, block, rf, pwd, page1, dl, base):
+    """Envelope response score for one candidate: variance over the silent
+    baseline, or 0.0 if the response is not coherent modulation."""
+    v, coherent = _t55_env_capture(cmd, block, rf, pwd, page1, dl)
+    if not coherent:
+        return 0.0
+    return v / base
+
+
 def _t55_detect_sources(cmd, rf, pwd, modcode, dl=0):
     """Candidate demodulated bit strings for detecting block 0 at this rate. For
     Manchester, try the firmware EDGE decode first (block 0 is sparse, so the edge
@@ -1577,6 +1647,12 @@ class LFT55xxBruteforce(ReaderRequiredUnit):
                             help="block to probe (default 7, the config block)")
         parser.add_argument("--rf", type=int, default=None, metavar="<n>")
         parser.add_argument("--pg1", action="store_true", help="Target page 1")
+        parser.add_argument(
+            "--envelope",
+            action="store_true",
+            help="Accept by raw SAADC envelope response, not a clean 32-bit decode "
+                 "(catches weak or odd-rate responses the decoder misses)",
+        )
         _t55_add_dl_args(parser)
         return parser
 
@@ -1588,6 +1664,14 @@ class LFT55xxBruteforce(ReaderRequiredUnit):
         if start > end:
             print(f"{CR} - start password is larger than end password.{C0}")
             return
+        base = None
+        if args.envelope:
+            print(f"{CY} - envelope oracle: baselining silent response (RF/{rf})...{C0}")
+            base, unprotected = _t55_env_baseline(self.cmd, args.block, rf, args.pg1, dl)
+            if unprotected:
+                print(f"{CR} - tag answers wrong passwords too: it looks unprotected, "
+                      f"so there is no password to find. Stopping.{C0}")
+                return
         total = end - start + 1
         print(f"{CY} - searching [{start:08X} -> {end:08X}] ({total} candidates) "
               f"against block {args.block} (RF/{rf})... Ctrl-C to stop.{C0}")
@@ -1595,11 +1679,21 @@ class LFT55xxBruteforce(ReaderRequiredUnit):
         try:
             while True:
                 pwd = curr.to_bytes(4, "big")
-                bits = _t55_decode_bits(self.cmd, args.block, rf, pwd, args.pg1, modulation=0, dl=dl)
-                period, unit = _t55_stream_block(bits) if bits else (None, None)
-                if period == 32:
-                    print(f"{CG} - password found: {curr:08X} (block {args.block} = {int(unit, 2):08X}){C0}")
-                    return
+                if args.envelope:
+                    score = _t55_env_score(self.cmd, args.block, rf, pwd, args.pg1, dl, base)
+                    if score >= _T55_ENV_RATIO:
+                        word = _t55_read_word(self.cmd, args.block, rf, pwd, args.pg1, dl)
+                        tail = f", block {args.block} = {word:08X}" if word is not None else \
+                            " (envelope response, no clean decode)"
+                        print(f"{CG} - password found: {curr:08X} "
+                              f"(score {score:.1f}x{tail}){C0}")
+                        return
+                else:
+                    bits = _t55_decode_bits(self.cmd, args.block, rf, pwd, args.pg1, modulation=0, dl=dl)
+                    period, unit = _t55_stream_block(bits) if bits else (None, None)
+                    if period == 32:
+                        print(f"{CG} - password found: {curr:08X} (block {args.block} = {int(unit, 2):08X}){C0}")
+                        return
                 if (curr - start + 1) % 256 == 0:
                     print(f"   ...{curr - start + 1}/{total} ({curr:08X})")
                 if curr == end:
@@ -1633,6 +1727,20 @@ class LFT55xxChk(ReaderRequiredUnit):
             metavar="<file>",
             help="Password dictionary file (default: built-in t55xx_default_pwds.dic)",
         )
+        parser.add_argument(
+            "--envelope",
+            action="store_true",
+            help="Accept by raw SAADC envelope response, not a clean 32-bit decode "
+                 "(catches weak or odd-rate responses the decoder misses)",
+        )
+        parser.add_argument(
+            "--rank",
+            type=int,
+            default=0,
+            metavar="<N>",
+            help="Best effort (implies --envelope): after the sweep, list the N "
+                 "highest-scoring passwords by envelope response (0 = off)",
+        )
         _t55_add_dl_args(parser)
         return parser
 
@@ -1653,6 +1761,8 @@ class LFT55xxChk(ReaderRequiredUnit):
         except OSError as e:
             print(f"{CR} - can't open {path}: {e}{C0}")
             return
+        if args.envelope or args.rank:
+            return self._exec_envelope(args, dl, rates[0], cands)
         shown = "/".join(f"RF/{r}" for r in rates)
         print(f"{CY} - trying {len(cands)} password(s) against block {args.block} ({shown})...{C0}")
         for i, cand in enumerate(cands):
@@ -1669,6 +1779,52 @@ class LFT55xxChk(ReaderRequiredUnit):
                         return
             if (i + 1) % 20 == 0:
                 print(f"   ...{i + 1}/{len(cands)}")
+        print(f"{CR} - no password in the dictionary unlocked block {args.block}.{C0}")
+
+    def _exec_envelope(self, args, dl, rf, cands):
+        """Envelope-scored dictionary run. Scores each password by how strongly
+        the tag answered (SAADC variance over a silent baseline) rather than by a
+        clean decode, so weak or odd-rate responses still register. Best effort:
+        a high score is a likely password, confirmed by a clean decode when one is
+        available."""
+        print(f"{CY} - envelope oracle: baselining silent response (RF/{rf})...{C0}")
+        base, unprotected = _t55_env_baseline(self.cmd, args.block, rf, args.pg1, dl)
+        if unprotected:
+            print(f"{CR} - tag answers wrong passwords too: it looks unprotected, so "
+                  f"there is no password to find. Sending password frames to an "
+                  f"unprotected tag risks a bad write - stopping.{C0}")
+            return
+        print(f"{CY} - scoring {len(cands)} password(s) against block {args.block} "
+              f"(RF/{rf}, accept >= {_T55_ENV_RATIO:.0f}x baseline)...{C0}")
+        scored = []
+        for i, cand in enumerate(cands):
+            try:
+                pwd = _t55_hex4(cand, "dict entry")
+            except ArgsParserError:
+                continue
+            score = _t55_env_score(self.cmd, args.block, rf, pwd, args.pg1, dl, base)
+            if score > 0:
+                scored.append((score, cand.upper(), pwd))
+            if score >= _T55_ENV_RATIO and not args.rank:
+                word = _t55_read_word(self.cmd, args.block, rf, pwd, args.pg1, dl)
+                tail = f", block {args.block} = {word:08X}" if word is not None else                     " (envelope response, no clean decode)"
+                print(f"{CG} - password found: {cand.upper()} at RF/{rf} "
+                      f"(score {score:.1f}x{tail}){C0}")
+                return
+            if (i + 1) % 20 == 0:
+                print(f"   ...{i + 1}/{len(cands)}")
+        scored.sort(reverse=True)
+        if args.rank:
+            top = scored[: args.rank]
+            if not top:
+                print(f"{CR} - no candidate produced a response above the noise.{C0}")
+                return
+            print(f"{CY} - best-effort ranking (envelope score, higher = more likely):{C0}")
+            for score, name, _ in top:
+                mark = CG if score >= _T55_ENV_RATIO else CY
+                print(f"   {mark}{name}  {score:6.1f}x{C0}")
+            print(f"{CY} - try the top entries with `lf t55xx detect -p <pwd>`.{C0}")
+            return
         print(f"{CR} - no password in the dictionary unlocked block {args.block}.{C0}")
 
 
