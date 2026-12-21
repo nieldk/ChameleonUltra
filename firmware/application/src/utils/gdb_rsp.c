@@ -10,6 +10,7 @@
 #include "nrf_fstorage.h"
 #include "nrf_fstorage_sd.h"
 #include "usb_main.h"
+#include "app_standalone.h"
 
 #define NRF_LOG_MODULE_NAME gdbrsp
 #include "nrf_log.h"
@@ -696,6 +697,7 @@ static void do_monitor(const char *p, const char *end) {
                   "  monitor info        gateway state\n"
                   "  monitor unlock-app  allow writes into the app region\n"
                   "  monitor lock        restore the default write floor\n"
+                  "  monitor disarm      leave the gateway, link back to the CLI\n"
                   "  monitor reset       reboot the device (drops this gdb link)\n");
         return;
     }
@@ -725,6 +727,18 @@ static void do_monitor(const char *p, const char *end) {
         snprintf(b + n, sizeof(b) - n, "exec: off (memory read + flash load only)\n");
 #endif
         mon_reply(b);
+        return;
+    }
+    if (strcmp(cmd, "disarm") == 0) {
+        /* Deferred: the standalone tick runs on_exit (gdb_rsp_leave) after this
+         * reply is out, then the link carries CLI frames again. */
+        mon_reply("disarming, link returns to the CLI\n");
+        fl_flush(true);
+        fl_reset();
+#if CONFIG_GDB_GATEWAY_EXEC
+        if (m_halted) { bp_clear_all(); m_run = 1; }   /* let the main loop run the tick */
+#endif
+        app_standalone_request_disarm();
         return;
     }
     if (strcmp(cmd, "reset") == 0) {
