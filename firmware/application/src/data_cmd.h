@@ -173,6 +173,8 @@
 #define DATA_CMD_LOGIC_STOP                     (3039)
 #define DATA_CMD_LOGIC_SPI_READ                 (3040)  // in: offset(2) count(2)
 #endif
+#define DATA_CMD_PARADOX_WRITE_TO_T55XX         (3023)  /* same as RRG */
+#define DATA_CMD_PARADOX_SCAN                   (3049)  /* RRG uses 3022, taken by FDXB_WRITE_TO_T55XX in this fork */
 #define DATA_CMD_PYRAMID_SCAN                   (3041)  /* RRG uses 3021, taken by FDXB_SCAN in this fork */
 #define DATA_CMD_LF_XTAL_START                  (3042)  // hold HFXO, start free-running 16MHz tick count on TIMER1
 #define DATA_CMD_LF_XTAL_READ                   (3043)  // out: raw_ticks(4) hfclk_lapsed(1) running(1)
@@ -314,6 +316,8 @@
 #define DATA_CMD_INDALA_GET_EMU_ID              (5015)
 #define DATA_CMD_FDXB_SET_EMU_ID                (5016)
 #define DATA_CMD_FDXB_GET_EMU_ID                (5017)
+#define DATA_CMD_PARADOX_SET_EMU_ID             (5022)  /* RRG uses 5014/5015, taken by INDALA in this fork */
+#define DATA_CMD_PARADOX_GET_EMU_ID             (5023)
 #define DATA_CMD_HITAG2_SET_EMU_ID              (5018)  // in: 32 bytes, 8 pages
 #define DATA_CMD_HITAG2_GET_EMU_ID              (5019)  // out: 32 bytes, 8 pages
 #define DATA_CMD_HITAG2_GET_NONCES              (5020)  // out: n(1) + n*8 bytes {nR}{aR} captured while emulating (sect 5.3)

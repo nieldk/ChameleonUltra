@@ -16,6 +16,9 @@ import lf_info
 from fdxb_country import country_code_name
 from cli_core import (
     jablotron_card_id,
+    paradox_crc_status,
+    paradox_fields,
+    paradox_wire_payload,
     pac_encode_raw,
     indala_encode_raw,
     indala_format_output,
@@ -59,6 +62,7 @@ from cli_core import (
     lf_ioprox,
     lf_jablotron,
     lf_pyramid,
+    lf_paradox,
     lf_pac,
     lf_t55xx,
     lf_viking,
@@ -318,6 +322,22 @@ class LFIOProxReadArgsUnit(DeviceRequiredUnit):
             "-v", "--verbose", action="store_true", help="Verbose output"
         )
         return parser
+
+
+class LFParadoxIdArgsUnit(DeviceRequiredUnit):
+    @staticmethod
+    def add_card_arg(parser: ArgumentParserNoExit, required=False):
+        parser.add_argument(
+            "--id", type=str, required=required, help="Paradox tag data (6 bytes hex)", metavar="<hex>"
+        )
+        return parser
+
+    def before_exec(self, args: argparse.Namespace):
+        if not super().before_exec(args):
+            return False
+        if args.id is not None and not re.match(r"^[a-fA-F0-9]{12}$", args.id):
+            raise ArgsParserError("ID must include 12 HEX symbols")
+        return True
 
 
 class LFVikingIdArgsUnit(DeviceRequiredUnit):
@@ -3124,6 +3144,85 @@ class LFPacEconfig(SlotIndexArgsAndGoUnit, LFPacIdArgsUnit):
             print(f"CN: {card_id_ascii} | Raw: {raw.hex().upper()}")
 
 
+def _print_paradox(data: bytes):
+    fc, card_id, crc = paradox_fields(data)
+    print(" Paradox")
+    print(f"   Data: {color_string((CY, data.hex().upper()))}")
+    print(f"   FC: {color_string((CG, fc))}")
+    print(f"   Card: {color_string((CG, card_id))}")
+    print(f"   CRC: {color_string((CG, crc))} ({paradox_crc_status(data)})")
+
+
+def write_and_verify_paradox(cmd, id_bytes: bytes) -> bool:
+    """Write, then read the T55xx back once and compare the 44 transmitted bits."""
+    cmd.paradox_write_to_t55xx(id_bytes)
+    print(f" - Paradox ID write command sent: {id_bytes.hex().upper()}")
+    response = cmd.paradox_scan_response()
+    if response.status == Status.LF_TAG_NO_FOUND:
+        print(" - Paradox T55xx write submitted; read-back failed: tag not found.")
+        return False
+    if response.status != Status.LF_TAG_OK:
+        raise UnexpectedResponseError(f"Paradox T55xx read-back failed: status 0x{int(response.status):02X}")
+    readback = response.parsed
+    if not isinstance(readback, (bytes, bytearray)) or len(readback) != 6:
+        raise UnexpectedResponseError("Paradox T55xx read-back returned invalid data")
+    expected_wire = paradox_wire_payload(id_bytes)
+    readback_wire = paradox_wire_payload(bytes(readback))
+    if expected_wire != readback_wire:
+        print(" - Paradox T55xx write submitted; read-back mismatch.")
+        print(f"   Expected 44 bits: {expected_wire.hex().upper()}")
+        print(f"   Read-back 44 bits: {readback_wire.hex().upper()}")
+        return False
+    print(" - Paradox T55xx write verified: read-back matches 44 data bits.")
+    return True
+
+
+@lf_paradox.command("read")
+class LFParadoxRead(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = "Scan Paradox tag and print card data"
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        _print_paradox(bytes(self.cmd.paradox_scan()))
+
+
+@lf_paradox.command("write")
+class LFParadoxWriteT55xx(LFParadoxIdArgsUnit, ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = "Write Paradox card data to t55xx"
+        return self.add_card_arg(parser, required=True)
+
+    def on_exec(self, args: argparse.Namespace):
+        write_and_verify_paradox(self.cmd, bytes.fromhex(args.id))
+
+
+@lf_paradox.command("econfig")
+class LFParadoxEconfig(SlotIndexArgsAndGoUnit, LFParadoxIdArgsUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = "Set or get emulated Paradox card data"
+        self.add_slot_args(parser)
+        self.add_card_arg(parser)
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        if args.id is not None:
+            slotinfo = self.cmd.get_slot_info()
+            selected = SlotNumber.from_fw(self.cmd.get_active_slot())
+            lf_tag_type = TagSpecificType(slotinfo[selected - 1]["lf"])
+            if lf_tag_type != TagSpecificType.Paradox:
+                print(f"{color_string((CR, 'WARNING'))}: Slot type not set to Paradox.")
+            self.cmd.paradox_set_emu_id(bytes.fromhex(args.id))
+            print(" - Set Paradox tag data success.")
+        else:
+            data = bytes(self.cmd.paradox_get_emu_id())
+            print(" - Get Paradox tag data success.")
+            _print_paradox(data)
+
+
 @lf_viking.command("read")
 class LFVikingRead(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -3223,6 +3322,7 @@ class LFT55xxClone(ReaderRequiredUnit):
       electra  --id <26 hex>         e.g. --id DEADBEEF880102030405060708
       hid      -f <format> --cn <n>  e.g. -f H10301 --fc 10 --cn 1234
       ioprox   --ver <n> --fc <n> --cn <n>   OR   --raw8 <16 hex>
+      paradox  --id <12 hex>         e.g. --id 123456789AB0
       pac      --id <8 ASCII>        e.g. --id 11223344
       viking   --id <8 hex>          e.g. --id DEADBEEF
       idteck   --id <16 hex>         e.g. --id 4944544BDEADBEEF
@@ -3231,13 +3331,13 @@ class LFT55xxClone(ReaderRequiredUnit):
     Only supported on Chameleon Ultra (Lite has no LF writer).
     """
 
-    TYPES = ["em410x", "electra", "hid", "ioprox", "pac", "viking", "idteck"]
+    TYPES = ["em410x", "electra", "hid", "ioprox", "paradox", "pac", "viking", "idteck"]
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
             "Clone a LF card ID onto a blank T55xx tag.\n"
-            "Supported types: em410x, electra, hid, ioprox, pac, viking, idteck.\n"
+            "Supported types: em410x, electra, hid, ioprox, paradox, pac, viking, idteck.\n"
             "Only supported on Chameleon Ultra (Lite has no LF writer)."
         )
         parser.add_argument(
@@ -3255,7 +3355,7 @@ class LFT55xxClone(ReaderRequiredUnit):
             type=str,
             required=False,
             metavar="HEX",
-            help="Card ID in hex: 10 for em410x, 26 for electra, 8 for viking, 8 or 16 for idteck; 8 ASCII chars for pac",
+            help="Card ID in hex: 10 for em410x, 26 for electra, 12 for paradox, 8 for viking, 8 or 16 for idteck; 8 ASCII chars for pac",
         )
         # HID Prox
         parser.add_argument(
@@ -3393,6 +3493,15 @@ class LFT55xxClone(ReaderRequiredUnit):
             id_bytes = args.id.encode("ascii")
             self.cmd.pac_write_to_t55xx(id_bytes)
             print(f" - PAC/Stanley ID cloned to T55xx: {args.id}")
+
+        elif t == "paradox":
+            if args.id is None:
+                raise ArgsParserError("--id is required for paradox")
+            if not re.match(r"^[a-fA-F0-9]{12}$", args.id):
+                raise ArgsParserError(
+                    "--id must be exactly 12 hex characters for paradox"
+                )
+            write_and_verify_paradox(self.cmd, bytes.fromhex(args.id))
 
         elif t == "viking":
             if args.id is None:

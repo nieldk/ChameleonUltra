@@ -1976,6 +1976,13 @@ class HWSlotList(DeviceRequiredUnit):
                         lines.append(f"    {'Facility:':36}{color_string((CG, f'{fc} [0x{fc:02X}]'))}")
                         lines.append(f"    {'ID:':36}{color_string((CY, cn))}")
                         lines.append(f"    {'Raw:':36}{color_string((CY, raw8.hex().upper()))}")
+                    if lf_tag_type == TagSpecificType.Paradox:
+                        pdx = self.cmd.paradox_get_emu_id()
+                        fc, cn, crc = paradox_fields(pdx)
+                        lines.append(f"    {'Data:':36}{color_string((CY, pdx.hex().upper()))}")
+                        lines.append(f"    {'FC:':36}{color_string((CG, fc))}")
+                        lines.append(f"    {'Card:':36}{color_string((CG, cn))}")
+                        lines.append(f"    {'CRC:':36}{color_string((CG, crc))} ({paradox_crc_status(pdx)})")
                     if lf_tag_type == TagSpecificType.Viking:
                         id = self.cmd.viking_get_emu_id()
                         lines.append(f"    {'ID:':36}{color_string((CY, id.hex().upper()))}")

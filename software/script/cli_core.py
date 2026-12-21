@@ -892,6 +892,7 @@ lf_fdxb = lf.subgroup("fdxb", "FDX-B animal tag commands (134.2 kHz)")
 lf_generic = lf.subgroup("generic", "Generic commands")
 lf_idteck = lf.subgroup("idteck", "IDTECK commands")
 lf_pyramid = lf.subgroup("pyramid", "Farpointe/Pyramid commands")
+lf_paradox = lf.subgroup("paradox", "Paradox commands")
 lf_t55xx = lf.subgroup("t55xx", "T55xx/T5577 raw block commands")
 
 
@@ -1593,6 +1594,77 @@ def jablotron_card_id(raw_bytes: bytes) -> int:
     for b in raw_bytes:
         card_id = card_id * 100 + ((b >> 4) * 10) + (b & 0x0F)
     return card_id
+
+
+def paradox_fields(raw_bytes: bytes) -> tuple[int, int, int]:
+    """Extract Paradox facility, card number, and CRC fields."""
+    if len(raw_bytes) != 6:
+        raise ValueError("Paradox data must be exactly 6 bytes")
+    value = int.from_bytes(raw_bytes, byteorder="big")
+    return ((value >> 30) & 0xFF, (value >> 14) & 0xFFFF, (value >> 6) & 0xFF)
+
+
+def _paradox_manchester_u16(value: int) -> int:
+    encoded = 0
+    for bit in range(16):
+        encoded = (encoded << 2) | (2 if value & (0x8000 >> bit) else 1)
+    return encoded
+
+
+def _paradox_crc_for_fields(facility_code: int, card_number: int) -> int:
+    facility_encoded = _paradox_manchester_u16(facility_code)
+    card_encoded = _paradox_manchester_u16(card_number)
+    crc_input = bytes(
+        (
+            0x05,
+            0x55,
+            0x55,
+            (facility_encoded >> 8) & 0xFF,
+            facility_encoded & 0xFF,
+            (card_encoded >> 24) & 0xFF,
+            (card_encoded >> 16) & 0xFF,
+            (card_encoded >> 8) & 0xFF,
+            card_encoded & 0xFF,
+        )
+    )
+    crc = 0
+    for byte in crc_input:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0x8C if crc & 1 else crc >> 1
+    return crc ^ 0x06
+
+
+def paradox_crc_info(raw_bytes: bytes) -> tuple[int, int, bool, bool]:
+    """Return stored CRC, expected CRC, field match, and canonical-layout status."""
+    if len(raw_bytes) != 6:
+        raise ValueError("Paradox data must be exactly 6 bytes")
+    value = int.from_bytes(raw_bytes, byteorder="big")
+    facility_code, card_number, stored_crc = paradox_fields(raw_bytes)
+    expected_crc = _paradox_crc_for_fields(facility_code, card_number)
+    canonical_layout = (value >> 38) == 0 and ((value >> 4) & 0x03) == 0x03
+    return stored_crc, expected_crc, stored_crc == expected_crc, canonical_layout
+
+
+def paradox_crc_status(raw_bytes: bytes) -> str:
+    """Describe CRC result without calling noncanonical frame data valid."""
+    stored_crc, expected_crc, matches, canonical_layout = paradox_crc_info(raw_bytes)
+    if canonical_layout and matches:
+        result = "valid"
+    elif canonical_layout:
+        result = "mismatch"
+    elif matches:
+        result = "matches fields; noncanonical frame layout"
+    else:
+        result = "mismatch; noncanonical frame layout"
+    return f"{result}; expected {expected_crc}"
+
+
+def paradox_wire_payload(raw_bytes: bytes) -> bytes:
+    """Normalize Paradox data to its 44 transmitted bits for comparison."""
+    if len(raw_bytes) != 6:
+        raise ValueError("Paradox data must be exactly 6 bytes")
+    return bytes(raw_bytes[:5]) + bytes((raw_bytes[5] & 0xF0,))
 
 
 def pac_encode_raw(card_id: bytes) -> bytes:

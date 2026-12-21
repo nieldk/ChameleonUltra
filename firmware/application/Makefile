@@ -173,6 +173,7 @@ SRC_FILES += \
   $(PROJ_DIR)/rfid/nfctag/lf/protocols/wiegand.c \
   $(PROJ_DIR)/rfid/nfctag/lf/protocols/idteck.c \
   $(PROJ_DIR)/rfid/nfctag/lf/protocols/pyramid.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/paradox.c \
   $(PROJ_DIR)/rfid/nfctag/lf/interactive/lf_ia_codec.c \
   $(PROJ_DIR)/rfid/nfctag/lf/interactive/lf_ia_engine.c \
   $(PROJ_DIR)/rfid/nfctag/lf/interactive/lf_ia_trace.c \
@@ -630,6 +631,7 @@ endif
     $(PROJ_DIR)/rfid/reader/lf/lf_fdxb_data.c \
     $(PROJ_DIR)/rfid/reader/lf/lf_psk_reader.c \
     $(PROJ_DIR)/rfid/reader/lf/lf_pyramid_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_paradox_data.c \
 
   INC_FOLDERS +=\
     ${PROJ_DIR}/rfid/reader/ \

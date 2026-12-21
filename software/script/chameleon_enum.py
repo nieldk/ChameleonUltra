@@ -144,6 +144,8 @@ class Command(enum.IntEnum):
     FDXB_SCAN = 3021
     FDXB_WRITE_TO_T55XX = 3022
     PYRAMID_SCAN = 3041
+    PARADOX_SCAN = 3049
+    PARADOX_WRITE_TO_T55XX = 3023
     INDALA_SCAN = 3035
     INDALA_WRITE_TO_T55XX = 3036
     LOGIC_ARM = 3037
@@ -271,6 +273,8 @@ class Command(enum.IntEnum):
     INDALA_GET_EMU_ID = 5015
     FDXB_SET_EMU_ID = 5016
     FDXB_GET_EMU_ID = 5017
+    PARADOX_SET_EMU_ID = 5022
+    PARADOX_GET_EMU_ID = 5023
     HITAG2_SET_EMU_ID = 5018
     HITAG2_GET_EMU_ID = 5019
     HITAG2_GET_NONCES = 5020
@@ -434,8 +438,8 @@ class TagSpecificType(enum.IntEnum):
     HIDProx = 200
     ioProx = 201
     Pyramid = 202
+    Paradox = 203
     # AWID
-    # Paradox
 
     # PSK Tag-Talk-First      300
     # Keri
@@ -548,6 +552,8 @@ class TagSpecificType(enum.IntEnum):
             return "ioProx"
         elif self == TagSpecificType.Pyramid:
             return "Farpointe/Pyramid"
+        elif self == TagSpecificType.Paradox:
+            return "Paradox"
         elif self == TagSpecificType.PAC:
             return "PAC/Stanley"
         elif self == TagSpecificType.Viking:

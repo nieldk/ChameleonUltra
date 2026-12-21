@@ -39,9 +39,9 @@ region and the RAM gap between the heap and the 8 KB stack.
 
 | preset | flags | flash free | RAM free |
 |---|---|---|---|
-| rfid-pentest | `HF14A_SUITE=1` | ~37.1 KB | ~41.6 KB |
-| wireless | `WIRELESS_SUITE=1` | ~36.0 KB | ~39.6 KB |
-| debug | `ENABLE_ST25TB_EMULATE=1 STANDALONE_GDB_GATEWAY=1 ENABLE_HF14B_SCAN=0` | ~25.5 KB | ~44.4 KB |
+| rfid-pentest | `HF14A_SUITE=1` | ~34.4 KB | ~41.5 KB |
+| wireless | `WIRELESS_SUITE=1` | ~33.3 KB | ~39.5 KB |
+| debug | `ENABLE_ST25TB_EMULATE=1 STANDALONE_GDB_GATEWAY=1 ENABLE_HF14B_SCAN=0` | ~22.8 KB | ~44.3 KB |
 
 "Free" is headroom left; a different toolchain version shifts these a little.
 
