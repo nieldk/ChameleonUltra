@@ -9,8 +9,8 @@
 #include "bl_recovery.h"       /* bl_recovery_wdt_feed() */
 #include "app_verify.h"
 
-/* App area ends at 0xB0000; UF2_FLASH_APP_END also covers staging, log, FDS. */
-#define RAW_APP_END  0x000B0000UL
+/* App area ends at 0xB4000; UF2_FLASH_APP_END also covers staging, log, FDS. */
+#define RAW_APP_END  0x000B4000UL
 #define PAGE_SIZE    4096UL
 
 static uint32_t m_len, m_crc, m_next;

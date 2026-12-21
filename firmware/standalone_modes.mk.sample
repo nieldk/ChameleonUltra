@@ -65,18 +65,18 @@
 # WIRELESS_SUITE ?= 1   # esb + esb-promisc + zigbee + spectrum
 
 # ---------------------------------------------------------------------------
-# Example presets (uncomment ONE block). Flash region is 561152 B; RAM figure
+# Example presets (uncomment ONE block). Flash region is 577536 B; RAM figure
 # is the heap-top -> stack gap. Measured with arm-none-eabi-gcc 13 (ultra);
 # your toolchain will differ slightly. The HF14A core, EMV, DESFire and the LF
 # protocols are always compiled -- these presets only add standalone modes.
 # ---------------------------------------------------------------------------
-# --- rfid-pentest: MIFARE standalone modes ----------  flash free ~20.6 KB  RAM free ~41.6 KB
+# --- rfid-pentest: MIFARE standalone modes ----------  flash free ~37.1 KB  RAM free ~41.6 KB
 # HF14A_SUITE ?= 1
 #
-# --- wireless: ESB/Unifying + Zigbee + spectrum ------  flash free ~19.5 KB  RAM free ~39.6 KB
+# --- wireless: ESB/Unifying + Zigbee + spectrum ------  flash free ~36.0 KB  RAM free ~39.6 KB
 # WIRELESS_SUITE ?= 1
 #
-# --- debug: ST25TB emulation + GDB gateway -----------  flash free ~9.4 KB   RAM free ~32.0 KB
+# --- debug: ST25TB emulation + GDB gateway -----------  flash free ~25.5 KB  RAM free ~44.4 KB
 # ENABLE_ST25TB_EMULATE ?= 1
 # STANDALONE_GDB_GATEWAY ?= 1
 # ENABLE_HF14B_SCAN      ?= 0   # ST25TB emulation keeps working without the scan reader; frees flash for GDB

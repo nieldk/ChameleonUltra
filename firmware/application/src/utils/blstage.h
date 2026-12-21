@@ -4,8 +4,8 @@
 #include <stdint.h>
 
 /* Staging area for a new bootloader image, directly below the log ring. */
-#define BLSTAGE_BASE        0x000B0000UL
-#define BLSTAGE_AREA        0x0000F000UL   /* up to 0xBF000 */
+#define BLSTAGE_BASE        0x000B4000UL
+#define BLSTAGE_AREA        0x0000B000UL   /* up to 0xBF000 */
 #define BLSTAGE_MAX_LEN     0x0000B000UL   /* bootloader region size */
 #define BLSTAGE_CHUNK_MAX   256u
 #define BLSTAGE_COMMIT_MAGIC 0x434F5059UL  /* "COPY" */

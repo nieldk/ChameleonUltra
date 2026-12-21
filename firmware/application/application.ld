@@ -5,7 +5,7 @@ GROUP(-lgcc -lc -lnosys)
 
 MEMORY
 {
-  FLASH (rx) : ORIGIN = 0x27000, LENGTH = 0x89000
+  FLASH (rx) : ORIGIN = 0x27000, LENGTH = 0x8D000
   /* ORIGIN raised 0x380 above the stock 0x20002ae8: the deeper GATTS HVN TX
    * queue (BLE_HVN_TX_QUEUE_SIZE=4 in ble_main.c) needs more SoftDevice RAM, so
    * app RAM starts higher. Was 0x800 (queue 6); lowered to 0x380 to give app RAM

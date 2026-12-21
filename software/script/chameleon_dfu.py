@@ -750,7 +750,7 @@ RAW_COMMIT_MAGIC = 0x52415721  # "RAW!"
 RAW_COMMIT_FORCE = 0x52415746  # "RAWF": bootloader skips the identity check
 
 APP_BASE = 0x27000
-APP_END = 0xB0000
+APP_END = 0xB4000
 RAW_PAGE_SIZE = 4096  # must match PAGE_SIZE in raw_app_write.c
 
 

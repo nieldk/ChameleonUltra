@@ -32,16 +32,16 @@ still wins (precedence: command line > bundle > default-off):
 
 The HF14A core, EMV, DESFire (including MIFARE Plus SL3, which reuses the
 DESFire crypto) and all LF protocols are built unconditionally — the baseline
-the presets add to, not toggles. The ceilings are the 561152 B app flash
+the presets add to, not toggles. The ceilings are the 577536 B app flash
 region and the RAM gap between the heap and the 8 KB stack.
 
 ### Presets (measured, arm-none-eabi-gcc 13, Ultra)
 
 | preset | flags | flash free | RAM free |
 |---|---|---|---|
-| rfid-pentest | `HF14A_SUITE=1` | ~20.6 KB | ~41.6 KB |
-| wireless | `WIRELESS_SUITE=1` | ~19.5 KB | ~39.6 KB |
-| debug | `ENABLE_ST25TB_EMULATE=1 STANDALONE_GDB_GATEWAY=1 ENABLE_HF14B_SCAN=0` | ~9.4 KB | ~32.0 KB |
+| rfid-pentest | `HF14A_SUITE=1` | ~37.1 KB | ~41.6 KB |
+| wireless | `WIRELESS_SUITE=1` | ~36.0 KB | ~39.6 KB |
+| debug | `ENABLE_ST25TB_EMULATE=1 STANDALONE_GDB_GATEWAY=1 ENABLE_HF14B_SCAN=0` | ~25.5 KB | ~44.4 KB |
 
 "Free" is headroom left; a different toolchain version shifts these a little.
 

@@ -5,6 +5,7 @@
 #include "app_timer.h"
 #include "bsp_wdt.h"
 #include "logflash.h"
+#include "logring.h"
 #include "nrf.h"
 #include "nrf_delay.h"
 #include "nrf_fstorage.h"
@@ -23,6 +24,9 @@ NRF_LOG_MODULE_REGISTER();
 #define BL_ADDR         0x000F3000UL
 #define MBR_PARAM_PAGE  0x000FE000UL   /* NRFFW[1] target; just past the BL region */
 #define PAGE_SIZE       4096UL
+
+_Static_assert(BLSTAGE_BASE + BLSTAGE_AREA <= LOGRING_BASE, "staging overlaps log ring");
+_Static_assert(BLSTAGE_MAX_LEN <= BLSTAGE_AREA, "staging area too small");
 #define WAIT_US         5000000UL
 #define APPLY_DELAY_MS  300
 

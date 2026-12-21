@@ -56,7 +56,8 @@ NRF_LOG ──► logflash backend ──► 2 KiB RAM ring (.noinit, survives r
 ## Layout
 
 ```
-0x027000 - 0x0BF000   Application (linker limit, was 0xF3000)
+0x027000 - 0x0B4000   Application (linker limit, was 0xF3000)
+0x0B4000 - 0x0BF000   Bootloader staging
 0x0BF000 - 0x0C7000   Log ring
 0x0C7000 - 0x0F3000   FDS (22 x 8 KiB virtual pages)
 0x0F3000 - 0x0FE000   Bootloader
@@ -75,4 +76,4 @@ fails at link time instead of corrupting it.
   into UF2 mode afterwards; it cannot be streamed live.
 * Compile-time log level is DEBUG and runtime filters are enabled so the level
   can change without a rebuild; this costs about 17 KB of flash.
-* A UF2 application image larger than 0xB0000 would overwrite the bootloader staging area, one larger than 0xBF000 the ring.
+* A UF2 application image larger than 0xB4000 would overwrite the bootloader staging area, one larger than 0xBF000 the ring.
