@@ -118,6 +118,8 @@ jobs:
         working-directory: firmware
         env:
           CURRENT_DEVICE_TYPE: ${{ matrix.device }}
+          # Release builds ship the gdb_gateway standalone mode (0x0A)
+          STANDALONE_GDB_GATEWAY: 1
         run: |
           chmod +x build.sh
           ./build.sh
