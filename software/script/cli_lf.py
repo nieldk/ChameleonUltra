@@ -17,6 +17,7 @@ from fdxb_country import country_code_name
 from cli_core import (
     jablotron_card_id,
     paradox_crc_status,
+    paradox_encode_fields,
     paradox_fields,
     paradox_wire_payload,
     pac_encode_raw,
@@ -328,16 +329,39 @@ class LFParadoxIdArgsUnit(DeviceRequiredUnit):
     @staticmethod
     def add_card_arg(parser: ArgumentParserNoExit, required=False):
         parser.add_argument(
-            "--id", type=str, required=required, help="Paradox tag data (6 bytes hex)", metavar="<hex>"
+            "--id", type=str, required=False, help="Paradox tag data (6 bytes hex)", metavar="<hex>"
+        )
+        parser.add_argument(
+            "--fc", type=int, required=False, help="Paradox facility code (0-255)", metavar="<dec>"
+        )
+        parser.add_argument(
+            "--cn", type=int, required=False, help="Paradox card number (0-65535)", metavar="<dec>"
         )
         return parser
 
     def before_exec(self, args: argparse.Namespace):
         if not super().before_exec(args):
             return False
+        if args.id is not None and (args.fc is not None or args.cn is not None):
+            raise ArgsParserError("Use either --id or --fc/--cn, not both")
         if args.id is not None and not re.match(r"^[a-fA-F0-9]{12}$", args.id):
             raise ArgsParserError("ID must include 12 HEX symbols")
+        if (args.fc is None) != (args.cn is None):
+            raise ArgsParserError("--fc and --cn must be given together")
+        if args.fc is not None and not 0 <= args.fc <= 0xFF:
+            raise ArgsParserError("--fc must be 0-255")
+        if args.cn is not None and not 0 <= args.cn <= 0xFFFF:
+            raise ArgsParserError("--cn must be 0-65535")
         return True
+
+    @staticmethod
+    def resolve_id_bytes(args: argparse.Namespace) -> bytes:
+        """Resolve --id or --fc/--cn into the 6-byte Paradox data blob."""
+        if args.id is not None:
+            return bytes.fromhex(args.id)
+        if args.fc is not None and args.cn is not None:
+            return paradox_encode_fields(args.fc, args.cn)
+        return None
 
 
 class LFVikingIdArgsUnit(DeviceRequiredUnit):
@@ -3349,10 +3373,13 @@ class LFParadoxWriteT55xx(LFParadoxIdArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write Paradox card data to t55xx"
-        return self.add_card_arg(parser, required=True)
+        return self.add_card_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
-        write_and_verify_paradox(self.cmd, bytes.fromhex(args.id))
+        id_bytes = self.resolve_id_bytes(args)
+        if id_bytes is None:
+            raise ArgsParserError("Specify --id, or both --fc and --cn")
+        write_and_verify_paradox(self.cmd, id_bytes)
 
 
 @lf_paradox.command("econfig")
@@ -3365,13 +3392,14 @@ class LFParadoxEconfig(SlotIndexArgsAndGoUnit, LFParadoxIdArgsUnit):
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        if args.id is not None:
+        id_bytes = self.resolve_id_bytes(args)
+        if id_bytes is not None:
             slotinfo = self.cmd.get_slot_info()
             selected = SlotNumber.from_fw(self.cmd.get_active_slot())
             lf_tag_type = TagSpecificType(slotinfo[selected - 1]["lf"])
             if lf_tag_type != TagSpecificType.Paradox:
                 print(f"{color_string((CR, 'WARNING'))}: Slot type not set to Paradox.")
-            self.cmd.paradox_set_emu_id(bytes.fromhex(args.id))
+            self.cmd.paradox_set_emu_id(id_bytes)
             print(" - Set Paradox tag data success.")
         else:
             data = bytes(self.cmd.paradox_get_emu_id())
