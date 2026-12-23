@@ -1333,8 +1333,16 @@ int main(void) {
 
     bsp_wdt_init();
 #if CONFIG_STANDALONE_GDB_GATEWAY && CONFIG_GDB_GATEWAY_EXEC
-    if ((m_gpregret_val & FW_GPREGRET2_DEBUG) && app_standalone_debug_arm() == STANDALONE_RC_OK) {
-        gdb_rsp_boot_halt();
+    NRF_LOG_INFO("debug: gpregret2=0x%02x reset=0x%08x", m_gpregret_val, m_reset_source);
+    if (m_gpregret_val & FW_GPREGRET2_DEBUG) {
+        standalone_rc_t rc = app_standalone_debug_arm();
+        NRF_LOG_INFO("debug: arm rc=%d", rc);
+        if (rc == STANDALONE_RC_OK) {
+            NRF_LOG_INFO("debug: halting, dhcsr=0x%08x", CoreDebug->DHCSR);
+            while (NRF_LOG_PROCESS());
+            gdb_rsp_boot_halt();
+            NRF_LOG_INFO("debug: resumed, demcr=0x%08x", CoreDebug->DEMCR);
+        }
     }
 #endif
     // Enter main loop.
