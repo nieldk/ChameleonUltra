@@ -2,7 +2,7 @@ include ../Makefile.defs
 
 TARGETS          := bootloader
 
-# Single composite bootloader at 0xF3000 (44KB): UF2 (MSC) + CDC serial + BLE
+# Single composite bootloader at 0xF3000 (44KB): GDB server + CDC serial + BLE
 # DFU. No debug CDC, no logging — to fit the stock 44KB region so it is
 # directly flashable from stock with no SWD and no two-stage dance.
 LINKER_SCRIPT  := bootloader-stage1.ld
@@ -100,13 +100,11 @@ SRC_FILES += \
   $(SDK_ROOT)/components/libraries/crypto/backend/oberon/oberon_backend_hash.c \
   $(SDK_ROOT)/components/libraries/crypto/backend/oberon/oberon_backend_hmac.c \
 
-# Composite: UF2 (MSC) + CDC serial DFU. No debug CDC, no logging.
+# CDC serial DFU + GDB server. No debug CDC, no logging.
 SRC_FILES += \
-  $(SDK_ROOT)/components/libraries/usbd/class/msc/app_usbd_msc.c \
-  $(PROJ_DIR)/nrf_dfu_uf2.c \
-  $(PROJ_DIR)/uf2_ghostfat.c \
-  $(PROJ_DIR)/uf2_status.c \
-  $(PROJ_DIR)/uf2_blockdev.c \
+  $(PROJ_DIR)/bl_flash.c \
+  $(PROJ_DIR)/bl_gdb.c \
+  $(PROJ_DIR)/bl_gdb_hal.c \
   $(PROJ_DIR)/raw_app_write.c \
   $(PROJ_DIR)/bl_info.c \
   $(PROJ_DIR)/app_verify.c \
@@ -153,8 +151,6 @@ INC_FOLDERS += \
   $(SDK_ROOT)/components/libraries/usbd/class/cdc \
   $(SDK_ROOT)/components/libraries/usbd \
   $(SDK_ROOT)/components/libraries/usbd/class/cdc/acm \
-  $(SDK_ROOT)/components/libraries/usbd/class/msc \
-  $(SDK_ROOT)/components/libraries/block_dev \
   $(SDK_ROOT)/external/nrf_oberon \
   $(SDK_ROOT)/components/libraries/strerror \
   $(SDK_ROOT)/components/libraries/crypto/backend/mbedtls \

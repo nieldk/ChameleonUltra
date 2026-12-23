@@ -54,16 +54,11 @@
 #include "app_usbd_string_desc.h"
 #include "app_util_platform.h"
 #include "app_usbd_serial_num.h"
+#include "bl_gdb.h"
 
 #define NRF_LOG_MODULE_NAME nrf_dfu_serial_usb
 #include "nrf_log.h"
 NRF_LOG_MODULE_REGISTER();
-
-/* Weak hook: the UF2 transport defines this to append its MSC + debug CDC
- * classes to the composite device after app_usbd_init() but before
- * app_usbd_power_events_enable(). Must be file scope — GCC ignores
- * function-body-scope weak declarations. */
-void usb_dfu_transport_class_register(void) __attribute__((weak));
 
 /**@file
  *
@@ -164,9 +159,25 @@ static ret_code_t rsp_send(uint8_t const * p_data, uint32_t length)
 }
 
 
+static void gdb_tx(const void * p_data, size_t len)
+{
+    (void) app_usbd_cdc_acm_write(&m_app_cdc_acm, p_data, len);
+}
+
+
 static void on_rx_complete(nrf_dfu_serial_t * p_transport, uint8_t * p_data, uint8_t len)
 {
     ret_code_t ret_code;
+
+    if (bl_gdb_active())
+    {
+        if (m_observer)
+        {
+            m_observer(NRF_DFU_EVT_OBJECT_RECEIVED);
+        }
+        bl_gdb_rx(p_data, len, gdb_tx);
+        return;
+    }
 
     for (uint32_t i = 0; i < len; i++)
     {
@@ -311,15 +322,7 @@ static uint32_t usb_dfu_transport_init(nrf_dfu_observer_t observer)
 
     m_observer = observer;
 
-    /* Share the observer with the UF2 write path (stage 2 composite) so
-     * UF2 flash writes can ping the DFU inactivity timer. Weak — only
-     * present when the UF2 transport is compiled in. */
-    extern void uf2_set_observer(nrf_dfu_observer_t) __attribute__((weak));
-    if (uf2_set_observer) {
-        uf2_set_observer(observer);
-    }
-
-    /* Same sharing for the raw CDC flash opcodes (0xD0/0xD1/0xD2) -- they
+    /* The raw CDC flash opcodes (0xD0/0xD1/0xD2)
      * bypass nrf_dfu_req_handler entirely, so without this the inactivity
      * timer is never pinged during a raw flash and the bootloader reboots
      * mid-upload once NRF_BL_DFU_INACTIVITY_TIMEOUT_MS elapses. */
@@ -367,12 +370,6 @@ static uint32_t usb_dfu_transport_init(nrf_dfu_observer_t observer)
     app_usbd_class_inst_t const * class_cdc_acm = app_usbd_cdc_acm_class_inst_get(&m_app_cdc_acm);
     err_code                                    = app_usbd_class_append(class_cdc_acm);
     VERIFY_SUCCESS(err_code);
-
-    /* Append MSC (UF2) + debug CDC if the UF2 transport provided the hook.
-     * This is the only safe window — after init, before power events. */
-    if (usb_dfu_transport_class_register) {
-        usb_dfu_transport_class_register();
-    }
 
     NRF_LOG_DEBUG("Starting USB");
 

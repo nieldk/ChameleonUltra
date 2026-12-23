@@ -2,14 +2,14 @@
 
 #include <stdbool.h>
 
-#include "uf2_ghostfat.h"      /* UF2_FLASH_APP_START, uf2_flash_write(), uf2_settings_store() */
+#include "bl_flash.h"
 #include "nrf_dfu_settings.h"
 #include "nrf_delay.h"
 #include "crc32.h"
 #include "bl_recovery.h"       /* bl_recovery_wdt_feed() */
 #include "app_verify.h"
 
-/* App area ends at 0xB4000; UF2_FLASH_APP_END also covers staging, log, FDS. */
+/* App area ends at 0xB4000; BL_APP_END also covers staging, log, FDS. */
 #define RAW_APP_END  0x000B4000UL
 #define PAGE_SIZE    4096UL
 
@@ -31,7 +31,7 @@ uint8_t raw_app_verify_err(void)
 static raw_app_err_t raw_app_begin(uint32_t len, uint32_t crc32)
 {
     m_began = false;
-    if (len < 8 || len > (RAW_APP_END - UF2_FLASH_APP_START) || (len & 3u))
+    if (len < 8 || len > (RAW_APP_END - BL_APP_START) || (len & 3u))
     {
         return RAW_APP_ERR_LEN;
     }
@@ -45,7 +45,7 @@ static raw_app_err_t raw_app_begin(uint32_t len, uint32_t crc32)
      * raw flash has nothing to do with SD activation, so make sure a stale
      * bank_1 can't keep forcing the short timeout on us indefinitely. */
     s_dfu_settings.bank_1.bank_code = NRF_DFU_BANK_INVALID;
-    uf2_settings_store();
+    bl_settings_store();
     m_len = len; m_crc = crc32; m_next = 0; m_began = true;
     return RAW_APP_OK;
 }
@@ -59,7 +59,7 @@ static raw_app_err_t raw_app_write(uint32_t offset, uint8_t const * p_data, uint
     {
         return RAW_APP_ERR_LEN;
     }
-    if (!uf2_flash_write(UF2_FLASH_APP_START + offset, p_data, len))
+    if (!bl_flash_write(BL_APP_START + offset, p_data, len))
     {
         m_began = false;
         return RAW_APP_ERR_LEN;
@@ -79,7 +79,7 @@ static raw_app_err_t raw_app_commit(uint32_t magic)
     {
         return RAW_APP_ERR_STATE;
     }
-    if (crc32_compute((uint8_t const *)UF2_FLASH_APP_START, m_len, NULL) != m_crc)
+    if (crc32_compute((uint8_t const *)BL_APP_START, m_len, NULL) != m_crc)
     {
         return RAW_APP_ERR_CRC;
     }
@@ -108,7 +108,7 @@ static raw_app_err_t raw_app_commit(uint32_t magic)
      * back into DFU until the user unplugs. The image is already verified above
      * (CRC + app_verify), so mark it NO_VALIDATION to boot on any reset. */
     s_dfu_settings.boot_validation_app.type = NO_VALIDATION;
-    uf2_settings_store();
+    bl_settings_store();
     nrf_delay_ms(100);
     NVIC_SystemReset();
     return RAW_APP_OK;

@@ -6081,7 +6081,7 @@
 // ===========================================================================
 
 #ifndef APP_USBD_MSC_ENABLED
-#define APP_USBD_MSC_ENABLED 1
+#define APP_USBD_MSC_ENABLED 0
 #endif
 
 #ifndef APP_USBD_MSC_CONFIG_LOG_ENABLED

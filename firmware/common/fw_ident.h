@@ -22,6 +22,7 @@
 #define FW_BL_FEAT_UF2      (1u << 0)
 #define FW_BL_FEAT_CDC_DFU  (1u << 1)
 #define FW_BL_FEAT_RAW_APP  (1u << 2)
+#define FW_BL_FEAT_GDB      (1u << 3)
 
 /* App identity block: first bytes after the 0x200 vector table. */
 #define APP_INFO_OFFSET     0x200u

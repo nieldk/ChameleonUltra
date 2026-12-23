@@ -13,6 +13,7 @@
 #define BL_FEAT_UF2      (1u << 0)
 #define BL_FEAT_CDC_DFU  (1u << 1)
 #define BL_FEAT_RAW_APP  (1u << 2)
+#define BL_FEAT_GDB      (1u << 3)
 
 typedef struct {
     uint32_t magic;

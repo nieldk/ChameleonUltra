@@ -37,6 +37,7 @@
  * OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
  */
+#include "bl_gdb.h"
 #include "nrf_dfu_ble.h"
 
 #include <stddef.h>
@@ -1207,6 +1208,12 @@ uint32_t ble_dfu_transport_init(nrf_dfu_observer_t observer)
     if (m_flags & DFU_BLE_FLAG_INITIALIZED)
     {
         return err_code;
+    }
+
+    /* gdb may rewrite the SoftDevice: never enable it. */
+    if (bl_gdb_active())
+    {
+        return NRF_SUCCESS;
     }
 
     NRF_LOG_DEBUG("Initializing BLE DFU transport");

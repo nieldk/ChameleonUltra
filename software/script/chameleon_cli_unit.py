@@ -488,7 +488,7 @@ class HWBootloaderVersion(DeviceRequiredUnit):
                               "read from the bootloader's own info block, plus the DFU settings counter")
         return parser
 
-    BL_FEATURES = ((1, "UF2"), (2, "CDC DFU"), (4, "raw app write"))
+    BL_FEATURES = ((1, "UF2"), (2, "CDC DFU"), (4, "raw app write"), (8, "GDB"))
 
     def on_exec(self, args: argparse.Namespace):
         try:

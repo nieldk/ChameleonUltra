@@ -65,7 +65,7 @@
 #include "nrfx_systick.h"
 #include "nrf_gpio.h"
 #include "hw_connect.h"
-#include "uf2_ghostfat.h"
+#include "bl_gdb.h"
 #include "bl_recovery.h"
 
 
@@ -141,6 +141,7 @@ void flash_led(void *p_event_data, uint16_t event_size) {
     /* This task re-queues itself, so app_sched_execute() never returns and
      * the feed in loop_forever() never runs. Feed the inherited WDT here. */
     bl_recovery_wdt_feed();
+    bl_gdb_poll();
 
     // restart led flash task.
     app_sched_event_put(NULL, 0, flash_led);
@@ -184,25 +185,7 @@ static void dfu_observer(nrf_dfu_evt_type_t evt_type) {
  *
  */
 
-/**
- * @brief Magic value written to GPREGRET to request UF2 drag-and-drop mode.
- *
- * The SDK's dfu_enter_check() in nrf_bootloader.c tests:
- *     (GPREGRET & BOOTLOADER_DFU_START_MASK) == BOOTLOADER_DFU_START
- * where START_MASK = 0xF8|0x01 = 0xF9 and START = 0xB0|0x01 = 0xB1.
- *
- * So bit 0 (BOOTLOADER_DFU_START_BIT_MASK) MUST be set for the SDK to
- * recognise the GPREGRET as a DFU-enter request. Bits 1-2 are free for
- * us to encode the sub-mode (UF2 vs legacy CDC). We use bit 1.
- *
- * Resulting GPREGRET = 0xB0 | 0x01 | 0x02 = 0xB3.
- *   - masked by 0xF9 → 0xB1 (matches BOOTLOADER_DFU_START) → DFU entered
- *   - bit 1 set → UF2 mode (informational for the application side)
- */
-#define BOOTLOADER_DFU_UF2_BIT_MASK   (0x02)
-#define BOOTLOADER_DFU_UF2_MAGIC      (BOOTLOADER_DFU_START | BOOTLOADER_DFU_UF2_BIT_MASK)
-
-/* GPREGRET2 bit 2: set when entered with A held but not into UF2. This
+/* GPREGRET2 bit 2: set when entered with A held but not into DFU. This
  * bootloader waits for A to be released before starting the app, so RRG PR #554
  * sees A already up; this bit lets it tell a real A wake from static. Bit free
  * (SDK GPREGRET2 magic is 0xF8, skip-CRC is bit 0). App reads then clears it. */
@@ -256,22 +239,16 @@ int main(void) {
     hw_connect_init();
 
     /*
-     * Hold BUTTON_2 (A) while plugging in USB to enter UF2 drag-and-drop
-     * mode. Without VBUS the button is ignored. The pull config matches
-     * the existing BUTTON_1 setup (pulldown, active-high). The flag is written to GPREGRET so the
-     * SDK's existing dfu_enter_check() picks it up; nrf_dfu_uf2.c can
-     * inspect the bits if it wants to distinguish UF2 from legacy DFU.
-     *
-     * BUTTON_1 + plug → legacy signed CDC/BLE DFU (existing behaviour).
-     * BUTTON_2 + plug → UF2 drag-and-drop mode (new).
+     * BUTTON_1 + plug: signed serial DFU.
+     * BUTTON_2 + plug: GDB server on the CDC port.
      * Neither enters DFU on battery power.
      */
-    bool uf2_mode = false;
+    bool gdb_mode = false;
     nrf_gpio_cfg_input(BUTTON_2, BUTTON_PULL);
     nrf_gpio_cfg_input(BUTTON_1, BUTTON_PULL);
     nrf_delay_ms(5);  /* let the pins settle before sampling */
-    /* A watchdog reset means the app hung (see bl_recovery_arm_wdt): treat it
-     * like BUTTON_2 so the device shows up for reflashing without a button. */
+    /* A watchdog reset means the app hung (see bl_recovery_arm_wdt): enter
+     * serial DFU so the device can be reflashed without a button. */
     bool app_hung = bl_recovery_wdt_reset_consume();
     bool a_pressed_at_boot = (nrf_gpio_pin_read(BUTTON_2) == 1);  /* A held at entry */
     /* A held: wait for VBUS while it stays held (as the SDK button path
@@ -284,20 +261,18 @@ int main(void) {
         }
     }
     if (button2 || app_hung) {
-        NRF_POWER->GPREGRET = BOOTLOADER_DFU_UF2_MAGIC;
-        uf2_mode = true;
-        /* Fall through; the GPREGRET enter-method in nrf_bootloader.c will
-         * recognise the magic and route us into DFU mode with both
-         * transports (CDC + MSC) active. */
+        /* Picked up by the GPREGRET enter-method in nrf_bootloader.c. */
+        NRF_POWER->GPREGRET = BOOTLOADER_DFU_START;
     }
-    /* Real A wake (A held at entry, not UF2): flag it for PR #554, which can't
+    if (button2) {
+        gdb_mode = true;
+        bl_gdb_enable();
+    }
+    /* Real A wake (A held at entry, not DFU): flag it for PR #554, which can't
      * see the press once this bootloader has waited for A to be released. */
-    if (a_pressed_at_boot && !uf2_mode) {
+    if (a_pressed_at_boot && !gdb_mode) {
         NRF_POWER->GPREGRET2 |= BOOTLOADER_WOKE_BY_BUTTON_A_BIT;
     }
-    /* Only UF2 mode exposes MSC; legacy serial DFU stays CDC-only or the host
-     * resets the port mid-flash. Set before nrf_bootloader_init. */
-    uf2_set_mode(uf2_mode);
     init_leds();
 
     nrf_bootloader_mbr_addrs_populate();

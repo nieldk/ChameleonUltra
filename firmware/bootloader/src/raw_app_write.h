@@ -1,5 +1,5 @@
 /* Unsigned in-place app write over the CDC serial DFU port (no Secure DFU).
- * Same flash path as UF2 drag-and-drop; CRC32 readback, then the app
+ * Writes via bl_flash; CRC32 readback, then the app
  * identity check (device, bootloader compatibility, stamped CRC). */
 #ifndef RAW_APP_WRITE_H__
 #define RAW_APP_WRITE_H__
@@ -32,12 +32,7 @@ uint8_t raw_app_verify_err(void);
  * COMMIT resets the device on success. */
 raw_app_err_t raw_app_handle(uint8_t op, uint8_t const * p, uint16_t n);
 
-/* Shares the transport's DFU observer so each page write can ping the
- * bootloader's inactivity timer (see uf2_set_observer in uf2_ghostfat.c --
- * same mechanism, this path just never hooked it up). Without this the
- * raw opcodes above never reset NRF_BL_DFU_INACTIVITY_TIMEOUT_MS, so a
- * transfer longer than that timeout reboots mid-upload regardless of
- * progress. */
+/* Lets each page write ping the DFU inactivity timer. */
 void raw_app_set_observer(nrf_dfu_observer_t observer);
 
 #endif

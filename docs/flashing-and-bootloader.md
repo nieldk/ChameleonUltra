@@ -1,14 +1,14 @@
-# Flashing & the UF2 bootloader
+# Flashing & the bootloader
 
-This fork uses a single composite bootloader at `0xF3000` (UF2/MSC + CDC serial
-DFU). Understanding what the UF2 path can and cannot write is essential —
-flashing the wrong image over UF2 will brick the device to an SWD-only state.
+This fork uses a single composite bootloader at `0xF3000` (CDC serial DFU +
+GDB server).
 
 ## Flash map
 
 ```
-0x00000 - 0x27000   SoftDevice (S140)
-0x27000 - 0xB4000   Application     <- UF2 writes only [0x27000, 0xF3000)
+0x00000 - 0x01000   MBR
+0x01000 - 0x27000   SoftDevice (S140)
+0x27000 - 0xB4000   Application
 0xB4000 - 0xBF000   Bootloader staging (hw bl push)
 0xBF000 - 0xC7000   Debug log ring (see debug-log.md)
 0xC7000 - 0xF3000   FDS
@@ -17,27 +17,32 @@ flashing the wrong image over UF2 will brick the device to an SWD-only state.
 0xFF000 - 0x100000  Bootloader / DFU settings
 ```
 
-## The UF2 write window
+## GDB server
 
-The UF2 transport (`firmware/bootloader/src/nrf_dfu_uf2.c`,
-`uf2_ghostfat.h`) hard-guards writes to the application region only:
+Hold A and plug USB. The CDC port (1915:521f) then speaks GDB remote serial:
 
-```c
-#define UF2_FLASH_APP_START 0x00027000UL
-#define UF2_FLASH_APP_END   0x000F3000UL
-// uf2_flash_write() rejects any block outside [START, END)
+```bash
+arm-none-eabi-gdb objects/application.out
+(gdb) target extended-remote /dev/ttyACM0
+(gdb) load
+(gdb) compare-sections
+(gdb) monitor reset
 ```
 
-Consequences:
+Nothing is write-protected: MBR, SoftDevice, bootloader, settings, FDS, RAM and
+peripherals. There is no signature or identity check, and no execution control
+(no breakpoints or step).
 
-* **`*-application.uf2` is safe.** It is built from `application.hex` and lands
-  entirely inside the app region.
-* **`*-fullimage.uf2` must NOT be dragged onto the UF2 drive.** It contains the
-  SoftDevice, bootloader and settings page, all outside the write window. Those
-  blocks are dropped while the app blocks land, leaving an inconsistent state
-  that won't boot — recoverable only over SWD. `fullimage.uf2` is for SWD use.
-* The **DFU settings page (`0xFF000`) can never be written over UF2.** Anything
-  that must live there cannot be delivered by the UF2 drive.
+* MBR and bootloader writes are held in RAM and committed by a RAM routine when
+  `load` finishes (or on `detach` / `monitor reset`), then the device resets and
+  gdb loses the link. A power cut during the commit needs SWD to recover.
+* `flash-erase` erases the whole chip, bootloader included.
+* GDB refuses `set` and `restore` into flash while it uses the memory map. Run
+  `set remote memory-map-packet off` before `target` to allow them. Pages are
+  erased and rewritten as needed.
+* UICR can be programmed (bits 1 to 0), not erased.
+* Loading the app invalidates it first, so an interrupted `load` stays in DFU.
+* The server never times out. `monitor reset` boots the app.
 
 ## Normal flashing (application)
 
@@ -45,11 +50,9 @@ Consequences:
 git submodule update --init   # once per clone: tiny-crypto-c (DESFire DES/3DES)
 cd firmware
 ./build.sh
-./flash-uf2-app.sh      # hold A, plug USB to enter UF2 mode; copies *-application.uf2
 ```
 
-`flash-uf2-app.sh` waits for the `CHAMELEON` UF2 drive, copies the application
-UF2, and the device resets into the new application.
+Then `hw flash` from the CLI, `./flash-dfu-app.sh`, or `load` from gdb.
 
 `build.sh`'s closing message says whether this build actually needs the SD+BL
 stage reflashed or just the app: it fingerprints the bootloader's source
@@ -89,20 +92,16 @@ itself when the port drops.
 
 ## Flashing SoftDevice / bootloader
 
-These are outside the UF2 window, so use one of:
-
-* **SWD** — the `flash_stlink` make target (OpenOCD + ST-Link) or `nrfjprog`,
-  flashing `fullimage.hex` / the merged hex.
-* **Serial / CDC DFU** — `./flash-dfu-sdbl.sh` (the SD+BL DFU zip). ONLY for the
-  first install, to put this bootloader on a stock device. Not for updates; use
-  `hw bl push [-y] bootloader.hex` (below).
+* **GDB** - `load` in GDB server mode.
+* **App** - `hw bl push [-y] bootloader.hex` (below).
+* **Serial / CDC DFU** - `./flash-dfu-sdbl.sh` (the SD+BL DFU zip). ONLY for the
+  first install, to put this bootloader on a stock device.
+* **SWD** - the `flash_stlink` make target (OpenOCD + ST-Link) or `nrfjprog`.
 
 ## Recovering an SWD-only device
 
-If a bad `fullimage.uf2` (or an interrupted BL flash) left the device
-unresponsive, reflash a known-good image over SWD (`flash_stlink` /
-`nrfjprog`), or flash the stock app through the existing bootloader (
-`RECOVERY_ZIP=…`). After recovery the normal application-UF2 path works again.
+After an interrupted MBR/bootloader write, or a bad image written over GDB,
+reflash a known-good image over SWD (`flash_stlink` / `nrfjprog`).
 
 ## Downgrade prevention
 
@@ -128,7 +127,7 @@ with the fork's DFU key.
 
 Every app build carries a 64-byte identity block (`app_info_t`, `firmware/common/fw_ident.h`) at `0x27200`, right after the vector table. `build.sh` stamps the image size and CRC32 into it (`tools/fwident.py stamp`) and then verifies both images for the target device.
 
-The bootloader re-checks what actually landed in flash before it marks the app valid, on both the UF2 drive and the raw `hw flash` path:
+The bootloader re-checks what actually landed in flash before it marks the app valid, on the raw `hw flash` path (not on GDB `load`):
 
 | Check | Rejects |
 |---|---|
@@ -140,15 +139,13 @@ The bootloader re-checks what actually landed in flash before it marks the app v
 
 Images without an identity block (RRG releases, stock, Phreakbyte builds from before this change) are recognised by the device name every RRG release since v1.0 builds into both app and bootloader (`DEVICE_NAME_STR`, `ChameleonUltra` or `ChameleonLite`, from `common/hw_connect.c`). They are accepted for the matching board only; the stamped size/CRC check does not apply to them. An image with neither is refused.
 
-A UF2 rejection shows up as `FAIL.TXT` (reason `VERIFY`). The old app is invalidated before the first block is written, so an interrupted copy stays in DFU instead of booting half an image.
-
 `hw flash` (raw `.hex`/`.bin` and the images in a `.zip`) and `hw bl push` run the same checks on the host first, against the connected board's model. The running app repeats the bootloader checks before it writes `0xF3000`: a Phreakbyte identity block (layout >= 2) is checked in full (device, features the app needs), any other bootloader must carry this board's device name.
 
-`--force` on `hw flash` and `hw bl push` flashes an image that fails the identity checks (unknown image, wrong device). The vector table and CRC32 are still checked. On the raw paths the device skips its own identity check too (commit magic `RAWF`). The UF2 drive has no override.
+`--force` on `hw flash` and `hw bl push` flashes an image that fails the identity checks (unknown image, wrong device). The vector table and CRC32 are still checked. On the raw paths the device skips its own identity check too (commit magic `RAWF`).
 
 Downgrading to the stock/RRG bootloader needs no flag: `hw bl push stock-bootloader.hex`. The push notes that it was identified by device name. After the downgrade the bootloader no longer verifies app images.
 
-Check a file by hand: `python3 firmware/tools/fwident.py verify FILE [--device ultra|lite]` (`.hex`, `.bin`, `.uf2`).
+Check a file by hand: `python3 firmware/tools/fwident.py verify FILE [--device ultra|lite]` (`.hex`, `.bin`).
 
 ## Updating the bootloader from the app (`hw bl push`)
 
@@ -156,7 +153,7 @@ Secure DFU rejects a bootloader image on units that still run an older UF2
 bootloader (`VerificationFailed`). The application can replace the bootloader
 itself, without DFU:
 
-1. Flash a current application through the UF2 drive (works on any unit).
+1. Flash a current application (on an older UF2 bootloader: through its UF2 drive).
 2. `hw bl push [-y] bootloader.hex` (`-y` skips the confirmation; or a raw `.bin` linked for 0xF3000; UICR records in a hex are ignored).
 
 The app erases and fills the staging area (0xB4000-0xBF000) and checks the
@@ -173,16 +170,16 @@ The bootloader can be reached whatever state the application is in:
 * **Hung or crashed app** - just before starting the app, the bootloader
   starts the watchdog (10 s, runs in sleep; the app already feeds it from its
   first instruction). If the app hangs, even before it starts its own watchdog,
-  the device resets, the bootloader sees the watchdog reset and enters UF2 +
-  CDC DFU mode as if BUTTON_2 were held. It stays for the 30 s DFU inactivity
+  the device resets, the bootloader sees the watchdog reset and enters CDC
+  DFU mode. It stays for the 30 s DFU inactivity
   timeout, then starts the app again, so a hanging app cycles between a short
   flashable window and the hang. `hw flash application.hex --no-enter` works in
   that window.
 * **Button** - hold BUTTON_2 (A) while plugging in USB, or at any reset with USB
-  connected: UF2 + CDC DFU mode. Without USB the button is ignored.
+  connected: GDB server mode. BUTTON_1 (B) gives CDC DFU. Without USB the button is ignored.
   With the watchdog above, a hung app resets within 10 s, so the next reset
   picks up the button.
-* **Invalid app** - an interrupted or failed raw/UF2 flash leaves the app
+* **Invalid app** - an interrupted or failed raw/GDB flash leaves the app
   marked invalid, so the bootloader stays in DFU mode.
 
 The watchdog timeout is locked once started, so it is also the app's runtime
