@@ -202,6 +202,10 @@ static void dfu_observer(nrf_dfu_evt_type_t evt_type) {
 #define BOOTLOADER_DFU_UF2_BIT_MASK   (0x02)
 #define BOOTLOADER_DFU_UF2_MAGIC      (BOOTLOADER_DFU_START | BOOTLOADER_DFU_UF2_BIT_MASK)
 
+/* GPREGRET2 bit 2 tells the app that A was held at boot. The app can't see that
+ * itself, because it starts only after A is released. */
+#define BOOTLOADER_HELD_BUTTON_A_Msk  (4UL)
+
 /**@brief Function for application main entry. */
 /* --- REGOUT0 self-heal (nRF52840 high-voltage-mode boards) ---------------
  * On battery, VDD is REG0-regulated per UICR.REGOUT0. At the erased default
@@ -270,11 +274,16 @@ int main(void) {
     /* A held: wait for VBUS while it stays held (as the SDK button path
      * does), so plugging in USB after power-on still counts. */
     bool button2 = false;
+    bool waited_for_a = false;
     while (nrf_gpio_pin_read(BUTTON_2) == 1) {
+        waited_for_a = true;
         if (NRF_POWER->USBREGSTATUS & POWER_USBREGSTATUS_VBUSDETECT_Msk) {
             button2 = true;
             break;
         }
+    }
+    if (waited_for_a) {
+        NRF_POWER->GPREGRET2 |= BOOTLOADER_HELD_BUTTON_A_Msk;
     }
     if (button2 || app_hung) {
         NRF_POWER->GPREGRET = BOOTLOADER_DFU_UF2_MAGIC;
