@@ -202,6 +202,12 @@ static void dfu_observer(nrf_dfu_evt_type_t evt_type) {
 #define BOOTLOADER_DFU_UF2_BIT_MASK   (0x02)
 #define BOOTLOADER_DFU_UF2_MAGIC      (BOOTLOADER_DFU_START | BOOTLOADER_DFU_UF2_BIT_MASK)
 
+/* GPREGRET2 bit 2: set when entered with A held but not into UF2. This
+ * bootloader waits for A to be released before starting the app, so RRG PR #554
+ * sees A already up; this bit lets it tell a real A wake from static. Bit free
+ * (SDK GPREGRET2 magic is 0xF8, skip-CRC is bit 0). App reads then clears it. */
+#define BOOTLOADER_WOKE_BY_BUTTON_A_BIT  (1UL << 2)
+
 /**@brief Function for application main entry. */
 /* --- REGOUT0 self-heal (nRF52840 high-voltage-mode boards) ---------------
  * On battery, VDD is REG0-regulated per UICR.REGOUT0. At the erased default
@@ -267,6 +273,7 @@ int main(void) {
     /* A watchdog reset means the app hung (see bl_recovery_arm_wdt): treat it
      * like BUTTON_2 so the device shows up for reflashing without a button. */
     bool app_hung = bl_recovery_wdt_reset_consume();
+    bool a_pressed_at_boot = (nrf_gpio_pin_read(BUTTON_2) == 1);  /* A held at entry */
     /* A held: wait for VBUS while it stays held (as the SDK button path
      * does), so plugging in USB after power-on still counts. */
     bool button2 = false;
@@ -282,6 +289,11 @@ int main(void) {
         /* Fall through; the GPREGRET enter-method in nrf_bootloader.c will
          * recognise the magic and route us into DFU mode with both
          * transports (CDC + MSC) active. */
+    }
+    /* Real A wake (A held at entry, not UF2): flag it for PR #554, which can't
+     * see the press once this bootloader has waited for A to be released. */
+    if (a_pressed_at_boot && !uf2_mode) {
+        NRF_POWER->GPREGRET2 |= BOOTLOADER_WOKE_BY_BUTTON_A_BIT;
     }
     /* Only UF2 mode exposes MSC; legacy serial DFU stays CDC-only or the host
      * resets the port mid-flash. Set before nrf_bootloader_init. */
