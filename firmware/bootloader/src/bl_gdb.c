@@ -39,6 +39,21 @@ static const char MEMORY_MAP[] =
     "<memory type=\"ram\" start=\"0x100000\" length=\"0xfff00000\"/>"
     "</memory-map>";
 
+/* Without it gdb asks for registers the stub lacks and `set` fails. */
+static const char TARGET_XML[] =
+    "<target><architecture>arm</architecture>"
+    "<feature name=\"org.gnu.gdb.arm.m-profile\">"
+    "<reg name=\"r0\" bitsize=\"32\"/><reg name=\"r1\" bitsize=\"32\"/>"
+    "<reg name=\"r2\" bitsize=\"32\"/><reg name=\"r3\" bitsize=\"32\"/>"
+    "<reg name=\"r4\" bitsize=\"32\"/><reg name=\"r5\" bitsize=\"32\"/>"
+    "<reg name=\"r6\" bitsize=\"32\"/><reg name=\"r7\" bitsize=\"32\"/>"
+    "<reg name=\"r8\" bitsize=\"32\"/><reg name=\"r9\" bitsize=\"32\"/>"
+    "<reg name=\"r10\" bitsize=\"32\"/><reg name=\"r11\" bitsize=\"32\"/>"
+    "<reg name=\"r12\" bitsize=\"32\"/><reg name=\"sp\" bitsize=\"32\"/>"
+    "<reg name=\"lr\" bitsize=\"32\"/><reg name=\"pc\" bitsize=\"32\"/>"
+    "<reg name=\"xpsr\" bitsize=\"32\" regnum=\"25\"/>"
+    "</feature></target>";
+
 void bl_gdb_enable(void) { m_active = true; }
 bool bl_gdb_active(void) { return m_active; }
 
@@ -275,18 +290,18 @@ static void do_write(const char *p)
     reply("OK");
 }
 
-static void do_xfer(const char *p)
+static void do_xfer(const char *p, const char *doc)
 {
     uint32_t off = num(&p);
     if (*p++ != ',') { reply("E01"); return; }
     uint32_t len = num(&p);
-    uint32_t total = sizeof(MEMORY_MAP) - 1;
+    uint32_t total = strlen(doc);
     if (off >= total) { reply("l"); return; }
     uint32_t n = total - off;
     if (n > len) n = len;
     if (n > PKT_SIZE - 1) n = PKT_SIZE - 1;
     m_out[0] = (off + n < total) ? 'm' : 'l';
-    memcpy(&m_out[1], MEMORY_MAP + off, n);
+    memcpy(&m_out[1], doc + off, n);
     reply_n(m_out, n + 1);
 }
 
@@ -331,16 +346,18 @@ static void dispatch(void)
     } else if (s[0] == 'M') {
         do_write(s + 1);
     } else if (pref(s, "qSupported", &r)) {
-        reply("PacketSize=800;qXfer:memory-map:read+");
+        reply("PacketSize=800;qXfer:memory-map:read+;qXfer:features:read+");
     } else if (pref(s, "qXfer:memory-map:read::", &r)) {
-        do_xfer(r);
+        do_xfer(r, MEMORY_MAP);
+    } else if (pref(s, "qXfer:features:read:target.xml:", &r)) {
+        do_xfer(r, TARGET_XML);
     } else if (pref(s, "qRcmd,", &r)) {
         monitor(r);
     } else if (s[0] == '?' || s[0] == 'c' || s[0] == 's') {
         reply("S05");
     } else if (s[0] == 'g') {
-        memset(m_out, '0', 16 * 8);
-        reply_n(m_out, 16 * 8);
+        memset(m_out, '0', 17 * 8);
+        reply_n(m_out, 17 * 8);
     } else if (s[0] == 'D') {
         reply("OK");
         if (m_staged) m_commit = true;
