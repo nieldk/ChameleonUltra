@@ -60,6 +60,40 @@ void hal_erase(uint32_t page)
     if (bl_flash_claim()) nrf_nvmc_page_erase(page);
 }
 
+static void nvmc_mode(uint32_t mode)
+{
+    NRF_NVMC->CONFIG = mode;
+    while (!NRF_NVMC->READY) {}
+}
+
+static void uicr_word(const uint32_t *img, uint32_t off)
+{
+    volatile uint32_t *reg = (volatile uint32_t *)(HAL_UICR_BASE + off);
+    if (*reg != img[off / 4]) {
+        *reg = img[off / 4];
+        while (!NRF_NVMC->READY) {}
+    }
+}
+
+void hal_uicr_write(const uint32_t *img, bool erase)
+{
+    /* Boot and debug words first: NRFFW[0..1], REGOUT0, APPROTECT. */
+    static const uint16_t first[] = { 0x014, 0x018, 0x304, 0x208 };
+    if (!bl_flash_claim()) return;
+    bl_recovery_wdt_feed();
+    __disable_irq();
+    if (erase) {
+        nvmc_mode(NVMC_CONFIG_WEN_Een);
+        NRF_NVMC->ERASEUICR = 1;
+        while (!NRF_NVMC->READY) {}
+    }
+    nvmc_mode(NVMC_CONFIG_WEN_Wen);
+    for (uint32_t i = 0; i < sizeof(first) / sizeof(first[0]); i++) uicr_word(img, first[i]);
+    for (uint32_t off = 0; off < HAL_UICR_SIZE; off += 4) uicr_word(img, off);
+    nvmc_mode(NVMC_CONFIG_WEN_Ren);
+    __enable_irq();
+}
+
 /* Runs from RAM with IRQs off: MBR and bootloader flash are gone meanwhile, so
  * no calls out of this function. */
 __attribute__((section(".data.ramfunc"), noinline, long_call, noreturn,

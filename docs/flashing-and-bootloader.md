@@ -49,6 +49,7 @@ Connecting, reading, `set` and `dump` need no file. `load` and
 | `info mem` | memory map |
 | `flash-erase` | **erase the whole chip, bootloader included** |
 | `monitor help` / `reset` / `debug` | list, boot the app, boot it halted |
+| `monitor uicr <addr> <value>` | rewrite a UICR word, reboot |
 
 Without a file, `x/8i *(unsigned*)0xf3004 & ~1` disassembles the bootloader's
 reset handler. The bootloader has no execution control (no breakpoints, step or
@@ -77,9 +78,35 @@ peripherals. There is no signature or identity check.
 * GDB refuses `set` and `restore` into flash while it uses the memory map. Run
   `set remote memory-map-packet off` before `target` to allow them. Pages are
   erased and rewritten as needed. Do not use `load` in this mode.
-* UICR can be programmed (bits 1 to 0), not erased.
+* `set` can only program UICR (bits 1 to 0); use `monitor uicr` to set bits.
 * Loading the app invalidates it first, so an interrupted `load` stays in DFU.
 * The server never times out. `monitor reset` boots the app.
+
+## Repairing UICR (`monitor uicr`)
+
+```
+(gdb) dump binary memory uicr.bin 0x10001000 0x10002000     # backup first
+(gdb) x/wx 0x10001014
+(gdb) monitor uicr 0x10001014 0x000f3000
+```
+
+| Address | Word | Expected |
+|---|---|---|
+| `0x10001014` | bootloader address | `0x000f3000` |
+| `0x10001018` | MBR params page | `0x000fe000` |
+| `0x10001304` | REGOUT0 | 3.3 V (low 3 bits `101`) |
+
+One word per call; values are hex. If the change only clears bits it is just
+programmed. Otherwise the whole UICR is erased and every word written back with
+the change, and REGOUT0 is forced to 3.3 V. APPROTECT and the other words keep
+their values. The result is read back, then the device reboots.
+
+Do not remove power during the command. An erased UICR includes APPROTECT,
+which on newer nRF52840 revisions locks SWD until a mass erase. The MBR also
+keeps the bootloader address at `0xFF8`, so the bootloader should still start,
+but this has not been tested.
+
+A bootloader that no longer starts cannot be repaired this way: use SWD.
 
 ## Debugging the app (`monitor debug`)
 

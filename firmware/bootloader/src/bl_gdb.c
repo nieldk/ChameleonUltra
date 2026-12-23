@@ -242,9 +242,50 @@ static void console(const char *s)
     reply_n(m_out, j);
 }
 
+static bool hex_arg(const char **p, uint32_t *v)
+{
+    while (**p == ' ') (*p)++;
+    if ((*p)[0] == '0' && ((*p)[1] | 0x20) == 'x') *p += 2;
+    if (nib(**p) < 0) return false;
+    *v = num(p);
+    return **p == ' ' || **p == 0;
+}
+
+/* "uicr <addr> <value>": set one UICR word, erasing UICR only if needed. */
+static void monitor_uicr(const char *p)
+{
+    static uint32_t img[HAL_UICR_SIZE / 4], check[HAL_UICR_SIZE / 4];
+    uint32_t addr, val;
+    if (!hex_arg(&p, &addr) || !hex_arg(&p, &val) || *p || (addr & 3u) ||
+            addr < HAL_UICR_BASE || addr >= HAL_UICR_BASE + HAL_UICR_SIZE) {
+        console("usage: monitor uicr <0x10001000-0x10001ffc> <value>\n");
+        return;
+    }
+    if (m_staged) {
+        console("MBR/bootloader writes pending: monitor reset first\n");
+        return;
+    }
+    hal_read(HAL_UICR_BASE, img, sizeof(img));
+    uint32_t i = (addr - HAL_UICR_BASE) / 4;
+    bool erase = (val & ~img[i]) != 0;
+    img[i] = val;
+    if (erase) {
+        /* REGOUT0: always 3V3, the erased 1V8 kills battery boot. */
+        img[0x304 / 4] = (img[0x304 / 4] & ~7u) | 5u;
+    }
+    hal_uicr_write(img, erase);
+    hal_read(HAL_UICR_BASE, check, sizeof(check));
+    if (memcmp(img, check, sizeof(img))) {
+        console("UICR verify FAILED, not rebooting. Check x/wx and retry.\n");
+        return;
+    }
+    console(erase ? "UICR erased and rewritten, rebooting\n" : "UICR programmed, rebooting\n");
+    reboot();
+}
+
 static void monitor(const char *hex)
 {
-    char cmd[16];
+    char cmd[48];
     uint32_t n = 0;
     while (n < sizeof(cmd) - 1 && nib(hex[0]) >= 0 && nib(hex[1]) >= 0) {
         cmd[n++] = (char)((nib(hex[0]) << 4) | nib(hex[1]));
@@ -256,6 +297,10 @@ static void monitor(const char *hex)
         reboot();
         return;
     }
+    if (!strncmp(cmd, "uicr", 4) && (cmd[4] == ' ' || !cmd[4])) {
+        monitor_uicr(cmd + 4);
+        return;
+    }
     if (!strcmp(cmd, "debug")) {
         hal_debug_request();
         console("booting to a halt (app needs STANDALONE_GDB_GATEWAY=1)\n"
@@ -265,7 +310,8 @@ static void monitor(const char *hex)
     }
     console("CU bootloader gdb: all of flash, RAM and peripherals writable\n"
             "  monitor reset  boot the app\n"
-            "  monitor debug  boot the app halted, for gdb\n");
+            "  monitor debug  boot the app halted, for gdb\n"
+            "  monitor uicr <addr> <value>  rewrite a UICR word, reboot\n");
 }
 
 /* ---- dispatch --------------------------------------------------------- */
