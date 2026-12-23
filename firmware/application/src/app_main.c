@@ -53,6 +53,9 @@ NRF_LOG_MODULE_REGISTER();
 #include "logflash.h"
 #include "app_standalone.h"
 #include "gdb_rsp.h"
+#if CONFIG_FLASHER
+#include "flasher.h"
+#endif
 #include "fw_ident.h"
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
@@ -1286,6 +1289,9 @@ static void wdt_feed_inherited(void) {
 #define BOOT_STEP(name) do { wdt_feed_inherited(); NRF_LOG_INFO("boot: " name); while (NRF_LOG_PROCESS()); } while (0)
 
 int main(void) {
+#if CONFIG_FLASHER
+    flasher_boot_check();   /* does not return when "hw flasher" asked for it */
+#endif
     wdt_feed_inherited();
     ensure_regout0_3v3();   /* self-heal VDD rail after any UICR erase */
     hw_connect_init();        // Remember to initialize the pins first

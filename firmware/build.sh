@@ -131,6 +131,7 @@ PY
       --output fullimage.hex
 
     ../tools/uf2conv.py application.hex --family 0x1B57745F -o ${device_type}-application.uf2
+    ../tools/uf2conv.py bootloader.hex --family 0x1B57745F -o ${device_type}-bootloader.uf2
     ../tools/uf2conv.py fullimage.hex --family 0x1B57745F -o ${device_type}-fullimage.uf2
 
     tmp_dir=$(mktemp -d -t cu_binaries_XXXXXXXXXX)
@@ -163,6 +164,7 @@ PY
         echo "  Bootloader changed since your last build here:"
         echo "  SD+BL      : objects/${device_type}-dfu-bl.zip"
         echo "  App        : objects/${device_type}-dfu-app.zip"
+        echo "  UF2        : objects/${device_type}-{application,bootloader}.uf2 (hw flasher)"
         echo "  Full image : objects/fullimage.hex"
         echo "  Update BL  : hw bl push [-y] objects/bootloader.hex"
         echo "  flash-dfu-sdbl.sh is ONLY for the first install over stock, never for updates."

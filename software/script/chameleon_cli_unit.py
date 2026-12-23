@@ -2623,6 +2623,24 @@ class HWReset(DeviceRequiredUnit):
         time.sleep(0.1)
 
 
+@hw.command("flasher")
+class HWFlasher(DeviceRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Reboot into the UF2 flasher drive (CHAMFLASH): copy an application or "
+            "bootloader .uf2 onto it. Clears the debug log."
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        resp = self.cmd.enter_flasher()
+        if resp.parsed:
+            print(" - Copy the .uf2 to the CHAMFLASH drive. Press B on the device to leave.")
+        else:
+            print(f" - {color_string((CR, 'Failed'))}: firmware without flasher support, or flash write error")
+
+
 @hw.command("factory_reset")
 class HWFactoryReset(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:

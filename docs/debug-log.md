@@ -74,3 +74,4 @@ fails at link time instead of corrupting it.
 * Compile-time log level is DEBUG and runtime filters are enabled so the level
   can change without a rebuild; this costs about 17 KB of flash.
 * An application image larger than 0xB4000 would overwrite the bootloader staging area, one larger than 0xBF000 the ring.
+* `hw flasher` erases the ring to load the flasher. Dump the log first.

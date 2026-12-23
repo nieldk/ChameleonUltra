@@ -10,7 +10,7 @@ GDB server).
 0x01000 - 0x27000   SoftDevice (S140)
 0x27000 - 0xB4000   Application
 0xB4000 - 0xBF000   Bootloader staging (hw bl push)
-0xBF000 - 0xC7000   Debug log ring (see debug-log.md)
+0xBF000 - 0xC7000   Debug log ring (see debug-log.md), reused by hw flasher
 0xC7000 - 0xF3000   FDS
 0xF3000 - 0xFE000   Bootloader (44 KB)
 0xFE000 - 0xFF000   MBR params
@@ -125,6 +125,33 @@ Needs an app built with `STANDALONE_GDB_GATEWAY=1`. After `load`:
 The app halts after its init, before the main loop, and resumes by itself after
 60 s without gdb. Code that runs during init cannot be broken into. No Ctrl-C:
 stop on a breakpoint or watchpoint. No SWD probe may be attached.
+
+## UF2 flasher drive (`hw flasher`)
+
+`hw flasher` reboots into a standalone flasher with a USB drive, `CHAMFLASH`.
+Copy one UF2 file to it:
+
+| File | Result |
+| --- | --- |
+| `ultra-application.uf2` / `lite-application.uf2` | written in place, checked, booted |
+| `ultra-bootloader.uf2` / `lite-bootloader.uf2` | staged, checked, installed after a button press |
+
+The type comes from the addresses in the file, not from its name. Both files are
+made by `build.sh`. A hex from a plain `make` is unstamped and is refused.
+`fullimage.uf2` is refused (it contains the SoftDevice).
+
+* **Application:** the old app is invalidated before the first erase. An
+  interrupted or bad copy leaves no app: copy the file again, or use
+  bootloader DFU or gdb.
+* **Bootloader:** nothing is touched until the whole image is staged and
+  checked. Press A or B within 30 s to install. The MBR does the copy.
+* **LEDs:** slow blink idle, fast blink receiving, triple blink error. The
+  reason is in `STATUS.TXT` (replug is not needed, but the host may cache it).
+* **Leave:** press A or B while idle, or unplug.
+
+The flasher is loaded into the debug log area by the app, so **the debug log is
+cleared**. It runs once: any reset returns to the normal boot. Without USB power
+it reboots after 5 s. Build the app with `FLASHER=0` to leave it out.
 
 ## Upgrading from the UF2 bootloader
 

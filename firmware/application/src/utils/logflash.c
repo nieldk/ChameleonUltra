@@ -501,6 +501,13 @@ void logflash_wipe_noinit(uint32_t base, uint32_t size) {
     }
 }
 
+void logflash_stop(void) {
+    for (uint32_t t = 0; m_busy && t < 10000u; t++) {
+        nrf_delay_us(100);
+    }
+    m_failed = true;
+}
+
 void logflash_clear(void) {
     m_failed = false;
     m_err = 0;

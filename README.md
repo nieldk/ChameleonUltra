@@ -43,6 +43,7 @@ shorter build-flash-test loops.
 - **GDB bootloader.** Hold **A** while plugging in USB, then `load`, `dump`,
   `x` and `disassemble` from gdb. Nothing is write-protected. See
   [`docs/flashing-and-bootloader.md`](docs/flashing-and-bootloader.md).
+- **UF2 flasher drive.** `hw flasher`, then copy an app or bootloader `.uf2`.
 - **Multi-image DFU flashing.** Combined images can be pushed in a single pass.
 - **Stock-compatible.** The bootloader lives at the stock address and speaks
   the stock serial/BLE DFU, so stock firmware installs straight

@@ -1095,6 +1095,12 @@ Restart application to bootloader/DFU mode
 Disconnect chameleon
 
 
+### `hw flasher`
+
+Reboot into the UF2 flasher drive `CHAMFLASH` (application or bootloader
+`.uf2`). Clears the debug log. See
+[flashing-and-bootloader.md](flashing-and-bootloader.md#uf2-flasher-drive-hw-flasher).
+
 ### `hw factory_reset`
 
 Wipe all slot data and custom settings and return to factory settings

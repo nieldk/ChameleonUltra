@@ -65,6 +65,7 @@ class Command(enum.IntEnum):
     GET_LF_XTAL_TRIM = 1064
     SET_LF_XTAL_TRIM = 1065
     BLE_BENCH = 1066
+    ENTER_FLASHER = 1067
 
     GET_DFU_APP_VERSION = 1046
 

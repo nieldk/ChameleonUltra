@@ -67,6 +67,7 @@ GDB_GATEWAY_PKT            ?= 0x200   # RSP PacketSize; raise (e.g. 0x800) for f
 STANDALONE_U2F             ?= 0   # disabled by default (FIDO U2F over NFC; needs micro-ecc)
 STANDALONE_USB_NET         ?= 0   # disabled by default (USB Ethernet; swaps the USB stack to TinyUSB + lwIP, needs ../fetch_usbnet_deps.sh)
 STANDALONE_ACR122U         ?= 0   # disabled by default (ACR122U-style PC/SC MIFARE reader emulation over USB CCID; swaps the USB stack to TinyUSB, no lwIP; needs ../fetch_usbnet_deps.sh; cannot combine with STANDALONE_USB_NET yet -- experimental, no real-hardware PC/SC testing yet)
+FLASHER                   ?= 1   # hw flasher: standalone UF2 drive for app/bootloader updates (~21 KB, uses the debug log ring)
 USB_MSC_DATA              ?= 0   # disabled by default (read-only USB drive with the stored standalone results, MODExx.BIN; nRF SDK USB stack only, cannot combine with STANDALONE_USB_NET/STANDALONE_ACR122U)
 STANDALONE_ZIGBEE          ?= 0   # disabled by default (passive 802.15.4 receive in SoftDevice timeslots)
 STANDALONE_SPECTRUM        ?= 0   # disabled by default (one-shot 2.4 GHz ISM energy-detect sweep in SoftDevice timeslots)
@@ -100,6 +101,7 @@ CFLAGS += -DCONFIG_STANDALONE_HF14A_TAP_SNIFF=$(STANDALONE_HF14A_TAP_SNIFF)
 CFLAGS += -DCONFIG_STANDALONE_RELAY=$(STANDALONE_RELAY)
 CFLAGS += -DCONFIG_STANDALONE_GDB_GATEWAY=$(STANDALONE_GDB_GATEWAY)
 CFLAGS += -DCONFIG_USB_MSC_DATA=$(USB_MSC_DATA)
+CFLAGS += -DCONFIG_FLASHER=$(FLASHER)
 CFLAGS += -DCONFIG_ENABLE_HF14B_SCAN=$(ENABLE_HF14B_SCAN)
 CFLAGS += -DCONFIG_ENABLE_ST25TB_EMULATE=$(ENABLE_ST25TB_EMULATE)
 CFLAGS += -DCONFIG_STANDALONE_U2F=$(STANDALONE_U2F)
@@ -815,6 +817,13 @@ SRC_FILES += \
 $(info  Chameleon <Application>: enable NRF_LOG on UART via SWO pin.)
 endif
 
+ifeq ($(strip $(FLASHER)),1)
+SRC_FILES += \
+  $(PROJ_DIR)/utils/flasher.c \
+  $(PROJ_DIR)/utils/flasher_blob.S
+INC_FOLDERS += ../flasher/src
+endif
+
 ifeq (${SDK_VALIDATION}, 1)
 SRC_FILES += \
   $(SRC_COMMON)/sdk_validation.c
@@ -1021,6 +1030,13 @@ CC_VERSION := $(or $(strip $(CC_VERSION)),0)
 #endif
 
 $(foreach target, $(TARGETS), $(call define_target, $(target)))
+
+ifeq ($(strip $(FLASHER)),1)
+.PHONY: flasher_force
+../objects/flasher.bin: flasher_force
+	+$(MAKE) --no-print-directory -C ../flasher CURRENT_DEVICE_TYPE=$(CURRENT_DEVICE_TYPE)
+$(OUTPUT_DIRECTORY)/application/flasher_blob.S.o: ../objects/flasher.bin
+endif
 
 .PHONY: flash flash_softdevice erase config
 

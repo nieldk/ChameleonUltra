@@ -2625,6 +2625,17 @@ class ChameleonCMD:
         """
         self.device.send_cmd_auto(Command.ENTER_BOOTLOADER, close=True)
 
+    def enter_flasher(self):
+        """
+        Reboot into the standalone UF2 flasher. The device replies first, then
+        the CLI port disappears and a mass storage drive takes its place.
+        """
+        resp = self.device.send_cmd_sync(Command.ENTER_FLASHER, timeout=15)
+        resp.parsed = resp.status == Status.SUCCESS
+        if resp.parsed:
+            self.device.close()
+        return resp
+
     def reset_device(self):
         """
         Plain reboot: restart the application, no bootloader, no settings/slot wipe.

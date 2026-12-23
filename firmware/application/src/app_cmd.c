@@ -23,6 +23,9 @@
 #include "logflash.h"
 #include "logring.h"
 #include "blstage.h"
+#if CONFIG_FLASHER
+#include "flasher.h"
+#endif
 #include "dfuver.h"
 #include "netdata.h"
 // The interactive Hitag2 tag emulator builds on both ultra and lite, so its
@@ -485,6 +488,16 @@ static data_frame_tx_t *cmd_processor_reset_settings(uint16_t cmd, uint16_t stat
     status = settings_save_config();
     return data_frame_make(cmd, status, 0, NULL);
 }
+
+#if CONFIG_FLASHER
+static data_frame_tx_t *cmd_processor_enter_flasher(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (!flasher_prepare()) {
+        return data_frame_make(cmd, STATUS_FLASH_WRITE_FAIL, 0, NULL);
+    }
+    delayed_reset(50);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+#endif
 
 static data_frame_tx_t *cmd_processor_reset_device(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     // Plain reboot: no GPREGRET bootloader flag, no FDS wipe, just restart the
@@ -5349,6 +5362,9 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_GET_DEVICE_ADDRESS,           NULL,                        cmd_processor_get_device_address,            NULL                   },
     {    DATA_CMD_SAVE_SETTINGS,                NULL,                        cmd_processor_save_settings,                 NULL                   },
     {    DATA_CMD_RESET_SETTINGS,               NULL,                        cmd_processor_reset_settings,                NULL                   },
+#if CONFIG_FLASHER
+    {    DATA_CMD_ENTER_FLASHER,                NULL,                        cmd_processor_enter_flasher,                 NULL                   },
+#endif
     {    DATA_CMD_RESET_DEVICE,                 NULL,                        cmd_processor_reset_device,                  NULL                   },
     {    DATA_CMD_SET_ANIMATION_MODE,           NULL,                        cmd_processor_set_animation_mode,            NULL                   },
     {    DATA_CMD_GET_ANIMATION_MODE,           NULL,                        cmd_processor_get_animation_mode,            NULL                   },
