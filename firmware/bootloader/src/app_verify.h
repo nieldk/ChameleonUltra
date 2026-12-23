@@ -1,5 +1,5 @@
 /* Identity and integrity check run on a freshly written app before it is
- * marked valid (UF2 completion, raw COMMIT). */
+ * marked valid (raw COMMIT). */
 #ifndef APP_VERIFY_H__
 #define APP_VERIFY_H__
 

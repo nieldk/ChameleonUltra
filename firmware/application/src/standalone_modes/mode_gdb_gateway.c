@@ -6,8 +6,8 @@
  * Serial Protocol instead of the framed CLI protocol (see utils/gdb_rsp.c),
  * so arm-none-eabi-gdb can `target remote` this Chameleon and read/write
  * memory and program flash
- * (gdb `load`/`dump`/`x`/`set`). No SWD, no external connections, no execution
- * control (no breakpoints/step) -- the firmware keeps running while gdb pokes.
+ * (gdb `load`/`dump`/`x`/`set`). No SWD, no external connections. Breakpoints, step
+ * and continue use monitor-mode debug (GDB_GATEWAY_EXEC).
  *
  * Arm/disarm through the normal standalone workflow: the TOGGLE button
  * function, or the host commands STANDALONE_TRIGGER/STANDALONE_DISARM (no

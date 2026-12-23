@@ -3,7 +3,7 @@
  *
  * NRF_LOG backend that writes formatted text into a RAM ring (survives soft
  * resets), which is drained into a flash ring (see common/logring.h). The
- * bootloader exposes the flash ring as LOG.TXT on the UF2 drive.
+ * ring can also be dumped with gdb from the bootloader.
  *
  * No NRF_LOG_* macros in this file: logging from the logger would recurse.
  */

@@ -2,7 +2,7 @@
  * logring.h - flash layout and reader for the persistent debug log ring.
  *
  * Shared by the application (writer, utils/logflash.c) and the bootloader
- * (reader, exposed as LOG.TXT on the UF2 drive). Header-only, no SDK deps.
+ * (reader). Header-only, no SDK deps.
  *
  * Layout: LOGRING_PAGES pages of LOGRING_PAGE_SIZE bytes at LOGRING_BASE.
  * Each page: { magic, seq } header, then text. A page is filled completely

@@ -332,7 +332,7 @@ window.SHELL_CUSTOM = {
     }
     const o = 124;
     if(d.length >= o + 68 && le32(o) === 0x4E494C42){
-      const feats = [[1,"UF2"],[2,"CDC DFU"],[4,"raw app write"]].filter(([b]) => le32(o+12) & b).map(([,n]) => n).join(", ") || "none";
+      const feats = [[1,"UF2"],[2,"CDC DFU"],[4,"raw app write"],[8,"GDB"]].filter(([b]) => le32(o+12) & b).map(([,n]) => n).join(", ") || "none";
       let rev = ""; for(let i=0;i<24 && d[o+20+i];i++) rev += String.fromCharCode(d[o+20+i]);
       L.push("bootloader version            = "+le32(o+8)+(rev ? " ("+rev+")" : ""),
              "built with                    = GCC "+d[o+16]+"."+d[o+17]+"."+d[o+18],

@@ -7,8 +7,8 @@ application is unreliable on the nRF52840 and could leave a device unresponsive
 until power was physically removed.
 
 The important fact: **this fork's bootloader is a superset of the stock one.**
-It lives at the stock address (`0xF3000`, 44 KB) and provides both UF2
-drag-and-drop *and* the stock Nordic CDC serial / BLE DFU transports. So stock
+It lives at the stock address (`0xF3000`, 44 KB) and provides both a GDB
+server *and* the stock Nordic CDC serial / BLE DFU transports. So stock
 firmware installs straight through it — no bootloader change required.
 
 ## Revert to stock firmware (no SWD, no tools beyond nrfutil)
@@ -30,9 +30,9 @@ firmware installs straight through it — no bootloader change required.
 
 4. The device reboots into stock firmware. Done.
 
-You keep this fork's bootloader (UF2 + serial DFU). Nothing about running stock
+You keep this fork's bootloader (GDB + serial DFU). Nothing about running stock
 firmware requires removing it, and there is no user-visible downside to leaving
-it in place — it behaves as the stock bootloader plus UF2.
+it in place — it behaves as the stock bootloader plus GDB.
 
 ## If you genuinely need the *stock bootloader* back
 

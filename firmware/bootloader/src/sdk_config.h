@@ -6074,10 +6074,9 @@
 //==========================================================
 
 // ===========================================================================
-// UF2 transport additions (ChameleonUltra fork)
+// USB string and class additions (ChameleonUltra fork)
 // ---------------------------------------------------------------------------
 // Enables the USB Mass Storage class and a block device backing it.
-// Required by nrf_dfu_uf2.c / uf2_blockdev.c.
 // ===========================================================================
 
 #ifndef APP_USBD_MSC_ENABLED

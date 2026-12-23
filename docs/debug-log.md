@@ -1,8 +1,7 @@
 # Persistent debug log
 
 Records the firmware's `NRF_LOG` output to flash so it survives resets and
-crashes, and can be read without a debug probe: over USB/BLE with `hw log`, or
-as `LOG.TXT` on the `CHAMELEON` drive in UF2 mode.
+crashes, and can be read without a debug probe over USB/BLE with `hw log`.
 
 ## Use
 
@@ -14,8 +13,8 @@ hw log clear
 ```
 
 The default level is `off`: nothing is recorded and nothing is written to
-flash. After a crash or odd behaviour, enter UF2 mode (hold A, plug USB) and
-copy `LOG.TXT` off the drive. It only appears when the log holds data.
+flash. If the app no longer starts, dump the ring from the bootloader:
+`dump binary memory ring.bin 0xBF000 0xC7000` in gdb.
 
 The RTT output is unchanged (still INFO and above); the level only controls
 what goes to flash.
@@ -28,7 +27,7 @@ NRF_LOG ──► logflash backend ──► 2 KiB RAM ring (.noinit, survives r
                                        ▼
                              flash ring 0xBF000-0xC7000 (8 x 4 KiB pages)
                                        │
-                 hw log dump ◄─────────┴─────────► LOG.TXT in the bootloader
+                 hw log dump ◄─────────┴─────────► gdb dump in the bootloader
 ```
 
 * Each flash page starts with `{magic "CLOG", seq}`. A page is filled
@@ -72,8 +71,6 @@ fails at link time instead of corrupting it.
 * No timestamps (`NRF_LOG_USES_TIMESTAMP` is off).
 * Text is lost if power is cut before the RAM tail is written (battery pulled,
   brown-out). Soft resets and watchdog resets are covered.
-* The UF2 drive only exists in bootloader mode. A crash is read by rebooting
-  into UF2 mode afterwards; it cannot be streamed live.
 * Compile-time log level is DEBUG and runtime filters are enabled so the level
   can change without a rebuild; this costs about 17 KB of flash.
-* A UF2 application image larger than 0xB4000 would overwrite the bootloader staging area, one larger than 0xBF000 the ring.
+* An application image larger than 0xB4000 would overwrite the bootloader staging area, one larger than 0xBF000 the ring.

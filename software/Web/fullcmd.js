@@ -553,7 +553,7 @@ function u32le(b,o){ return ((b[o] | b[o+1]<<8 | b[o+2]<<16 | b[o+3]<<24) >>> 0)
 // declaration), not a silent shadow, and kills the whole script's load.
 function rdU16le(b,o){ return (b[o] | b[o+1]<<8); }
 function rdI16le(b,o){ const v = rdU16le(b,o); return v & 0x8000 ? v - 0x10000 : v; }
-const BL_FEAT_NAMES = [[1,"UF2"],[2,"CDC-DFU"],[4,"RAW_APP"]];
+const BL_FEAT_NAMES = [[1,"UF2"],[2,"CDC-DFU"],[4,"RAW_APP"],[8,"GDB"]];
 wire("d_blinfo", $("d_fdsResult"), async () => {
   const f = okOrThrow(await request(CU.BL_INFO));
   const d = f.data;

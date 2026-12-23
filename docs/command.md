@@ -1142,7 +1142,7 @@ Show connection, firmware, bootloader and hardware info
 
 ### `hw log`
 
-Persistent debug log (kept in flash, readable as LOG.TXT in UF2 mode)
+Persistent debug log (kept in flash)
 
 #### `hw log clear`
 

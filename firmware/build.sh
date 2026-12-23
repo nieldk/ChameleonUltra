@@ -31,7 +31,7 @@ set -xe
 rm -rf "objects"
 
   # ---- Single composite bootloader at 0xF3000 (44KB) ---------------------
-  # UF2 (MSC) + CDC serial DFU, no debug CDC, no logging. Fits the stock
+  # GDB server + CDC serial DFU, no debug CDC, no logging. Fits the stock
   # 44KB region so it's directly flashable from stock — no SWD, no
   # two-stage. The MBR boots 0xF3000, which is where this BL lives.
   # -----------------------------------------------------------------------
@@ -163,14 +163,14 @@ PY
         echo "  Bootloader changed since your last build here:"
         echo "  SD+BL      : objects/${device_type}-dfu-bl.zip"
         echo "  App        : objects/${device_type}-dfu-app.zip"
-        echo "  Full image : objects/${device_type}-fullimage.uf2"
+        echo "  Full image : objects/fullimage.hex"
         echo "  Update BL  : hw bl push [-y] objects/bootloader.hex"
         echo "  flash-dfu-sdbl.sh is ONLY for the first install over stock, never for updates."
     else
         echo "  Bootloader unchanged since your last build here -- app-only reflash is enough:"
         echo "  App        : objects/${device_type}-dfu-app.zip"
         echo "  (SD+BL zip and full image are still at objects/${device_type}-dfu-bl.zip and"
-        echo "  objects/${device_type}-fullimage.uf2, if you ever need them.)"
+        echo "  objects/fullimage.hex, if you ever need them.)"
     fi
     echo "=========================================================="
 )

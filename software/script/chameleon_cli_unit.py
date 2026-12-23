@@ -2464,7 +2464,8 @@ class HWFlash(BaseCLIUnit):
                 if retry_port is None:
                     print(color_string((CR, "DFU device (1915:521f) not found on retry.")))
                     return
-                chameleon_dfu.wait_for_uf2_drive(timeout=args.wait)
+                # Old UF2 bootloader only; others never show a drive.
+                chameleon_dfu.wait_for_uf2_drive(timeout=min(args.wait, 3.0))
                 try:
                     transport = chameleon_dfu.serial_transport(retry_port)
                     chameleon_dfu.raw_flash_app(transport, raw_data, progress=progress, force=args.force)

@@ -29,7 +29,7 @@ def _stop_pressed() -> bool:
 
 from cli_core import ArgumentParserNoExit, CG, CR, C0, DeviceRequiredUnit, _box, hw
 
-hw_log = hw.subgroup("log", "Persistent debug log (kept in flash, readable as LOG.TXT in UF2 mode)")
+hw_log = hw.subgroup("log", "Persistent debug log (kept in flash)")
 
 LEVELS = ["off", "error", "warning", "info", "debug"]
 CHUNK = 480

@@ -19,9 +19,11 @@ GDB server).
 
 ## GDB server
 
-Hold A and plug USB. The CDC port (1915:521f) then speaks GDB remote serial:
+Hold A and plug USB. The CDC port (1915:521f) then speaks GDB remote serial.
+Use `arm-none-eabi-gdb` or `gdb-multiarch`; the port is `/dev/ttyACM0` on
+Linux, `/dev/cu.usbmodem*` on macOS and `COMx` on Windows.
 
-```bash
+```
 arm-none-eabi-gdb objects/application.out
 (gdb) target extended-remote /dev/ttyACM0
 (gdb) load
@@ -29,17 +31,52 @@ arm-none-eabi-gdb objects/application.out
 (gdb) monitor reset
 ```
 
+Connecting, reading, `set` and `dump` need no file. `load` and
+`compare-sections` do: give it on the command line or with `file` (ELF or HEX).
+`load app.hex` also flashes, without setting the file. Symbols need the ELF.
+
+### Commands
+
+| Command | Does |
+|---|---|
+| `load` / `load app.hex` | flash and mark the app valid |
+| `compare-sections` | compare flash with the loaded file |
+| `x/16wx 0x27000` | read memory |
+| `dump binary memory out.bin 0x0 0x100000` | read all flash |
+| `set *(unsigned*)0x20030000=1` | write RAM |
+| `restore data.bin binary 0xd0000` | write flash (see below) |
+| `x/8i main`, `disassemble /r Reset_Handler` | disassemble |
+| `info mem` | memory map |
+| `flash-erase` | **erase the whole chip, bootloader included** |
+| `monitor help` / `reset` / `debug` | list, boot the app, boot it halted |
+
+Without a file, `x/8i *(unsigned*)0xf3004 & ~1` disassembles the bootloader's
+reset handler. The bootloader has no execution control (no breakpoints, step or
+continue) and registers read as zero; see `monitor debug` below.
+
+### Non-destructive check
+
+With the `bootloader.out` of the flashed build loaded:
+
+```
+x/wx 0x10000100              # 0x00052840
+x/wx 0x10001014              # 0x000f3000
+x/wx 0x10001018              # 0x000fe000
+compare-sections .text       # matched
+dump binary memory a.bin 0x0 0x100000
+```
+
+### Writing
+
 Nothing is write-protected: MBR, SoftDevice, bootloader, settings, FDS, RAM and
-peripherals. There is no signature or identity check, and no execution control
-(no breakpoints or step).
+peripherals. There is no signature or identity check.
 
 * MBR and bootloader writes are held in RAM and committed by a RAM routine when
   `load` finishes (or on `detach` / `monitor reset`), then the device resets and
   gdb loses the link. A power cut during the commit needs SWD to recover.
-* `flash-erase` erases the whole chip, bootloader included.
 * GDB refuses `set` and `restore` into flash while it uses the memory map. Run
   `set remote memory-map-packet off` before `target` to allow them. Pages are
-  erased and rewritten as needed.
+  erased and rewritten as needed. Do not use `load` in this mode.
 * UICR can be programmed (bits 1 to 0), not erased.
 * Loading the app invalidates it first, so an interrupted `load` stays in DFU.
 * The server never times out. `monitor reset` boots the app.
@@ -61,6 +98,11 @@ Needs an app built with `STANDALONE_GDB_GATEWAY=1`. After `load`:
 The app halts after its init, before the main loop, and resumes by itself after
 60 s without gdb. Code that runs during init cannot be broken into. No Ctrl-C:
 stop on a breakpoint or watchpoint. No SWD probe may be attached.
+
+## Upgrading from the UF2 bootloader
+
+Flash a current application (through the old UF2 drive or `hw flash`), then
+`hw bl push [-y] bootloader.hex`. There is no `CHAMELEON` drive afterwards.
 
 ## Normal flashing (application)
 

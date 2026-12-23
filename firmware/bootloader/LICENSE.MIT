@@ -1,10 +1,6 @@
 The bootloader (firmware/bootloader/) contains MIT-licensed code.
 
-UF2 wire format (uf2.h) derives from https://github.com/microsoft/uf2
-  Copyright (c) Microsoft Corporation
-Ghostfat virtual-disk pattern (uf2_ghostfat.*) derives from
-  https://github.com/adafruit/tinyuf2  Copyright (c) 2020 Ha Thach
-Remaining bootloader UF2 code  Copyright (c) 2026 Niel <sec1.dk>
+Bootloader code added by this fork  Copyright (c) 2026 Niel <sec1.dk>
 
 MIT License
 

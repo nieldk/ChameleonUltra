@@ -3,30 +3,26 @@
 What this fork adds on top of upstream ChameleonUltra. At the time of writing
 the branch is ~300 commits ahead of `RfidResearchGroup/ChameleonUltra` main —
 roughly **15,000 added lines across 85 files**, plus a handful of vendored nRF
-SDK files patched for the UF2 bootloader and DFU behaviour.
+SDK files patched for the bootloader and DFU behaviour.
 
 For general device usage see the
 [upstream wiki](https://github.com/RfidResearchGroup/ChameleonUltra/wiki); the
 pages linked from [README.md](README.md) cover the fork-specific behaviour in
 detail.
 
-## UF2 bootloader
+## GDB bootloader
 
-A composite **UF2 (MSC) + CDC serial DFU** bootloader — drag-and-drop firmware
-updates over a virtual mass-storage drive, no external flasher required for the
-application.
+A **GDB server + CDC serial DFU** bootloader: flash, dump and patch the whole
+chip over USB with no external probe, and boot the app halted for debugging.
 
-* Bootloader: `nrf_dfu_uf2.c`, `uf2.h`, `uf2_blockdev.[ch]`,
-  `uf2_ghostfat.[ch]`, `uf2_status.[ch]` (ghostfat derived from tinyuf2,
-  `LICENSE.MIT`); reworked `bootloader/Makefile`, `main.c`, `app_config.h`,
-  `sdk_config.h`; linker split (`bootloader-stage1.ld`).
-* Host tooling: `flash-uf2-app.sh`, `flash-dfu-sdbl.sh`,
-  a rewritten `build.sh` (app / fullimage
-  outputs), and `firmware/tools/UF2_INSTALL.md`.
+* Bootloader: `bl_gdb.[ch]`, `bl_gdb_hal.[ch]`, `bl_flash.[ch]`; reworked
+  `bootloader/Makefile`, `main.c`, `sdk_config.h`.
+* Host tooling: `flash-dfu-sdbl.sh`, a rewritten `build.sh`, and
+  `firmware/tools/BOOTLOADER_INSTALL.md`.
 * Several vendored SDK bootloader/USB files patched to support it.
 
-See [flashing-and-bootloader.md](flashing-and-bootloader.md) for the flash map,
-the UF2 write window, and recovery.
+See [flashing-and-bootloader.md](flashing-and-bootloader.md) for the commands,
+flash map and recovery.
 
 ## Standalone-mode framework
 

@@ -50,7 +50,7 @@ address, `0xFDFC0` (the last 64 bytes of the 44 KB region). It is built from
 | 0 | magic `"BLIN"` (`0x4E494C42`) |
 | 4 | layout (u16, 1), size (u16, 64) |
 | 8 | version (u32) - `bootloader_version` from `build.sh` |
-| 12 | features (u32): bit0 UF2, bit1 CDC DFU, bit2 raw app write |
+| 12 | features (u32): bit0 UF2 (old bootloader), bit1 CDC DFU, bit2 raw app write, bit3 GDB |
 | 16 | GCC major, minor, patch |
 | 20 | git revision, NUL padded (`g1a2b3c`, `-dirty` if modified; empty without git) |
 
@@ -63,7 +63,7 @@ block and a CRC32 of `0xF3000-0xFE000` to the existing response) and prints:
 ```
  - Bootloader Version: 2 (g1a2b3c)
  - Built with        : GCC 15.2.1
- - Features          : UF2, CDC DFU, raw app write
+ - Features          : CDC DFU, raw app write, GDB
  - Image             : 0xF3000-0xFE000 (45,056 bytes), CRC32 0x........
  - Settings counter  : 2
 ```

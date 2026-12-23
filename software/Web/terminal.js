@@ -731,7 +731,7 @@ hwFds.command("dump", "Hex-dump one FDS record by file_id and key.", [
 });
 
 /* ---- hw log ---- */
-const hwLog = hw.subgroup("log", "Persistent debug log (kept in flash, readable as LOG.TXT in UF2 mode)");
+const hwLog = hw.subgroup("log", "Persistent debug log (kept in flash)");
 const LOG_LEVELS = ["off","error","warning","info","debug"];
 
 async function logStatus(){

@@ -34,17 +34,18 @@ scope/authorization documentation on hand.
 
 The stock firmware ships a signed Nordic Secure DFU bootloader, so every update
 means `nrfutil`, signed packages, and driver handling. Phreakbyte replaces that
-with a UF2 drag-and-drop bootloader. Day-to-day updates become "copy a `.uf2`
-onto a USB drive." That is the whole point: shorter build-flash-test loops.
+with its own bootloader: a GDB server over USB next to serial DFU. Day-to-day
+updates become `load` in gdb, with no SWD probe. That is the whole point:
+shorter build-flash-test loops.
 
 ## What is different from stock
 
-- **UF2 bootloader.** Firmware is flashed by copying a `.uf2` file onto the
-  `CHAMELEON` mass-storage drive. No `nrfutil`, no signed packages, no driver
-  install for routine updates.
+- **GDB bootloader.** Hold **A** while plugging in USB, then `load`, `dump`,
+  `x` and `disassemble` from gdb. Nothing is write-protected. See
+  [`docs/flashing-and-bootloader.md`](docs/flashing-and-bootloader.md).
 - **Multi-image DFU flashing.** Combined images can be pushed in a single pass.
 - **Stock-compatible.** The bootloader lives at the stock address and speaks
-  the stock serial/BLE DFU as well as UF2, so stock firmware installs straight
+  the stock serial/BLE DFU, so stock firmware installs straight
   through it — no bootloader swap. See
   [`firmware/tools/RECOVERY_BUILD.md`](firmware/tools/RECOVERY_BUILD.md).
 - **Native cross-platform BLE.** The desktop CLI connects over BLE (Nordic UART)
@@ -55,27 +56,25 @@ so existing tooling such as ChameleonUltraGUI continues to work.
 
 ## Install
 
-**Prebuilt app UF2 (quickest, once the bootloader is installed):** download
-`ultra-application.uf2` (or `lite-application.uf2`) from the
-[Releases page](https://github.com/nieldk/ChameleonUltra/releases), enter UF2
-mode (hold **A**, plug USB), and drag it onto the `CHAMELEON` drive. This
-updates the application only; the first-time bootloader install over stock
-firmware builds from source (see below), since the SD+BL package isn't in
-Releases.
+**Prebuilt app (quickest, once the bootloader is installed):** download
+`ultra-application.hex` (or `lite-application.hex`) from the
+[Releases page](https://github.com/nieldk/ChameleonUltra/releases) and run
+`hw flash <file>` in the CLI.
 
 **Build from source:** full walkthrough, including the first-time bootloader
-install, in [`firmware/tools/UF2_INSTALL.md`](firmware/tools/UF2_INSTALL.md).
+install, in
+[`firmware/tools/BOOTLOADER_INSTALL.md`](firmware/tools/BOOTLOADER_INSTALL.md).
 In short:
 
 ```
 git submodule update --init   # tiny-crypto-c; build fails without it
 cd firmware
 ./build.sh
-./flash-uf2-app.sh            # hold A, plug USB to enter UF2 mode
+./flash-dfu-app.sh
 ```
 
-Other flash paths (`flash-dfu-app.sh`, `flash-dfu-full.sh`) remain available
-for SWD and signed-DFU workflows.
+Or hold **A**, plug USB, and `load` from gdb. `flash-dfu-full.sh` flashes
+SoftDevice, bootloader and app over serial DFU.
 
 Standalone modes are excluded by default to shrink the image; opt in to the
 ones you want. Copy

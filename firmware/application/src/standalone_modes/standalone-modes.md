@@ -479,7 +479,7 @@ arm-none-eabi-gdb -ex 'target remote localhost:3333'    # BLE, via the bridge
 `0xC7000-0x100000`** (FDS, bootloader, settings/param pages); any erase or write
 below that ,  the MBR, SoftDevice, or the **running application** ,  is refused
 with gdb error `E02`, so a `load` of the app over itself fails cleanly instead of
-crashing. Use UF2/DFU to replace the app. Writes go through the SoftDevice and
+crashing. Use the bootloader to replace the app. Writes go through the SoftDevice and
 are still subject to ACL, so an ACL-locked region returns `E01`. The app floor
 can be lowered at runtime with `monitor unlock-app` (see below) for targeted
 patches; MBR and SoftDevice stay protected.
@@ -509,7 +509,7 @@ stepping; for those, use real gdb via USB or `gdb_ble_bridge.py` above.
   writes into the app region are allowed. **Danger:** erasing or writing a page
   the running app, SoftDevice or this monitor executes from hardfaults (flash is
   single-bank, the CPU stalls during NVMC); a full app `load` from the running
-  app cannot work ,  use UF2/DFU. Targeted patches to idle pages only. Re-armed
+  app cannot work ,  use the bootloader. Targeted patches to idle pages only. Re-armed
   to the default on every arm.
 - `monitor lock` ,  restore the default `0xC7000` write floor.
 - `monitor reset` ,  reboot the device. The gdb link drops (the device is the

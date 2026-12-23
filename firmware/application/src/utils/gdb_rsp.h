@@ -9,11 +9,9 @@
  * the device's USB-CDC or BLE NUS link, whichever is up. It exposes memory
  * read/write and flash programming (gdb `load`, `dump`, `x`, `set`) to
  * arm-none-eabi-gdb over `target remote` - no SWD probe and no external
- * connections. There is NO execution control: no breakpoints, single-step or
- * run; the core keeps running the firmware while gdb pokes at it. Flash
- * writes go through the SoftDevice (nrf_fstorage) and are bounded by ACL and
- * by the obvious hazard that erasing the running app's own pages is
- * self-destructive. */
+ * connections. Execution control is monitor-mode debug
+ * (GDB_GATEWAY_EXEC). Flash writes go through the SoftDevice (nrf_fstorage)
+ * and erasing the running app's own pages is self-destructive. */
 
 /* Driven by the gdb_gateway standalone mode: on_enter -> gdb_rsp_enter(),
  * on_exit -> gdb_rsp_leave(). While entered, the active link (USB-CDC or BLE
