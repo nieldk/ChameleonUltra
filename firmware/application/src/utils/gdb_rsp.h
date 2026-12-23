@@ -29,6 +29,9 @@
 void gdb_rsp_enter(void);
 void gdb_rsp_leave(void);
 
+/* Halt after init until gdb connects (60 s limit). Needs GDB_GATEWAY_EXEC. */
+void gdb_rsp_boot_halt(void);
+
 /* True while the active link should be treated as GDB RSP. */
 bool gdb_rsp_active(void);
 

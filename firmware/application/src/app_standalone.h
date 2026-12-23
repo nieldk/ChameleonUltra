@@ -302,6 +302,8 @@ standalone_rc_t     app_standalone_clear_result_mode(standalone_mode_t mode);
 /* Manual trigger - host-side equivalent of the ACTION button. */
 standalone_rc_t     app_standalone_trigger(void);
 standalone_rc_t     app_standalone_disarm(void);
+/* Arm gdb_gateway for this boot only, not persisted. */
+standalone_rc_t     app_standalone_debug_arm(void);
 /* Non-blocking disarm for the host command path — defers the state change and
  * any blocking on_exit flash save to the next app_standalone_tick(). */
 standalone_rc_t     app_standalone_request_disarm(void);

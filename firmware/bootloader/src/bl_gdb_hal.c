@@ -1,4 +1,5 @@
 #include "bl_gdb_hal.h"
+#include "fw_ident.h"
 
 #include <string.h>
 
@@ -117,6 +118,11 @@ void hal_app_patched(void)
     if (s_dfu_settings.boot_validation_app.type == NO_VALIDATION) return;
     s_dfu_settings.boot_validation_app.type = NO_VALIDATION;
     bl_settings_store();
+}
+
+void hal_debug_request(void)
+{
+    NRF_POWER->GPREGRET2 |= FW_GPREGRET2_DEBUG;
 }
 
 void hal_reset(void) { NVIC_SystemReset(); }

@@ -18,6 +18,7 @@ void hal_app_invalidate(void);
 void hal_app_valid(uint32_t size);
 /* App about to be patched in place: drop the boot CRC check. */
 void hal_app_patched(void);
+void hal_debug_request(void);
 void hal_reset(void);
 void hal_delay_ms(uint32_t ms);
 

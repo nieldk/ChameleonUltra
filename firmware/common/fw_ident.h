@@ -24,6 +24,9 @@
 #define FW_BL_FEAT_RAW_APP  (1u << 2)
 #define FW_BL_FEAT_GDB      (1u << 3)
 
+/* GPREGRET2 bit 1: bootloader "monitor debug", app halts for gdb after init. */
+#define FW_GPREGRET2_DEBUG  (1u << 1)
+
 /* App identity block: first bytes after the 0x200 vector table. */
 #define APP_INFO_OFFSET     0x200u
 #define APP_INFO_ADDR       (FW_APP_BASE + APP_INFO_OFFSET)

@@ -37,7 +37,7 @@ NRF_LOG_MODULE_REGISTER();
  * bootloader region and settings/param pages. Everything below 0xC7000 (MBR,
  * SoftDevice and the RUNNING application) is refused -- programming the live
  * app from the app crashes mid-write, and touching the MBR/SD corrupts the
- * stack. Reads are unrestricted; only vFlashErase/Write are gated. Use UF2/DFU
+ * stack. Reads are unrestricted; only vFlashErase/Write are gated. Use the bootloader
  * to replace the app itself. (Flash map: app 0x27000-0xC7000, FDS 0xC7000-
  * 0xF3000, BL 0xF3000-0xFE000, MBR params 0xFE000, settings 0xFF000.) */
 #define SAFE_FLASH_MIN    0x000C7000u
@@ -461,6 +461,7 @@ static bool str_pref(const char *s, uint16_t len, const char *pref) {
 #if CONFIG_GDB_GATEWAY_EXEC
 
 #include "app_usbd.h"
+#include "nrf_delay.h"
 #include "nrf.h"
 
 extern volatile bool g_usb_port_opened;   /* CDC DTR: false once gdb closes the port */
@@ -477,6 +478,9 @@ static volatile bool    m_halted;   /* true while stopped in the DebugMon loop *
 static volatile uint8_t m_run;      /* leave the loop: 1 = continue             */
 static uint32_t         m_regs[17]; /* r0-r15, xPSR captured on halt            */
 static uint8_t          m_ncode;    /* usable FPB code comparators              */
+static volatile bool    m_wait_gdb; /* boot halt: no gdb packet seen yet        */
+
+#define BOOT_HALT_MS     60000u
 
 /* register <-> hex in little-endian (target) byte order */
 static void word_le_hex(char *o, uint32_t v) {
@@ -613,14 +617,21 @@ void gdb_mon_handle(uint32_t *frame, uint32_t exc_return, uint32_t *r4_11) {
     CoreDebug->DEMCR &= ~CoreDebug_DEMCR_MON_STEP_Msk;
     m_halted = true;
     m_run = 0;
-    send_str("S05");                 /* unsolicited stop reply to gdb */
+    if (!m_wait_gdb) {
+        send_str("S05");             /* unsolicited stop reply to gdb */
+    }
+    uint32_t waited_ms = 0;
 
     while (m_run == 0) {
         /* If the active link dropped (gdb quit, cable yank, BLE disconnect)
          * while stopped, resume and disarm breakpoints so the firmware does
          * not stay frozen in here. g_usb_port_opened is only meaningful on
          * USB, so also accept a live BLE NUS link. */
-        if (!g_usb_port_opened && !is_nus_working()) {
+        if (m_wait_gdb) {
+            /* Ignore port open/close (ModemManager probes) until gdb talks. */
+            nrf_delay_ms(1);
+            if (++waited_ms >= BOOT_HALT_MS) m_run = 1;
+        } else if (!g_usb_port_opened && !is_nus_working()) {
             bp_clear_all();
             m_run = 1;
             break;
@@ -637,6 +648,15 @@ void gdb_mon_handle(uint32_t *frame, uint32_t exc_return, uint32_t *r4_11) {
     frame[7] = m_regs[16];
 
     m_halted = false;
+}
+
+void gdb_rsp_boot_halt(void) {
+    if (!m_active) return;
+    m_wait_gdb = true;
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_MON_PEND_Msk;
+    __DSB();
+    __ISB();
+    m_wait_gdb = false;
 }
 
 /* Exception entry: pick the active stack, hand the stacked frame + a saved
@@ -706,7 +726,7 @@ static void do_monitor(const char *p, const char *end) {
         mon_reply("app region writable: 0x027000-0x100000.\n"
                   "WARNING: erasing/writing a page the running app, SoftDevice\n"
                   "or this monitor executes from WILL hardfault - a full app\n"
-                  "load from the running app cannot work (use UF2/DFU). For\n"
+                  "load from the running app cannot work (use the bootloader). For\n"
                   "targeted patches to idle pages only. 'monitor lock' restores.\n");
         return;
     }
@@ -984,6 +1004,9 @@ void gdb_rsp_rx(const uint8_t *data, size_t len) {
             if (d >= 0) m_csum_rx |= (uint8_t)d;
             m_state = ST_IDLE;
             if (m_csum_rx == m_csum) {
+#if CONFIG_GDB_GATEWAY_EXEC
+                m_wait_gdb = false;
+#endif
                 m_ack_pending = true;       /* ack is folded into the reply */
                 dispatch(m_pkt, m_pkt_len);
             } else {

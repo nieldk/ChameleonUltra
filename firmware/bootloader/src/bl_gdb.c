@@ -221,6 +221,16 @@ void bl_gdb_poll(void)
 }
 
 /* ---- monitor ---------------------------------------------------------- */
+static void reboot(void)
+{
+    if (m_staged) {
+        m_commit = true;        /* commit resets */
+        return;
+    }
+    hal_delay_ms(100);
+    hal_reset();
+}
+
 /* Hex text as the qRcmd reply: one packet, one CDC write. */
 static void console(const char *s)
 {
@@ -243,16 +253,19 @@ static void monitor(const char *hex)
     cmd[n] = 0;
     if (!strcmp(cmd, "reset")) {
         reply("OK");
-        if (m_staged) {
-            m_commit = true;        /* commit resets */
-            return;
-        }
-        hal_delay_ms(100);
-        hal_reset();
+        reboot();
+        return;
+    }
+    if (!strcmp(cmd, "debug")) {
+        hal_debug_request();
+        console("booting to a halt (app needs STANDALONE_GDB_GATEWAY=1)\n"
+                "reconnect within 60 s: target remote <port>\n");
+        reboot();
         return;
     }
     console("CU bootloader gdb: all of flash, RAM and peripherals writable\n"
-            "  monitor reset  boot the app\n");
+            "  monitor reset  boot the app\n"
+            "  monitor debug  boot the app halted, for gdb\n");
 }
 
 /* ---- dispatch --------------------------------------------------------- */

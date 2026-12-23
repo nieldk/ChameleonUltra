@@ -52,6 +52,8 @@ NRF_LOG_MODULE_REGISTER();
 #include "settings.h"
 #include "logflash.h"
 #include "app_standalone.h"
+#include "gdb_rsp.h"
+#include "fw_ident.h"
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
 #include "rc522.h"
@@ -1330,6 +1332,11 @@ int main(void) {
     usb_power_events_enable();
 
     bsp_wdt_init();
+#if CONFIG_STANDALONE_GDB_GATEWAY && CONFIG_GDB_GATEWAY_EXEC
+    if ((m_gpregret_val & FW_GPREGRET2_DEBUG) && app_standalone_debug_arm() == STANDALONE_RC_OK) {
+        gdb_rsp_boot_halt();
+    }
+#endif
     // Enter main loop.
     NRF_LOG_INFO("Chameleon working");
     while (1) {

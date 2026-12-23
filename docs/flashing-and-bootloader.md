@@ -44,6 +44,24 @@ peripherals. There is no signature or identity check, and no execution control
 * Loading the app invalidates it first, so an interrupted `load` stays in DFU.
 * The server never times out. `monitor reset` boots the app.
 
+## Debugging the app (`monitor debug`)
+
+Needs an app built with `STANDALONE_GDB_GATEWAY=1`. After `load`:
+
+```
+(gdb) monitor debug
+(gdb) disconnect
+      wait for USB to re-enumerate
+(gdb) target remote /dev/ttyACM0
+(gdb) finish                      # out of gdb_rsp_boot_halt, into main
+(gdb) break <function>
+(gdb) continue
+```
+
+The app halts after its init, before the main loop, and resumes by itself after
+60 s without gdb. Code that runs during init cannot be broken into. No Ctrl-C:
+stop on a breakpoint or watchpoint. No SWD probe may be attached.
+
 ## Normal flashing (application)
 
 ```bash

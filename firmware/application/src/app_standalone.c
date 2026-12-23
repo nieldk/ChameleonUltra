@@ -861,6 +861,15 @@ standalone_rc_t app_standalone_trigger(void) {
     return m->on_button(STANDALONE_BTN_BOTH_SHORT);
 }
 
+standalone_rc_t app_standalone_debug_arm(void) {
+    if (find_mode(STANDALONE_MODE_GDB_GATEWAY) == NULL) return STANDALONE_RC_MODE_UNAVAILABLE;
+    if (m_ctx.state != STANDALONE_STATE_DISARMED) transition_disarm();
+    m_ctx.mode   = STANDALONE_MODE_GDB_GATEWAY;
+    m_ctx.flags |= STANDALONE_FLAG_HOST_OPTED_IN;   /* A held at plug-in */
+    transition_arm();
+    return m_ctx.state == STANDALONE_STATE_DISARMED ? STANDALONE_RC_NOT_PERMITTED : STANDALONE_RC_OK;
+}
+
 standalone_rc_t app_standalone_disarm(void) {
     if (m_ctx.state == STANDALONE_STATE_DISARMED) return STANDALONE_RC_OK;
     transition_disarm();
