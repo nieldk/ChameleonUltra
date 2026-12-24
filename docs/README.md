@@ -11,7 +11,7 @@ from upstream you should follow these docs, not the wiki.
 |-------|------|
 | What this fork adds over upstream (feature map) | [fork-overview.md](fork-overview.md) |
 | Firmware / bootloader versioning and how `hw blver` works | [versioning.md](versioning.md) |
-| Bootloader: GDB server, flashing, recovery | [flashing-and-bootloader.md](flashing-and-bootloader.md) |
+| Bootloader: GDB server, UF2 flasher, flashing, recovery | [flashing-and-bootloader.md](flashing-and-bootloader.md) |
 | Persistent debug log (`hw log`) | [debug-log.md](debug-log.md) |
 | HF-14A sniff → Proxmark3 `.trace` export (live + standalone) | [hf14a-sniff-pm3-trace.md](hf14a-sniff-pm3-trace.md) |
 | Logic analyser: field/chip-select edges and RC522 register log (`hw logic`) | [logic-analyzer.md](logic-analyzer.md) |

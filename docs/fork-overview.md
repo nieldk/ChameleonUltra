@@ -24,6 +24,14 @@ chip over USB with no external probe, and boot the app halted for debugging.
 See [flashing-and-bootloader.md](flashing-and-bootloader.md) for the commands,
 flash map and recovery.
 
+## UF2 flasher drive
+
+`hw flasher` loads a small standalone flasher into the debug log area and
+reboots into it. The `CHAMFLASH` drive takes an application or bootloader UF2.
+
+* Flasher: `firmware/flasher/`.
+* App side: `utils/flasher.[ch]`, `flasher_blob.S`, command 1067.
+
 ## Standalone-mode framework
 
 Run captures/actions on the device with no host attached; results persist to
