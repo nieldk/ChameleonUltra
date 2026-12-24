@@ -90,6 +90,24 @@ static void change_slot_auto(uint8_t slot_new) {
     apply_slot_change(slot_now, slot_new);
 }
 
+/* Scratch shared by handlers: they run one at a time from the main loop and
+ * data_frame_make() copies the reply. */
+#if defined(PROJECT_CHAMELEON_ULTRA)
+#define CMD_REPLY_SIZE NETDATA_MAX_DATA_LENGTH
+#else
+#define CMD_REPLY_SIZE 512      /* no reader handlers on Lite */
+#endif
+static uint8_t m_reply[CMD_REPLY_SIZE] __attribute__((aligned(4)));
+
+#if defined(PROJECT_CHAMELEON_ULTRA)
+/* Frame buffers of the ISO14443-4 reader handlers. */
+static struct {
+    uint8_t abuf[64];
+    uint8_t rbuf[270];
+    uint8_t chain_buf[512];
+} m_rdr;
+#endif
+
 static data_frame_tx_t *cmd_processor_get_app_version(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     struct {
         uint8_t version_major;
@@ -188,7 +206,8 @@ static data_frame_tx_t *cmd_processor_log_set_level(uint16_t cmd, uint16_t statu
 }
 
 static data_frame_tx_t *cmd_processor_log_read(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    static uint8_t buf[512];
+    _Static_assert(512 <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const buf = m_reply;
     if (length != 6) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
@@ -198,8 +217,8 @@ static data_frame_tx_t *cmd_processor_log_read(uint16_t cmd, uint16_t status, ui
     memcpy(&len16, data + 4, sizeof(len16));
     offset = U32NTOHL(offset);
     uint32_t len = U16NTOHS(len16);
-    if (len > sizeof(buf)) {
-        len = sizeof(buf);
+    if (len > 512) {
+        len = 512;
     }
     uint32_t n = logflash_read(offset, buf, len);
     return data_frame_make(cmd, STATUS_SUCCESS, n, buf);
@@ -276,7 +295,8 @@ static data_frame_tx_t *cmd_processor_bl_info(uint16_t cmd, uint16_t status, uin
     }
     /* Tail: 64-byte bootloader info block at 0xFDFC0 (little-endian, see
      * bootloader/src/bl_info.h) + CRC32 of the whole bootloader region. */
-    static uint8_t out[sizeof(v) + 64 + 4];
+    _Static_assert(sizeof(v) + 64 + 4 <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const out = m_reply;
     memcpy(out, v, sizeof(v));
     memcpy(out + sizeof(v), (const void *)0x000FDFC0UL, 64);
     uint32_t crc = 0xFFFFFFFFUL;
@@ -288,7 +308,7 @@ static data_frame_tx_t *cmd_processor_bl_info(uint16_t cmd, uint16_t status, uin
     }
     crc = ~crc;
     memcpy(out + sizeof(v) + 64, &crc, 4);
-    return data_frame_make(cmd, STATUS_SUCCESS, sizeof(out), out);
+    return data_frame_make(cmd, STATUS_SUCCESS, (sizeof(v) + 64 + 4), out);
 }
 
 /* fds_list/fds_read are a generic flash-record dump meant for diagnosing a
@@ -311,7 +331,8 @@ static data_frame_tx_t *cmd_processor_fds_list(uint16_t cmd, uint16_t status, ui
      * Protected records are left out entirely, not just redacted, so their
      * presence/size isn't disclosed either. */
     static fds_rec_meta_t recs[48];
-    static uint8_t out[sizeof(recs) / sizeof(recs[0]) * 6];
+    _Static_assert(sizeof(recs) / sizeof(recs[0]) * 6 <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const out = m_reply;
     int n = fds_enumerate(recs, sizeof(recs) / sizeof(recs[0]));
     uint16_t j = 0;
     for (int i = 0; i < n; i++) {
@@ -2364,7 +2385,8 @@ static data_frame_tx_t *cmd_processor_hitag2_get_emu_id(uint16_t cmd, uint16_t s
 #define HITAG2_NONCE_MAX (32u)
 static data_frame_tx_t *cmd_processor_hitag2_get_nonces(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     // Out: n(1) + n*8 bytes {nR}{aR}, captured while emulating a Hitag2 tag (sect 5.3).
-    static uint8_t out[1 + HITAG2_NONCE_MAX * 8];
+    _Static_assert(1 + HITAG2_NONCE_MAX * 8 <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const out = m_reply;
     uint8_t n = lf_ia_hitag2_get_nonces(out + 1, HITAG2_NONCE_MAX);
     out[0] = n;
     return data_frame_make(cmd, STATUS_SUCCESS, 1 + n * 8, out);
@@ -3218,7 +3240,8 @@ static data_frame_tx_t *cmd_processor_lf_hitag2_gen_nonces(uint16_t cmd, uint16_
 static data_frame_tx_t *cmd_processor_lf_hitag2_raw_capture(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     // In: both_edges(1, optional, defaults to 0/false for an older client).
     // Out: rx_arm_gap_ticks(4, native order) hfclk_running(1) n(1) intervals(n)
-    static uint8_t out[4 + 1 + 1 + LF_HITAG2_RAW_CAPTURE_MAX];
+    _Static_assert(4 + 1 + 1 + LF_HITAG2_RAW_CAPTURE_MAX <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const out = m_reply;
     bool both_edges = (length >= 1) && (data[0] != 0);
     uint8_t n = 0;
     uint32_t gap_ticks = 0;
@@ -3251,7 +3274,8 @@ static data_frame_tx_t *cmd_processor_lf_hitag2_crack(uint16_t cmd, uint16_t sta
 // then the records. 6 per call, not upstream's 14 -- this fork's RAM budget is tighter; the host pages with "first".
 #define LF_IA_TRACE_READ_BATCH (6u)
 static data_frame_tx_t *cmd_processor_lf_ia_trace_read(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    static uint8_t out[10 + LF_IA_TRACE_READ_BATCH * sizeof(lf_ia_trace_rec_t)];
+    _Static_assert(10 + LF_IA_TRACE_READ_BATCH * sizeof(lf_ia_trace_rec_t) <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const out = m_reply;
     const size_t first = length >= 2 ? ((size_t)data[0] << 8 | data[1]) : 0;
     uint32_t total;
     uint16_t boot;
@@ -3280,7 +3304,8 @@ static data_frame_tx_t *cmd_processor_lf_ia_env_arm(uint16_t cmd, uint16_t statu
 // tighter; the host pages with offset, same as trace_read.
 #define LF_IA_ENV_READ_BATCH (256u)
 static data_frame_tx_t *cmd_processor_lf_ia_env_read(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    static uint8_t out[7 + LF_IA_ENV_READ_BATCH * 2];
+    _Static_assert(7 + LF_IA_ENV_READ_BATCH * 2 <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const out = m_reply;
     if (length < 2) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
@@ -3296,7 +3321,8 @@ static data_frame_tx_t *cmd_processor_lf_ia_env_read(uint16_t cmd, uint16_t stat
 
 // In: nothing to read, or a whole lf_ia_tuning_t to set. Out: the tuning, then the counters.
 static data_frame_tx_t *cmd_processor_lf_ia_tuning(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    static uint8_t out[sizeof(lf_ia_tuning_t) + sizeof(lf_ia_stats_t)];
+    _Static_assert(sizeof(lf_ia_tuning_t) + sizeof(lf_ia_stats_t) <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const out = m_reply;
     if (length == sizeof(lf_ia_tuning_t)) {
         memcpy(lf_ia_tuning(), data, sizeof(lf_ia_tuning_t));
     } else if (length != 0) {
@@ -3304,7 +3330,7 @@ static data_frame_tx_t *cmd_processor_lf_ia_tuning(uint16_t cmd, uint16_t status
     }
     memcpy(out, lf_ia_tuning(), sizeof(lf_ia_tuning_t));
     memcpy(out + sizeof(lf_ia_tuning_t), lf_ia_stats(), sizeof(lf_ia_stats_t));
-    return data_frame_make(cmd, STATUS_SUCCESS, sizeof(out), out);
+    return data_frame_make(cmd, STATUS_SUCCESS, (sizeof(lf_ia_tuning_t) + sizeof(lf_ia_stats_t)), out);
 }
 
 static data_frame_tx_t *cmd_processor_lf_sniff(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -3325,7 +3351,9 @@ static data_frame_tx_t *cmd_processor_lf_sniff(uint16_t cmd, uint16_t status, ui
         manage_field = (data[2] == 0);
     }
 
-    static uint8_t sniff_buf[LF_SNIFF_MAX_SAMPLES];
+    _Static_assert(LF_SNIFF_MAX_SAMPLES <= CMD_REPLY_SIZE, "reply buffer");
+
+    uint8_t *const sniff_buf = m_reply;
     size_t outlen = 0;
     raw_read_to_buffer_ex(sniff_buf, LF_SNIFF_MAX_SAMPLES, timeout_ms, &outlen, manage_field);
 
@@ -3373,7 +3401,8 @@ static data_frame_tx_t *cmd_processor_logic_read(uint16_t cmd, uint16_t status, 
     if (count > 96) {
         count = 96;
     }
-    static uint8_t buf[5 + 96 * LOGIC_EV_BYTES];
+    _Static_assert(5 + 96 * LOGIC_EV_BYTES <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const buf = m_reply;
     logic_info_t info;
     logic_get_info(&info);
     uint16_t n = logic_read(offset, count, &buf[5]);
@@ -3394,7 +3423,8 @@ static data_frame_tx_t *cmd_processor_logic_spi_read(uint16_t cmd, uint16_t stat
     if (count > 480) {
         count = 480;
     }
-    static uint8_t buf[5 + 480];
+    _Static_assert(5 + 480 <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const buf = m_reply;
     uint16_t total, drops;
     bool over;
     logic_spi_info(&total, &over, &drops);
@@ -3849,7 +3879,8 @@ static void hf14a_sniff_card_flush(void) {
  * ts == 0xFFFFFFFF is used as the "consumed" marker (never a real value: classic
  * ts is a small counter, tap ts is us and tops out in the millions). */
 static void hf14a_sniff_finalize(void) {
-    static uint8_t out[HF_SNIFF_BUF_SIZE];
+    _Static_assert(HF_SNIFF_BUF_SIZE <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const out = m_reply;
     uint16_t out_len = 0;
     for (;;) {
         uint32_t best_ts = 0xFFFFFFFFu;
@@ -3867,7 +3898,7 @@ static void hf14a_sniff_finalize(void) {
         if (best_off == 0xFFFFu) break;                 /* all records consumed */
         uint16_t bits = ((uint16_t)m_sniff_buf[best_off + 4] << 8) | m_sniff_buf[best_off + 5];
         uint16_t n = ((bits & 0x7FFFu) + 7) / 8;
-        if (out_len + 2 + n <= sizeof(out)) {
+        if (out_len + 2 + n <= HF_SNIFF_BUF_SIZE) {
             out[out_len++] = m_sniff_buf[best_off + 4];  /* hdr BE, ts dropped */
             out[out_len++] = m_sniff_buf[best_off + 5];
             memcpy(&out[out_len], &m_sniff_buf[best_off + 6], n);
@@ -4168,7 +4199,8 @@ static data_frame_tx_t *cmd_processor_hf14a_sniff(uint16_t cmd, uint16_t status,
  * Returns STATUS_SUCCESS + APDU bytes if one is pending, STATUS_HF_TAG_NO otherwise.
  */
 static data_frame_tx_t *cmd_processor_hf14a_4_apdu_recv(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    static uint8_t apdu_buf[NFC_14A_4_MAX_APDU];
+    _Static_assert(NFC_14A_4_MAX_APDU <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const apdu_buf = m_reply;
     uint16_t apdu_len = 0;
     extern bool nfc_tag_14a_4_get_pending_apdu(uint8_t *buf, uint16_t *length);
     if (nfc_tag_14a_4_get_pending_apdu(apdu_buf, &apdu_len)) {
@@ -4263,8 +4295,9 @@ static data_frame_tx_t *cmd_processor_hf14a_4_static_resp_info(uint16_t cmd, uin
  * to read back after a power cycle anyway).
  */
 static data_frame_tx_t *cmd_processor_hf14a_4_static_resp_dump(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    static uint8_t buf[NFC_14A_4_STATIC_RESP_DUMP_MAX];
-    uint16_t n = nfc_tag_14a_4_dump_static_responses(buf, sizeof(buf));
+    _Static_assert(NFC_14A_4_STATIC_RESP_DUMP_MAX <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const buf = m_reply;
+    uint16_t n = nfc_tag_14a_4_dump_static_responses(buf, NFC_14A_4_STATIC_RESP_DUMP_MAX);
     return data_frame_make(cmd, STATUS_SUCCESS, n, buf);
 }
 
@@ -4830,9 +4863,9 @@ static data_frame_tx_t *cmd_processor_desfire_reader_auth_iso7816(uint16_t cmd, 
     set_register_mask(FIFOLevelReg, 0x80);
     clear_register_mask(BitFramingReg, 0x80);
 
-    static uint8_t abuf[64];
-    static uint8_t rbuf[270];
-    static uint8_t chain_buf[512];
+    uint8_t *const abuf = m_rdr.abuf;
+    uint8_t *const rbuf = m_rdr.rbuf;
+    uint8_t *const chain_buf = m_rdr.chain_buf;
     uint16_t rbits = 0;
     uint8_t blk = 0;
 
@@ -4895,13 +4928,14 @@ static data_frame_tx_t *cmd_processor_desfire_reader_auth_iso7816(uint16_t cmd, 
 #endif
 
 static data_frame_tx_t *cmd_processor_hf14a_4_emv_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    static uint8_t out[NETDATA_MAX_DATA_LENGTH];
+    _Static_assert(NETDATA_MAX_DATA_LENGTH <= CMD_REPLY_SIZE, "reply buffer");
+    uint8_t *const out = m_reply;
     uint16_t out_len = 0;
 
     /* ---- helpers -------------------------------------------------- */
-    static uint8_t  abuf[64];   /* TX frame: PCB + APDU + CRC */
-    static uint8_t  rbuf[270];  /* single-frame receive buffer: up to 256 bytes data + PCB + CRC + slack (FSDI=8 → FSD=256) */
-    static uint8_t  chain_buf[512]; /* reassembled chained response */
+    uint8_t *const abuf = m_rdr.abuf;   /* TX frame: PCB + APDU + CRC */
+    uint8_t *const rbuf = m_rdr.rbuf;  /* single-frame receive buffer: up to 256 bytes data + PCB + CRC + slack (FSDI=8 → FSD=256) */
+    uint8_t *const chain_buf = m_rdr.chain_buf; /* reassembled chained response */
     uint16_t rbits;
     uint8_t  blk = 0;  /* alternating block number */
 
@@ -5220,9 +5254,9 @@ static data_frame_tx_t *cmd_processor_hf14a_4_debug_counters(uint16_t cmd, uint1
  * STATUS_HF_TAG_NO if no card answered.
  */
 static data_frame_tx_t *cmd_processor_desfire_get_version(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    static uint8_t abuf[64];
-    static uint8_t rbuf[270];
-    static uint8_t chain_buf[512];
+    uint8_t *const abuf = m_rdr.abuf;
+    uint8_t *const rbuf = m_rdr.rbuf;
+    uint8_t *const chain_buf = m_rdr.chain_buf;
     uint16_t rbits = 0;
     uint8_t blk = 0;
 
