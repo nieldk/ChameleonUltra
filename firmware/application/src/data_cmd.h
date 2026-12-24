@@ -57,10 +57,16 @@
 // since capabilities is just every registered command ID), then sent/parsed
 // the long-press-threshold shape against what were actually these two
 // commands. IDs left reserved, same as 1022.
+//
+// Likewise 1043/1044/1045 are RRG's DATA_CMD_GET_BATTERY_INFO_EX/
+// GET_BLE_ADVERTISING_ENABLE/SET_BLE_ADVERTISING_ENABLE: this fork implements
+// GET_BATTERY_INFO_EX too, so it now uses RRG's own 1043 for it (moved off
+// 1063). 1044/1045 (BLE advertising enable, not implemented here) stay
+// reserved, same as 1022/1041/1042.
 #define DATA_CMD_GET_DFU_APP_VERSION            (1046)  /* DFU application-version counter (build.sh) from settings page */
-#define DATA_CMD_GET_BLE_NAME                   (1043)
-#define DATA_CMD_SET_BLE_NAME                   (1044)
-#define DATA_CMD_RESET_DEVICE                   (1045)  /* plain reboot into the app, no bootloader/factory wipe */
+#define DATA_CMD_GET_BLE_NAME                   (1063)
+#define DATA_CMD_SET_BLE_NAME                   (1068)
+#define DATA_CMD_RESET_DEVICE                   (1069)
 #define DATA_CMD_LOG_GET_STATUS                 (1047)  /* persistent debug log: level, sizes, counters */
 #define DATA_CMD_LOG_SET_LEVEL                  (1048)  /* 0 off .. 4 debug, persisted in settings */
 #define DATA_CMD_LOG_READ                       (1049)  /* u32 offset, u16 len -> text */
@@ -77,7 +83,7 @@
 #define DATA_CMD_U2F_SET_ATTESTATION            (1060)  /* u8[32] att_priv, u8[] att_cert_der -> provision U2F attestation */
 #define DATA_CMD_GET_BOOTLOADER_VERSION         (1061)
 #define DATA_CMD_GET_FREE_MEMORY                (1062)
-#define DATA_CMD_GET_BATTERY_INFO_EX            (1063)  /* RRG uses 1043 here, taken by GET_BLE_NAME in this fork */
+#define DATA_CMD_GET_BATTERY_INFO_EX            (1043)
 #define DATA_CMD_GET_LF_XTAL_TRIM               (1064)  /* -> i16 tenths-of-ppm, see settings.h lf_xtal_trim_ppm_x10 */
 #define DATA_CMD_SET_LF_XTAL_TRIM               (1065)  /* i16 tenths-of-ppm */
 #define DATA_CMD_BLE_BENCH                      (1066)  /* req u16 N -> N bytes (<=4096) in one response; link-throughput probe, see hw info --bench */
@@ -163,11 +169,11 @@
 #define DATA_CMD_JABLOTRON_SCAN                 (3019)
 #define DATA_CMD_JABLOTRON_WRITE_TO_T55XX       (3020)
 #if defined(PROJECT_CHAMELEON_ULTRA)
-#define DATA_CMD_FDXB_SCAN                       (3021)
-#define DATA_CMD_FDXB_WRITE_TO_T55XX             (3022)
+#define DATA_CMD_FDXB_SCAN                       (3024)  /* fork-only; was 3021, RRG's PYRAMID_SCAN */
+#define DATA_CMD_FDXB_WRITE_TO_T55XX             (3025)  /* fork-only; was 3022, RRG's PARADOX_SCAN */
 #endif
-#define DATA_CMD_INDALA_SCAN                    (3035)
-#define DATA_CMD_INDALA_WRITE_TO_T55XX          (3036)
+#define DATA_CMD_INDALA_SCAN                    (3026)  /* RRG id; was 3035 */
+#define DATA_CMD_INDALA_WRITE_TO_T55XX          (3027)  /* RRG id; was 3036 */
 #if defined(PROJECT_CHAMELEON_ULTRA)
 #define DATA_CMD_LOGIC_ARM                      (3037)  // in: prescaler(1) n(1) src(n)
 #define DATA_CMD_LOGIC_READ                     (3038)  // in: offset(2) count(2)
@@ -175,8 +181,8 @@
 #define DATA_CMD_LOGIC_SPI_READ                 (3040)  // in: offset(2) count(2)
 #endif
 #define DATA_CMD_PARADOX_WRITE_TO_T55XX         (3023)  /* same as RRG */
-#define DATA_CMD_PARADOX_SCAN                   (3049)  /* RRG uses 3022, taken by FDXB_WRITE_TO_T55XX in this fork */
-#define DATA_CMD_PYRAMID_SCAN                   (3041)  /* RRG uses 3021, taken by FDXB_SCAN in this fork */
+#define DATA_CMD_PARADOX_SCAN                   (3022)  /* RRG id; was 3049 */
+#define DATA_CMD_PYRAMID_SCAN                   (3021)  /* RRG id; was 3041 */
 #define DATA_CMD_LF_XTAL_START                  (3042)  // hold HFXO, start free-running 16MHz tick count on TIMER1
 #define DATA_CMD_LF_XTAL_READ                   (3043)  // out: raw_ticks(4) hfclk_lapsed(1) running(1)
 #define DATA_CMD_LF_XTAL_STOP                   (3044)  // out: same as READ (final sample, before teardown)
@@ -238,8 +244,8 @@
 #define DATA_CMD_SEOS_READ_EMU_DATA             (4042)
 #define DATA_CMD_SEOS_WRITE_EMU_DATA            (4043)
 #define DATA_CMD_SEOS_WRITE_EMU_KEYS            (4044)
-#define DATA_CMD_ST25TA_GET_INFO                (4045)
-#define DATA_CMD_ST25TA_READ_NDEF               (4046)
+#define DATA_CMD_ST25TA_GET_INFO                (4055)  /* fork-only; was 4045, RRG's MF1_GET_STRICT_KEY_B_AUTH */
+#define DATA_CMD_ST25TA_READ_NDEF               (4056)  /* fork-only; was 4046, RRG's MF1_SET_STRICT_KEY_B_AUTH */
 #define DATA_CMD_ST25TA_WRITE_NDEF              (4047)
 #define DATA_CMD_ST25TA_SET_CONFIG              (4048)
 #define DATA_CMD_MFPLUS_GET_INFO                (4049)
@@ -313,12 +319,12 @@
 #define DATA_CMD_JABLOTRON_GET_EMU_ID           (5011)
 #define DATA_CMD_IDTECK_SET_EMU_ID              (5012)
 #define DATA_CMD_IDTECK_GET_EMU_ID              (5013)
-#define DATA_CMD_INDALA_SET_EMU_ID              (5014)
-#define DATA_CMD_INDALA_GET_EMU_ID              (5015)
-#define DATA_CMD_FDXB_SET_EMU_ID                (5016)
-#define DATA_CMD_FDXB_GET_EMU_ID                (5017)
-#define DATA_CMD_PARADOX_SET_EMU_ID             (5022)  /* RRG uses 5014/5015, taken by INDALA in this fork */
-#define DATA_CMD_PARADOX_GET_EMU_ID             (5023)
+#define DATA_CMD_INDALA_SET_EMU_ID              (5016)  /* RRG id; was 5014 */
+#define DATA_CMD_INDALA_GET_EMU_ID              (5017)  /* RRG id; was 5015 */
+#define DATA_CMD_FDXB_SET_EMU_ID                (5022)  /* fork-only; was 5016, RRG's INDALA_SET_EMU_ID */
+#define DATA_CMD_FDXB_GET_EMU_ID                (5023)  /* fork-only; was 5017, RRG's INDALA_GET_EMU_ID */
+#define DATA_CMD_PARADOX_SET_EMU_ID             (5014)  /* RRG id; was 5022 */
+#define DATA_CMD_PARADOX_GET_EMU_ID             (5015)  /* RRG id; was 5023 */
 #define DATA_CMD_HITAG2_SET_EMU_ID              (5018)  // in: 32 bytes, 8 pages
 #define DATA_CMD_HITAG2_GET_EMU_ID              (5019)  // out: 32 bytes, 8 pages
 #define DATA_CMD_HITAG2_GET_NONCES              (5020)  // out: n(1) + n*8 bytes {nR}{aR} captured while emulating (sect 5.3)
