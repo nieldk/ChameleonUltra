@@ -31,6 +31,7 @@ import cli_hw_logic  # noqa: F401,E402  (hw logic ...)
 import cli_lf_xtal  # noqa: F401,E402  (lf xtal ...)
 import cli_lf_hitag  # noqa: F401,E402  (lf hitag2 ...)
 import cli_lf_interactive  # noqa: F401,E402  (lf interactive ...)
+import cli_hf_14b_emrtd  # noqa: F401,E402  (hf 14b emrtd ...)
 
 @root.command("clear")
 class RootClear(BaseCLIUnit):
