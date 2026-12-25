@@ -96,8 +96,9 @@ class HWLogDump(DeviceRequiredUnit):
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        _status(self.cmd)          # asks the device to flush its RAM tail
-        time.sleep(0.5)            # flash writes are asynchronous
+        # log_get_status() now blocks on the device until its RAM tail is
+        # actually flushed (cmd_processor_log_get_status(), app_cmd.c), so
+        # one call's 'stored' is already current -- no guessed sleep needed.
         total = _status(self.cmd)['stored']
         out = open(args.output, "wb") if args.output else None
         offset = 0

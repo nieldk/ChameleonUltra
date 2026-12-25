@@ -171,7 +171,14 @@ static data_frame_tx_t *cmd_processor_get_free_memory(uint16_t cmd, uint16_t sta
 
 static data_frame_tx_t *cmd_processor_log_get_status(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     logflash_stats_t st;
-    logflash_request_flush();
+    /* Blocking, not logflash_request_flush() -- the host (hw log dump)
+     * reads `stored` to know how much to fetch, and needs that count to
+     * reflect what is actually in flash, not just queued. A bare request
+     * only sets a flag for the next idle-loop poll, so a dump run right
+     * after a burst of logging could read a stale, pre-flush count and
+     * miss the tail (confirmed on hardware, 2026-12-25: BAC's own result
+     * missing from a dump taken right after it). */
+    logflash_flush_blocking(500);
     logflash_get_stats(&st);
 
     struct {
