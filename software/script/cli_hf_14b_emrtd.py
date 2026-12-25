@@ -210,6 +210,9 @@ def _derive_bac_keys(mrz_info):
     return _deskey(kseed, 1), _deskey(kseed, 2)
 
 
+# Mirrors nfcb_bac_result_t (nfc_14b_emrtd_bac.h) -- NFCB_BAC_OK is 8, not
+# listed here; on_exec() checks result != _BAC_OK for success.
+_BAC_OK = 8
 _BAC_FAILURE_STEPS = {
     0: "SELECT AID: no reply (desync)",
     1: "SELECT AID failed, SW={sw}",
@@ -220,6 +223,8 @@ _BAC_FAILURE_STEPS = {
        "fields), or this document enforces PACE instead of BAC",
     6: "EXTERNAL AUTHENTICATE: M.ICC did not verify against E.ICC -- "
        "corrupted reply or wrong keys",
+    7: "EXTERNAL AUTHENTICATE: decrypted reply doesn't echo our own "
+       "RND.IFD -- desync, not a key problem",
 }
 
 
@@ -415,7 +420,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
             return
 
         result = p["result"]
-        if result != 7:
+        if result != _BAC_OK:
             sw_by_result = {1: p["select_aid_sw"], 3: p["get_challenge_sw"], 5: p["ext_auth_sw"]}
             step = _BAC_FAILURE_STEPS.get(result, f"unknown result code {result}")
             if result in sw_by_result:
