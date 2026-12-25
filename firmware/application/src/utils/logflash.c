@@ -30,17 +30,31 @@ _Static_assert(LOGRING_BASE + LOGRING_SIZE <=
                0xF3000UL - (FDS_VIRTUAL_PAGES + FDS_VIRTUAL_PAGES_RESERVED) * FDS_VIRTUAL_PAGE_SIZE * 4UL,
                "log ring overlaps FDS");
 
-/* power of two. 2048 overflowed mid-burst during `hf 14b emrtd info`
- * (2026-12-25): the REQB/ATTRIB/locate sequence runs almost entirely
- * inside SoftDevice timeslot callbacks, which disable the IRQs the main
- * loop needs to run logflash_poll() and drain this ring -- a few back-to-
- * back exchanges can fill 2KB of log text before the main loop gets a
- * turn. The flash-backed ring (logring.h, 32KB) was never the bottleneck.
- * 8192 gives headroom without meaningfully denting the ~223KB application
- * RAM budget (application.ld). Not verified by an actual build/link here
- * (no ARM toolchain in this environment) -- just the one hardcoded
- * literal, no other code depends on the old value. */
-#define LF_RAM_SIZE       8192u
+/* 2048 overflowed mid-burst during `hf 14b emrtd info` (2026-12-25): the
+ * REQB/ATTRIB/locate sequence runs almost entirely inside SoftDevice
+ * timeslot callbacks, which disable the IRQs the main loop needs to run
+ * logflash_poll() and drain this ring -- a few back-to-back exchanges can
+ * fill 2KB of log text before the main loop gets a turn. The flash-backed
+ * ring (logring.h, 32KB) was never the bottleneck.
+ *
+ * An earlier fix raised this straight to 8192 without checking it against
+ * a real build (no ARM toolchain in that environment) -- this buffer is
+ * NOINIT-placed (m_ram below), not regular RAM, and NOINIT (noinit.ld) is
+ * a small, separately-budgeted 22KB region shared with the MIFARE auth
+ * logs and the interactive LF trace, not the ~223KB application RAM
+ * region that comment assumed. 8192 overflowed NOINIT by a confirmed 4416
+ * bytes on a real link (even with no standalone modes, which rules out
+ * the unrelated, separately-documented app-RAM/standalone overflow in
+ * noinit.ld's own comment). That real number says the other two NOINIT
+ * users together take ~18752 bytes, leaving at most 3776 for this ring
+ * with zero margin; 3072 leaves ~700 bytes of slack while still being 50%
+ * bigger than the original, drop-prone 2048.
+ *
+ * Does NOT need to be a power of two: the ring-index arithmetic below
+ * used to mask with (LF_RAM_SIZE - 1), which silently requires one, but
+ * has been changed to '%' (see ram_copy_in/do_write_data/logflash_poll)
+ * so any size can be chosen to fit the real NOINIT budget. */
+#define LF_RAM_SIZE       3072u
 #define LF_RAM_MAGIC      0x4C464C47u
 #define LF_CHUNK_MAX      256u
 #define LF_IDLE_FLUSH_MS  500u
@@ -87,7 +101,7 @@ NRF_FSTORAGE_DEF(nrf_fstorage_t m_logflash_fs) = {
 /* ---- RAM ring ---------------------------------------------------------- */
 
 static void ram_copy_in(const char *s, uint32_t n) {
-    uint32_t idx = m_ram.head & (LF_RAM_SIZE - 1);
+    uint32_t idx = m_ram.head % LF_RAM_SIZE;
     uint32_t first = LF_RAM_SIZE - idx;
     if (first > n) {
         first = n;
@@ -401,7 +415,7 @@ static ret_code_t do_write_hdr(void) {
 }
 
 static ret_code_t do_write_data(void) {
-    uint32_t idx = m_ram.flushed & (LF_RAM_SIZE - 1);
+    uint32_t idx = m_ram.flushed % LF_RAM_SIZE;
     return nrf_fstorage_write(&m_logflash_fs, LOGRING_BASE + m_wr, &m_ram.buf[idx], m_inflight, NULL);
 }
 
@@ -456,7 +470,7 @@ void logflash_poll(void) {
             issue(OP_HDR, do_write_hdr);
             break;
         case STEP_DATA: {
-            uint32_t idx = m_ram.flushed & (LF_RAM_SIZE - 1);
+            uint32_t idx = m_ram.flushed % LF_RAM_SIZE;
             uint32_t n = pend & ~3u;
             if (n > LF_RAM_SIZE - idx)                           n = LF_RAM_SIZE - idx;
             if (n > LOGRING_PAGE_SIZE - (m_wr % LOGRING_PAGE_SIZE)) n = LOGRING_PAGE_SIZE - (m_wr % LOGRING_PAGE_SIZE);
