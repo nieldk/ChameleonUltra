@@ -30,7 +30,17 @@ _Static_assert(LOGRING_BASE + LOGRING_SIZE <=
                0xF3000UL - (FDS_VIRTUAL_PAGES + FDS_VIRTUAL_PAGES_RESERVED) * FDS_VIRTUAL_PAGE_SIZE * 4UL,
                "log ring overlaps FDS");
 
-#define LF_RAM_SIZE       2048u            /* power of two */
+/* power of two. 2048 overflowed mid-burst during `hf 14b emrtd info`
+ * (2026-12-25): the REQB/ATTRIB/locate sequence runs almost entirely
+ * inside SoftDevice timeslot callbacks, which disable the IRQs the main
+ * loop needs to run logflash_poll() and drain this ring -- a few back-to-
+ * back exchanges can fill 2KB of log text before the main loop gets a
+ * turn. The flash-backed ring (logring.h, 32KB) was never the bottleneck.
+ * 8192 gives headroom without meaningfully denting the ~223KB application
+ * RAM budget (application.ld). Not verified by an actual build/link here
+ * (no ARM toolchain in this environment) -- just the one hardcoded
+ * literal, no other code depends on the old value. */
+#define LF_RAM_SIZE       8192u
 #define LF_RAM_MAGIC      0x4C464C47u
 #define LF_CHUNK_MAX      256u
 #define LF_IDLE_FLUSH_MS  500u
