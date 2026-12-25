@@ -291,6 +291,7 @@ def _read_ef(cmd, prefix_apdus, file_id):
              (bool: file is longer than _MAX_CHUNKS * _CHUNK covers).
     """
     n_prefix = len(prefix_apdus)
+    empty = {"found": False, "prefix_sw": None, "select_sw": None, "data": None, "truncated": False}
     try:
         resp = cmd.hf14b_4_reader_apdu(prefix_apdus + [_select_ef(file_id), _read_binary(0, _CHUNK)])
     except (UnexpectedResponseError, TimeoutError):
@@ -298,31 +299,39 @@ def _read_ef(cmd, prefix_apdus, file_id):
         # timeout (distinct from UnexpectedResponseError, which only covers a
         # reply that arrived with an unexpected status) -- a slow/silent
         # card after select hits this path too, not just a desync.
-        return {"found": False, "select_sw": None, "data": None, "truncated": False}
+        return dict(empty)
     if resp is None:
-        return {"found": False, "select_sw": None, "data": None, "truncated": False}
+        return dict(empty)
     responses = resp["responses"]
+    # Last prefix APDU's own status (e.g. the AID select before this file's
+    # SELECT EF) -- kept separate from select_sw below so a prefix failure
+    # and this file's own SELECT EF failure are never conflated under one
+    # name, which is what caused EF_COM's SELECT EF rejection to print as
+    # "SELECT AID failed" (confirmed on hardware 2026-12-25, SW=6982).
+    prefix_sw = _sw(responses[n_prefix - 1]) if n_prefix and len(responses) >= n_prefix else None
     if len(responses) <= n_prefix:
-        return {"found": True, "select_sw": None, "data": None, "truncated": False}
+        return {"found": True, "prefix_sw": prefix_sw, "select_sw": None, "data": None, "truncated": False}
     select_sw = _sw(responses[n_prefix])
     if select_sw != b"\x90\x00":
-        return {"found": True, "select_sw": select_sw, "data": None, "truncated": False}
+        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "data": None, "truncated": False}
     if len(responses) <= n_prefix + 1:
-        return {"found": True, "select_sw": select_sw, "data": None, "truncated": False}
+        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "data": None, "truncated": False}
     chunk0 = responses[n_prefix + 1]
     data0, read_sw = chunk0[:-2], _sw(chunk0)
     if read_sw != b"\x90\x00" or not data0:
-        return {"found": True, "select_sw": select_sw, "read_sw": read_sw, "data": None, "truncated": False}
+        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+                "data": None, "truncated": False}
 
     header = _der_header(data0, 0)
     if header is None:
         # Not even the length encoding fit in one chunk, or not DER at all
         # -- hand back what we got rather than guess a length to chase.
-        return {"found": True, "select_sw": select_sw, "read_sw": read_sw, "data": data0, "truncated": False}
+        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+                "data": data0, "truncated": False}
     _, content_len, header_len = header
     total_len = header_len + content_len
     if total_len <= len(data0):
-        return {"found": True, "select_sw": select_sw, "read_sw": read_sw,
+        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
                 "data": data0[:total_len], "truncated": False}
 
     remaining = total_len - len(data0)
@@ -333,12 +342,15 @@ def _read_ef(cmd, prefix_apdus, file_id):
     try:
         resp2 = cmd.hf14b_4_reader_apdu(prefix_apdus + [_select_ef(file_id)] + more_apdus)
     except (UnexpectedResponseError, TimeoutError):
-        return {"found": True, "select_sw": select_sw, "read_sw": read_sw, "data": data0, "truncated": True}
+        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+                "data": data0, "truncated": True}
     if resp2 is None:
-        return {"found": True, "select_sw": select_sw, "read_sw": read_sw, "data": data0, "truncated": True}
+        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+                "data": data0, "truncated": True}
     responses2 = resp2["responses"]
     if len(responses2) <= n_prefix or _sw(responses2[n_prefix]) != b"\x90\x00":
-        return {"found": True, "select_sw": select_sw, "read_sw": read_sw, "data": data0, "truncated": True}
+        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+                "data": data0, "truncated": True}
 
     data = bytearray(data0)
     for r in responses2[n_prefix + 1:]:
@@ -346,7 +358,7 @@ def _read_ef(cmd, prefix_apdus, file_id):
             truncated = True
             break
         data += r[:-2]
-    return {"found": True, "select_sw": select_sw, "read_sw": read_sw,
+    return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
             "data": bytes(data[:total_len]), "truncated": truncated or len(data) < total_len}
 
 
@@ -434,13 +446,24 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         if not com["found"]:
             print(f"  {CR}tag lost between the two probes -- retry{C0}")
             return
-        if com["select_sw"] is None:
+        if com["prefix_sw"] is None:
             print(f"  {CR}SELECT AID got no reply (desync){C0}")
-        elif com["select_sw"] != b"\x90\x00":
-            print(f"  {CR}SELECT AID failed (SW={com['select_sw'].hex().upper()}) "
+        elif com["prefix_sw"] != b"\x90\x00":
+            print(f"  {CR}SELECT AID failed (SW={com['prefix_sw'].hex().upper()}) "
                   f"-- not an ISO14443-4 eMRTD application{C0}")
-        elif com.get("read_sw") is None:
+        elif com["select_sw"] is None:
             print(f"  {CR}SELECT EF_COM got no reply (desync){C0}")
+        elif com["select_sw"] != b"\x90\x00":
+            # Confirmed on hardware 2026-12-25: this card gates SELECT EF
+            # itself, not just READ BINARY -- same "need BAC/PACE first"
+            # condition as the read_sw case below, just caught one step
+            # earlier. Previously misreported as an AID/application failure
+            # (it was actually responses[n_prefix], this file's own SELECT
+            # EF, not the prefix AID select -- see _read_ef()).
+            print(f"  {CG}access-protected at SELECT EF (SW={com['select_sw'].hex().upper()}){C0} "
+                  "-- BAC/PACE required before reading data groups, as expected")
+        elif com.get("read_sw") is None:
+            print(f"  {CR}READ BINARY got no reply (desync){C0}")
         elif com["read_sw"] != b"\x90\x00" and com["data"] is None:
             print(f"  {CG}access-protected (SW={com['read_sw'].hex().upper()}){C0} "
                   "-- BAC/PACE required before reading data groups, as expected")
