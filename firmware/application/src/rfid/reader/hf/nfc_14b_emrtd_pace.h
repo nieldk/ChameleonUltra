@@ -148,10 +148,11 @@ bool nfcb_emrtd_pace(const uint8_t *kpi16, const uint8_t *oid, size_t oid_len,
  * A false return with mse_sw == 90 00 instead means the raw probe capture
  * itself faulted (timeslot/SPI trouble), not a card-side timeout -- a
  * timeout is all-quiet chunks with this returning true, same as
- * nfcb_pcd_probe_timing() itself. out_chunks/out_chunk_us are
- * nfcb_pcd_probe_timing()'s raw result -- see its own doc comment
- * (nfcb_reader.c) for what they mean. Caller brackets this with
- * nfcb_tcl_select()/nfcb_close() exactly like nfcb_emrtd_pace(). */
+ * nfcb_pcd_probe_timing() itself. skip_us/out_chunks/out_chunk_us are
+ * passed straight through to/from nfcb_pcd_probe_timing() (see its own
+ * doc comment, nfcb_reader.c, and NFCB_PROBE_MAX_SKIP_US's cap,
+ * nfcb_reader.h, for what skip_us is for and its limit). Caller brackets
+ * this with nfcb_tcl_select()/nfcb_close() exactly like nfcb_emrtd_pace(). */
 bool nfcb_emrtd_pace_probe_ga1(const uint8_t *oid, size_t oid_len,
         uint8_t password_ref, bool has_param, uint8_t param_id,
-        uint8_t mse_sw[2], uint8_t *out_chunks, unsigned *out_chunk_us);
+        unsigned skip_us, uint8_t mse_sw[2], uint8_t *out_chunks, unsigned *out_chunk_us);

@@ -542,7 +542,7 @@ bool nfcb_emrtd_pace(const uint8_t *kpi16, const uint8_t *oid, size_t oid_len,
 
 bool nfcb_emrtd_pace_probe_ga1(const uint8_t *oid, size_t oid_len,
         uint8_t password_ref, bool has_param, uint8_t param_id,
-        uint8_t mse_sw[2], uint8_t *out_chunks, unsigned *out_chunk_us) {
+        unsigned skip_us, uint8_t mse_sw[2], uint8_t *out_chunks, unsigned *out_chunk_us) {
     nfcb_pace_outcome_t tmp;
     if (!mse_set_at(oid, oid_len, password_ref, has_param, param_id, &tmp)) {
         memcpy(mse_sw, tmp.mse_set_at_sw, 2);
@@ -559,5 +559,5 @@ bool nfcb_emrtd_pace_probe_ga1(const uint8_t *oid, size_t oid_len,
     uint8_t tx[1 + sizeof(apdu)];
     tx[0] = nfcb_tcl_next_pcb();
     memcpy(&tx[1], apdu, sizeof(apdu));
-    return nfcb_pcd_probe_timing(tx, sizeof(tx), out_chunks, out_chunk_us);
+    return nfcb_pcd_probe_timing(tx, sizeof(tx), skip_us, out_chunks, out_chunk_us);
 }

@@ -935,16 +935,20 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t 
  * step 1's bytes are fixed and built in firmware).
  *
  * payload: password_ref(1) has_param(1) param_id(1) oid_len(1) oid(oid_len)
+ *   [skip_us(2 LE)] -- skip_us is optional (old callers omitting it get
+ *   skip_us=0, the original un-skipped 0-37ms window). See
+ *   NFCB_PROBE_MAX_SKIP_US (nfcb_reader.h) for its cap and what it's for.
  *
  * response: atqb_len(1) atqb(atqb_len) mse_set_at_ok(1) mse_set_at_sw(2)
  *   chunk_us(2 LE) chunks(NFCB_PROBE_CHUNKS). mse_set_at_ok==0 means GA
  *   step 1 was never attempted (chunk_us/chunks are zero); check
- *   mse_set_at_sw for why.
+ *   mse_set_at_sw for why. chunk 0 starts skip_us after TX, not at TX.
  *
  * Returns STATUS_HF_TAG_NO if select itself failed; STATUS_PAR_ERR for a
- * short or malformed payload; STATUS_HF_ERR_STAT if the probe capture
- * itself failed (timeslot/SPI trouble, not a card-side timeout -- a
- * timeout is all-quiet chunks with this returning STATUS_HF_TAG_OK).
+ * short/malformed payload or skip_us over NFCB_PROBE_MAX_SKIP_US;
+ * STATUS_HF_ERR_STAT if the probe capture itself failed (timeslot/SPI
+ * trouble, not a card-side timeout -- a timeout is all-quiet chunks with
+ * this returning STATUS_HF_TAG_OK).
  */
 static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace_probe_ga1(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     if (length < 1 + 1 + 1 + 1) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
@@ -954,6 +958,11 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace_probe_ga1(uint16_t cmd,
     uint8_t oid_len = data[3];
     if (oid_len > 20 || (uint16_t)(4 + oid_len) > length) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     const uint8_t *oid = &data[4];
+    unsigned skip_us = 0;
+    if ((uint16_t)(4 + oid_len + 2) <= length) {
+        skip_us = (unsigned)data[4 + oid_len] | ((unsigned)data[4 + oid_len + 1] << 8);
+    }
+    if (skip_us > NFCB_PROBE_MAX_SKIP_US) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
 
     uint8_t atqb[14];
     uint8_t atqb_len = 0;
@@ -968,7 +977,7 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace_probe_ga1(uint16_t cmd,
     memset(chunks, 0, sizeof(chunks));
     unsigned chunk_us = 0;
     bool fn_ok = nfcb_emrtd_pace_probe_ga1(oid, oid_len, password_ref, has_param, param_id,
-            mse_sw, chunks, &chunk_us);
+            skip_us, mse_sw, chunks, &chunk_us);
     nfcb_close();
 
     /* nfcb_emrtd_pace_probe_ga1() returns false for two different reasons
@@ -1007,20 +1016,25 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace_probe_ga1(uint16_t cmd,
  * Exploratory/test command only: answers "does this card need anywhere
  * near its declared FWT, or does it answer much sooner" without a scope.
  *
- * payload: apdu_len(1) apdu(apdu_len bytes) -- one APDU, sent as the first
- *   I-block of the session (PCB fixed at 0x02: nfcb_tcl_select() always
- *   resets the block-number state this probe would otherwise share with
- *   nfcb_tcl_apdu(), and this command never calls that function).
+ * payload: apdu_len(1) apdu(apdu_len bytes) [skip_us(2 LE)] -- one APDU,
+ *   sent as the first I-block of the session (PCB fixed at 0x02:
+ *   nfcb_tcl_select() always resets the block-number state this probe
+ *   would otherwise share with nfcb_tcl_apdu(), and this command never
+ *   calls that function). skip_us is optional (old callers omitting it
+ *   get skip_us=0, i.e. the original behavior) -- see
+ *   NFCB_PROBE_MAX_SKIP_US (nfcb_reader.h) for its cap and what it's for.
  *
  * response: atqb_len(1) atqb(14) chunk_us(2 LE) chunks(NFCB_PROBE_CHUNKS
  *   bytes, each chunk's peak-to-peak I/Q swing -- an idle chunk reads much
  *   lower than one containing a reply's subcarrier). chunk index * chunk_us
- *   is that chunk's start time after the probe's own TX.
+ *   is that chunk's start time after skip_us, not after TX -- add skip_us
+ *   back in for true time since TX.
  *
  * Returns STATUS_HF_TAG_NO if no card / not ISO14443-4; STATUS_PAR_ERR for
- * a malformed payload; STATUS_HF_ERR_STAT if the probe capture itself
- * failed (timeslot/SPI trouble, not a card-side timeout -- a timeout shows
- * up as all-quiet chunks with STATUS_HF_TAG_OK, which is a real result).
+ * a malformed payload or skip_us over NFCB_PROBE_MAX_SKIP_US;
+ * STATUS_HF_ERR_STAT if the probe capture itself failed (timeslot/SPI
+ * trouble, not a card-side timeout -- a timeout shows up as all-quiet
+ * chunks with STATUS_HF_TAG_OK, which is a real result).
  */
 static data_frame_tx_t *cmd_processor_hf14b_4_probe_timing(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     if (length < 1) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
@@ -1028,6 +1042,11 @@ static data_frame_tx_t *cmd_processor_hf14b_4_probe_timing(uint16_t cmd, uint16_
     if ((uint16_t)(1 + apdu_len) > length || apdu_len > NFCB_TCL_MAX_APDU_BYTES - 1u) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
+    unsigned skip_us = 0;
+    if ((uint16_t)(1 + apdu_len + 2) <= length) {
+        skip_us = (unsigned)data[1 + apdu_len] | ((unsigned)data[1 + apdu_len + 1] << 8);
+    }
+    if (skip_us > NFCB_PROBE_MAX_SKIP_US) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
 
     uint8_t atqb[14];
     uint8_t atqb_len = 0;
@@ -1043,7 +1062,7 @@ static data_frame_tx_t *cmd_processor_hf14b_4_probe_timing(uint16_t cmd, uint16_
 
     uint8_t chunks[NFCB_PROBE_CHUNKS];
     unsigned chunk_us = 0;
-    bool ok = nfcb_pcd_probe_timing(tx, 1 + apdu_len, chunks, &chunk_us);
+    bool ok = nfcb_pcd_probe_timing(tx, 1 + apdu_len, skip_us, chunks, &chunk_us);
     nfcb_close();
     if (!ok) {
         return data_frame_make(cmd, STATUS_HF_ERR_STAT, 0, NULL);

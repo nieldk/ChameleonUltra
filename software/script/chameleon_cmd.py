@@ -466,7 +466,7 @@ class ChameleonCMD:
         return resp
 
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO, Status.HF_ERR_STAT])
-    def hf14b_4_emrtd_pace_probe_ga1(self, oid, password_ref, has_param=False, param_id=0):
+    def hf14b_4_emrtd_pace_probe_ga1(self, oid, password_ref, has_param=False, param_id=0, skip_us=0):
         """
         Diagnostic only, not part of the normal PACE flow: select, run
         MSE:Set AT normally, then raw-probe (no decode, ~37ms amplitude
@@ -483,19 +483,30 @@ class ChameleonCMD:
         :param password_ref: 1 (MRZ) or 2 (CAN), ICAO 9303-11 Table 7
         :param has_param: whether the PACEInfo carried a parameterId
         :param param_id: the PACEInfo's parameterId (e.g. 12 for NIST P-256)
+        :param skip_us: silently delay this ~37ms capture by this many
+                 microseconds after TX, to see further out than one
+                 timeslot otherwise could -- added when a card's FWT is
+                 much longer than the un-skipped window reaches. Capped at
+                 NFCB_PROBE_MAX_SKIP_US (firmware's nfcb_reader.h, 50000 as
+                 of 2026-12-25) by the SoftDevice's own 100ms single-
+                 timeslot ceiling, well short of covering a full ~154ms
+                 FWT in one shot -- raises PAR_ERR if exceeded.
         :return: response.parsed = {'atqb': bytes, 'probe_ran': bool (False
                  means MSE:Set AT itself failed and GA step 1 was never
                  attempted -- check mse_set_at_sw for why), 'mse_set_at_sw':
                  bytes, 'chunk_us': int, 'chunks': list[int]} (chunk_us/
-                 chunks are all-zero when probe_ran is False). HF_TAG_NO:
-                 no card / not ISO14443-4. HF_ERR_STAT: MSE:Set AT
-                 succeeded but the raw probe capture itself then failed
+                 chunks are all-zero when probe_ran is False; chunk i
+                 starts skip_us + i*chunk_us after TX, not just i*chunk_us).
+                 HF_TAG_NO: no card / not ISO14443-4. HF_ERR_STAT: MSE:Set
+                 AT succeeded but the raw probe capture itself then failed
                  (timeslot/SPI trouble, not a card-side timeout -- a
-                 timeout is all-quiet chunks with HF_TAG_OK).
+                 timeout is all-quiet chunks with HF_TAG_OK), or skip_us
+                 was rejected as too large.
         """
         if len(oid) > 20:
             raise ValueError(f"oid must be at most 20 bytes, got {len(oid)}")
-        payload = bytes([password_ref, 1 if has_param else 0, param_id, len(oid)]) + bytes(oid)
+        payload = (bytes([password_ref, 1 if has_param else 0, param_id, len(oid)]) + bytes(oid)
+                   + bytes([skip_us & 0xFF, (skip_us >> 8) & 0xFF]))
         resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_PACE_PROBE_GA1, payload, timeout=10)
         if resp.status == Status.HF_TAG_OK and len(resp.data) >= 1:
             atqblen = resp.data[0]
@@ -516,7 +527,7 @@ class ChameleonCMD:
         return resp
 
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO, Status.HF_ERR_STAT])
-    def hf14b_4_probe_timing(self, apdu):
+    def hf14b_4_probe_timing(self, apdu, skip_us=0):
         """
         One-shot hardware timing probe: select, send one APDU, then capture
         ~37ms raw (no decode) in a single timeslot and report where (if at
@@ -528,16 +539,22 @@ class ChameleonCMD:
         reverted hf14b_4_reader_apdu retry mechanism did.
 
         :param apdu: one raw APDU (no PCB wrapping needed)
+        :param skip_us: silently delay this ~37ms capture by this many
+                 microseconds after TX, to see further out than one
+                 timeslot otherwise could. Capped at NFCB_PROBE_MAX_SKIP_US
+                 (firmware's nfcb_reader.h, 50000 as of 2026-12-25) by the
+                 SoftDevice's own 100ms single-timeslot ceiling -- raises
+                 PAR_ERR if exceeded.
         :return: response.parsed = {'atqb': bytes, 'chunk_us': int,
                  'chunks': list[int]} -- chunks[i] is chunk i's peak-to-peak
                  I/Q swing (0-7ish; idle noise vs. a real reply is visibly
-                 different), chunk i starts at i * chunk_us microseconds
-                 after this probe's own TX. HF_TAG_NO: no card / not
-                 ISO14443-4. HF_ERR_STAT: the probe capture itself failed
-                 (timeslot/SPI trouble), not a card-side timeout.
+                 different), chunk i starts at skip_us + i * chunk_us
+                 microseconds after this probe's own TX. HF_TAG_NO: no card
+                 / not ISO14443-4. HF_ERR_STAT: the probe capture itself
+                 failed (timeslot/SPI trouble), not a card-side timeout.
         """
         apdu = bytes(apdu)
-        payload = bytes([len(apdu)]) + apdu
+        payload = bytes([len(apdu)]) + apdu + bytes([skip_us & 0xFF, (skip_us >> 8) & 0xFF])
         resp = self.device.send_cmd_sync(Command.HF14B_4_PROBE_TIMING, payload, timeout=10)
         if resp.status == Status.HF_TAG_OK and len(resp.data) >= 14 + 3:
             atqblen = resp.data[0]

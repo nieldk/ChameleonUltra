@@ -997,10 +997,20 @@ class HF14B4ProbeTiming(ReaderRequiredUnit):
             "near its declared FWT, or much less' without a scope -- e.g. "
             "to see how long an ePassport actually takes to answer GET "
             "CHALLENGE. Not a normal exchange: no CRC/bit-level decode, "
-            "just a peak-to-peak amplitude sweep."
+            "just a peak-to-peak amplitude sweep. -s/--skip-ms slides that "
+            "~37ms window out later (one capture per run, up to 50ms of "
+            "skip -- the SoftDevice's 100ms single-timeslot ceiling, not "
+            "this tool's choice -- re-run with a different value to cover "
+            "a later slice; it can't widen to cover a whole long FWT in "
+            "one go)."
         )
         parser.add_argument("apdu",
                              help="one APDU as hex, e.g. 0084000008")
+        parser.add_argument(
+            "-s", "--skip-ms", type=float, default=0,
+            help="silently wait this many ms after TX before this run's "
+                 "~37ms capture starts, instead of starting at TX. 0-50.",
+        )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -1009,17 +1019,21 @@ class HF14B4ProbeTiming(ReaderRequiredUnit):
         except ValueError:
             print("APDU must be hex bytes")
             return
-        resp = self.cmd.hf14b_4_probe_timing(apdu)
+        if not 0 <= args.skip_ms <= 50:
+            print(f"{CR}-s/--skip-ms must be 0-50{C0}")
+            return
+        resp = self.cmd.hf14b_4_probe_timing(apdu, skip_us=round(args.skip_ms * 1000))
         if resp is None:
             print("ISO14443-4 Type B tag not found (or the probe capture itself failed)")
             return
         print(f"ATQB      {resp['atqb'].hex().upper()}")
         chunk_ms = resp['chunk_us'] / 1000.0
-        print(f"{len(resp['chunks'])} chunks x {chunk_ms:.3f}ms after TX "
-              f"(~{len(resp['chunks']) * chunk_ms:.1f}ms captured):")
+        print(f"{len(resp['chunks'])} chunks x {chunk_ms:.3f}ms, starting "
+              f"{args.skip_ms:.1f}ms after TX "
+              f"(covers {args.skip_ms:.1f}-{args.skip_ms + len(resp['chunks']) * chunk_ms:.1f}ms):")
         for i, amp in enumerate(resp['chunks']):
             bar = "#" * min(amp, 32)
-            print(f"  {i * chunk_ms:6.2f}ms  {amp:2d}  {bar}")
+            print(f"  {args.skip_ms + i * chunk_ms:6.2f}ms  {amp:2d}  {bar}")
         print(f"{CR}idle noise floor is whatever most chunks read; a reply shows "
               f"as a clear jump above that, starting at its first high chunk{C0}")
 

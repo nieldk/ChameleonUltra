@@ -589,6 +589,13 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
               f"read DG1/etc with them is not implemented yet){C0}")
 
 
+# Firmware's NFCB_PROBE_MAX_SKIP_US (nfcb_reader.h) -- the SoftDevice's own
+# 100ms single-timeslot ceiling leaves room for at most this much skip on
+# top of the ~37ms capture + TX/settle overhead. Checked client-side too so
+# a bad value is rejected before a device round trip, not just by firmware.
+_PROBE_MAX_SKIP_MS = 50
+
+
 @hf_14b_emrtd.command("pace_probe_ga1")
 class HF14BEmrtdPaceProbeGa1(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -604,16 +611,33 @@ class HF14BEmrtdPaceProbeGa1(ReaderRequiredUnit):
             "derives keys or decrypts anything. Built 2026-12-25 after GA "
             "step 1 reproducibly got no reply at all right after a "
             "correctly-answered MSE:Set AT, to measure its real timing "
-            "instead of guessing whether the capture window is too short."
+            "instead of guessing whether the capture window is too short. "
+            "-s/--skip-ms slides that ~37ms window out later (one capture "
+            "per run -- a card's full FWT can be far beyond what even the "
+            "max skip reaches in one shot; see -s's own help)."
         )
         parser.add_argument(
             "-p", "--password-ref", type=int, choices=[1, 2], default=1,
             help="which password type MSE:Set AT should declare: 1=MRZ "
                  "(default), 2=CAN -- ICAO 9303-11 Table 7",
         )
+        parser.add_argument(
+            "-s", "--skip-ms", type=float, default=0,
+            help="silently wait this many ms after TX before this run's "
+                 f"~37ms capture starts, instead of starting at TX -- "
+                 f"0-{_PROBE_MAX_SKIP_MS} (SoftDevice's 100ms single-"
+                 "timeslot ceiling, not this tool's choice: re-run with a "
+                 "different value to cover a later slice, it can't widen "
+                 "to cover everything in one go).",
+        )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
+        if not 0 <= args.skip_ms <= _PROBE_MAX_SKIP_MS:
+            print(f"{CR}-s/--skip-ms must be 0-{_PROBE_MAX_SKIP_MS}{C0}")
+            return
+        skip_us = round(args.skip_ms * 1000)
+
         pace = _read_ef(self.cmd, [], EF_CARDACCESS)
         if not pace["found"]:
             print("ISO14443-4 Type B tag not found (or not ISO14443-4)")
@@ -639,7 +663,7 @@ class HF14BEmrtdPaceProbeGa1(ReaderRequiredUnit):
         try:
             p = self.cmd.hf14b_4_emrtd_pace_probe_ga1(
                 pace_info["oid_bytes"], args.password_ref,
-                has_param=has_param, param_id=param_id or 0)
+                has_param=has_param, param_id=param_id or 0, skip_us=skip_us)
         except (UnexpectedResponseError, TimeoutError):
             print(f"{CR}device call failed{C0}")
             return
@@ -655,10 +679,11 @@ class HF14BEmrtdPaceProbeGa1(ReaderRequiredUnit):
             return
 
         chunk_ms = p['chunk_us'] / 1000.0
-        print(f"GA step 1: {len(p['chunks'])} chunks x {chunk_ms:.3f}ms after TX "
-              f"(~{len(p['chunks']) * chunk_ms:.1f}ms captured):")
+        print(f"GA step 1: {len(p['chunks'])} chunks x {chunk_ms:.3f}ms, starting "
+              f"{args.skip_ms:.1f}ms after TX "
+              f"(covers {args.skip_ms:.1f}-{args.skip_ms + len(p['chunks']) * chunk_ms:.1f}ms):")
         for i, amp in enumerate(p['chunks']):
             bar = "#" * min(amp, 32)
-            print(f"  {i * chunk_ms:6.2f}ms  {amp:2d}  {bar}")
+            print(f"  {args.skip_ms + i * chunk_ms:6.2f}ms  {amp:2d}  {bar}")
         print(f"{CR}idle noise floor is whatever most chunks read; a reply shows "
               f"as a clear jump above that, starting at its first high chunk{C0}")

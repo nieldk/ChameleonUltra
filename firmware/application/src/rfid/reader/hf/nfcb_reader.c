@@ -594,6 +594,13 @@ uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len, uint8_t *out_attr
  * pool, ~36863 samples (~36.9ms) -- one single timeslot, one single DMA
  * transfer, not a retry loop.
  *
+ * skip_us (see nfcb_reader.h) silently delays arming that capture after TX,
+ * sliding this same ~37ms window out later instead of widening it -- added
+ * 2026-12-25 when PACE GA step 1 (a much higher FWI than GET CHALLENGE)
+ * stayed dead silent across the un-skipped window. It cannot reach a card's
+ * full FWT on its own: see NFCB_PROBE_MAX_SKIP_US's comment for the harder,
+ * independent ceiling that caps it.
+ *
  * Two things had to be worked around to get even that far, both discovered
  * on this specific hardware while building this probe, not assumed:
  *   - NFCB_DMA_TIMEOUT_CYCLES (end_dma()) aborts any DMA transfer past
@@ -633,6 +640,9 @@ static struct {
     size_t length;
     unsigned samples;
     uint32_t dma_timeout_cycles;
+    unsigned skip_us; /* nfcb_pcd_exchange_locate() always sets this to 0 --
+                        * only nfcb_pcd_probe_timing() ever uses a nonzero
+                        * value, both share this one static struct. */
     bool ran;
 } raw_xfer;
 
@@ -641,6 +651,7 @@ static void raw_xfer_window(void) {
     delay_us(FRONTEND_SETTLE_US);
     if (!spi_ok) return;
     nfcb_tx(raw_xfer.frame, raw_xfer.length);
+    if (raw_xfer.skip_us) delay_us(raw_xfer.skip_us);
     dma_started_at = DWT->CYCCNT;
     start_dma(raw_xfer.samples);
     end_dma_timeout(raw_xfer.dma_timeout_cycles);
@@ -659,7 +670,8 @@ static size_t raw_xfer_build_frame(uint8_t *frame, size_t frame_cap,
 }
 
 bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
-        uint8_t *out_chunks, unsigned *out_chunk_us) {
+        unsigned skip_us, uint8_t *out_chunks, unsigned *out_chunk_us) {
+    if (skip_us > NFCB_PROBE_MAX_SKIP_US) return false;
     static uint8_t frame[NFCB_PCD_FRAME_BYTES];
     size_t length = raw_xfer_build_frame(frame, sizeof(frame), payload, payload_len);
     if (!length) return false;
@@ -667,8 +679,13 @@ bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
     raw_xfer.length = length;
     raw_xfer.samples = NFCB_TIMING_PROBE_SAMPLES;
     raw_xfer.dma_timeout_cycles = NFCB_PROBE_DMA_TIMEOUT_CYCLES;
+    raw_xfer.skip_us = skip_us;
     raw_xfer.ran = false;
-    request_timeslot(45000u, raw_xfer_window);
+    /* 45000us already covers TX+settle+the ~36.9ms capture with margin
+     * (see the big comment above) -- skip_us rides on top of that same
+     * budget, kept under the SoftDevice's 100ms single-timeslot ceiling by
+     * NFCB_PROBE_MAX_SKIP_US (see nfcb_reader.h). */
+    request_timeslot(45000u + skip_us, raw_xfer_window);
     if (!raw_xfer.ran || !spi_ok) return false;
 
     unsigned chunk_samples = NFCB_TIMING_PROBE_SAMPLES / NFCB_PROBE_CHUNKS;
@@ -765,6 +782,7 @@ bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
     raw_xfer.length = length;
     raw_xfer.samples = NFCB_LOCATE_SAMPLES;
     raw_xfer.dma_timeout_cycles = NFCB_LOCATE_DMA_TIMEOUT_CYCLES;
+    raw_xfer.skip_us = 0;
     raw_xfer.ran = false;
     /* 36000 (1ms settle + up to ~5.5ms TX + 20000us capture + ~9.5ms
      * slack) was enough for SELECT AID and GET CHALLENGE to both succeed,
