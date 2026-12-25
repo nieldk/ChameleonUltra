@@ -415,15 +415,24 @@ SRC_FILES += $(PROJ_DIR)/esb/esb_radio.c
 endif
 ifeq ($(strip $(STANDALONE_U2F)),1)
 SRC_FILES   += $(PROJ_DIR)/standalone_modes/mode_u2f.c
+endif
 # Vendored micro-ecc (kmackay/micro-ecc): copy the WHOLE repo into
 # crypto/micro-ecc/ — uECC.c #includes uECC.h, uECC_vli.h, types.h and the
 # curve/asm .inc files, so all of them must be present (only uECC.c is compiled).
+# Needed by STANDALONE_U2F (FIDO U2F ECDSA) and separately by
+# ENABLE_HF14B_SCAN's PACE support (nfc_14b_emrtd_pace.c, NIST P-256 key
+# agreement) -- either one alone must pull this in, so it is no longer
+# gated on STANDALONE_U2F by itself. uECC_ENABLE_VLI_API exposes the
+# modular-arithmetic primitives (uECC_vli.h) that nfc_14b_emrtd_pace.c's
+# own point-addition needs; STANDALONE_U2F's mode_u2f.c does not use them
+# but is unaffected by them being visible.
+ifneq (,$(filter 1,$(strip $(STANDALONE_U2F)) $(strip $(ENABLE_HF14B_SCAN))))
 SRC_FILES   += $(PROJ_DIR)/crypto/micro-ecc/uECC.c
 INC_FOLDERS += $(PROJ_DIR)/crypto/micro-ecc/
 CFLAGS      += -DuECC_SUPPORTS_secp256r1=1 -DuECC_SUPPORTS_secp160r1=0 \
                -DuECC_SUPPORTS_secp192r1=0 -DuECC_SUPPORTS_secp224r1=0 \
                -DuECC_SUPPORTS_secp256k1=0 -DuECC_OPTIMIZATION_LEVEL=2 \
-               -DuECC_SUPPORT_COMPRESSED_POINT=0
+               -DuECC_SUPPORT_COMPRESSED_POINT=0 -DuECC_ENABLE_VLI_API=1
 endif
 
 # Include folders common to all targets
@@ -601,6 +610,7 @@ ifeq ($(strip $(ENABLE_HF14B_SCAN)),1)
     $(PROJ_DIR)/rfid/reader/hf/nfcb_reader.c \
     $(PROJ_DIR)/rfid/reader/hf/nfc_14b_4.c \
     $(PROJ_DIR)/rfid/reader/hf/nfc_14b_emrtd_bac.c \
+    $(PROJ_DIR)/rfid/reader/hf/nfc_14b_emrtd_pace.c \
     $(PROJ_DIR)/rfid/reader/hf/st25tb_reader.c \
     $(PROJ_DIR)/rfid/reader/hf/cts_reader.c
 endif

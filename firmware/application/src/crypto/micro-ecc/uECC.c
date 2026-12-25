@@ -1093,6 +1093,61 @@ int uECC_shared_secret(const uint8_t *public_key,
     return !EccPoint_isZero(_public, curve);
 }
 
+/* Identical to uECC_shared_secret() above except for the final output copy:
+ * this returns the FULL result point (X||Y, 2*num_bytes) instead of just X.
+ * Needed for PACE's Generic Mapping (ICAO 9303-11 4.4.3.2), which computes
+ * H = priv*PK_IC as an input to a point ADDITION (G' = [s]G + H) and so
+ * needs H's Y coordinate too -- uECC_shared_secret's X-only output (correct
+ * for its own ECDH use, where only X feeds the KDF) isn't enough there.
+ * Every other field-element step -- EccPoint_mult's scalar-mult itself,
+ * side-channel regularization, the final zero-point check -- is untouched,
+ * reused exactly as-is; only which words get copied out at the end differs.
+ * Validated in a standalone sandbox build (not this firmware) against NIST
+ * P-256 test vectors independently computed via Python's `cryptography`
+ * library before this was ever wired into nfc_14b_emrtd_pace.c. */
+int uECC_shared_secret_full(const uint8_t *public_key,
+                            const uint8_t *private_key,
+                            uint8_t *secret_xy,
+                            uECC_Curve curve) {
+    uECC_word_t _public[uECC_MAX_WORDS * 2];
+    uECC_word_t _private[uECC_MAX_WORDS];
+
+    uECC_word_t tmp[uECC_MAX_WORDS];
+    uECC_word_t *p2[2] = {_private, tmp};
+    uECC_word_t *initial_Z = 0;
+    uECC_word_t carry;
+    wordcount_t num_words = curve->num_words;
+    wordcount_t num_bytes = curve->num_bytes;
+
+#if uECC_VLI_NATIVE_LITTLE_ENDIAN
+    bcopy((uint8_t *) _private, private_key, num_bytes);
+    bcopy((uint8_t *) _public, public_key, num_bytes*2);
+#else
+    uECC_vli_bytesToNative(_private, private_key, BITS_TO_BYTES(curve->num_n_bits));
+    uECC_vli_bytesToNative(_public, public_key, num_bytes);
+    uECC_vli_bytesToNative(_public + num_words, public_key + num_bytes, num_bytes);
+#endif
+
+    carry = regularize_k(_private, _private, tmp, curve);
+
+    if (g_rng_function) {
+        if (!uECC_generate_random_int(p2[carry], curve->p, num_words)) {
+            return 0;
+        }
+        initial_Z = p2[carry];
+    }
+
+    EccPoint_mult(_public, _public, p2[!carry], initial_Z, curve->num_n_bits + 1, curve);
+#if uECC_VLI_NATIVE_LITTLE_ENDIAN
+    bcopy((uint8_t *) secret_xy, (uint8_t *) _public, num_bytes);
+    bcopy((uint8_t *) (secret_xy + num_bytes), (uint8_t *) (_public + num_words), num_bytes);
+#else
+    uECC_vli_nativeToBytes(secret_xy, num_bytes, _public);
+    uECC_vli_nativeToBytes(secret_xy + num_bytes, num_bytes, _public + num_words);
+#endif
+    return !EccPoint_isZero(_public, curve);
+}
+
 #if uECC_SUPPORT_COMPRESSED_POINT
 void uECC_compress(const uint8_t *public_key, uint8_t *compressed, uECC_Curve curve) {
     wordcount_t i;

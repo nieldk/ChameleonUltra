@@ -392,17 +392,19 @@ void nfcb_close(void) {
  * and clocking out a frame has none of the decode-window constraint that
  * caps NFCB_TCL_MAX_FRAME_BYTES (nfc_14b_4.h) on the RX side, so it is
  * sized off the longest command this reader builds, not off that cap.
- * That longest command is BAC's EXTERNAL AUTHENTICATE: PCB(1) + CLA/INS/
- * P1/P2/Lc(5) + E.IFD+M.IFD(40) + Le(1) + CRC-B(2) = 49 bytes (see
- * nfc_14b_emrtd_bac.c). 56 leaves a little headroom without outgoing
- * I-block chaining, which still does not exist -- a command that does not
- * fit here still fails outright, and a card with a declared FSC (ATQB
- * Protocol_Info FSCI nibble) smaller than this would reject an unchained
- * frame this long even though it fits our own buffer; EXTERNAL
- * AUTHENTICATE only works unchained because Niel's own test document
- * declares FSCI=8 (FSC=256), read straight off its real ATQB this
- * session. */
-#define NFCB_PCD_FRAME_BYTES 56u
+ * That longest command is now PACE's General Authenticate steps 2/3
+ * (nfc_14b_emrtd_pace.c): PCB(1) + NFCB_TCL_MAX_APDU_BYTES(81) + CRC-B(2)
+ * = 84 bytes, directly derived from nfc_14b_4.h's NFCB_TCL_MAX_APDU_BYTES
+ * (was 56 = 1+53+2, when that constant was sized for BAC's EXTERNAL
+ * AUTHENTICATE instead -- see its own comment for the margin already
+ * baked into NFCB_TCL_MAX_APDU_BYTES; nothing extra is added again here).
+ * Still no outgoing I-block chaining -- a command that does not fit here
+ * still fails outright, and a card with a declared FSC (ATQB Protocol_Info
+ * FSCI nibble) smaller than this would reject an unchained frame this long
+ * even though it fits our own buffer; this still only works unchained
+ * because Niel's own test document declares FSCI=8 (FSC=256), read
+ * straight off its real ATQB this session. */
+#define NFCB_PCD_FRAME_BYTES 84u
 
 static struct {
     const uint8_t *frame;

@@ -45,6 +45,7 @@
 #include "nfcb_reader.h"
 #include "nfc_14b_4.h"
 #include "nfc_14b_emrtd_bac.h"
+#include "nfc_14b_emrtd_pace.h"
 #include "st25tb_reader.h"
 #include "cts_reader.h"
 #endif
@@ -858,6 +859,66 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_bac(uint16_t cmd, uint16_t s
     memcpy(&out[out_len], outcome.ext_auth_sw, 2);      out_len += 2;
     memcpy(&out[out_len], outcome.rnd_ic, 8);           out_len += 8;
     memcpy(&out[out_len], outcome.k_icc, 16);           out_len += 16;
+
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
+}
+
+/**
+ * ICAO 9303 PACE-ECDH-GM-AES-CMAC-128 -- select (REQB/ATTRIB) once, then
+ * run MSE:Set AT followed by General Authenticate steps 1-4 within that
+ * one session via nfcb_emrtd_pace() (nfc_14b_emrtd_pace.c). Unlike BAC,
+ * every step here depends on live crypto from the step before it, so the
+ * whole handshake runs in firmware, not just one piece of it -- see that
+ * file's header for why.
+ *
+ * payload: kpi(16) password_ref(1) has_param(1) param_id(1) oid_len(1)
+ *   oid(oid_len) -- kpi is host-derived (K_pi = KDF(K,3), from the MRZ or
+ *   CAN); oid/oid_len/password_ref/has_param/param_id come straight from
+ *   EF.CardAccess's parsed PACEInfo. oid_len must be <= 20.
+ *
+ * response: atqb_len(1) atqb(atqb_len) result(1, nfcb_pace_result_t)
+ *   mse_set_at_sw(2) ga_sw(4*2=8, one SW per General Authenticate step)
+ *   ks_enc(16, valid only when result==NFCB_PACE_OK) ks_mac(16, likewise).
+ *   Fields past where the exchange stopped are zero, same fixed-reply
+ *   convention as hf14b_4_emrtd_bac.
+ *
+ * Returns STATUS_HF_TAG_NO if select itself failed; STATUS_PAR_ERR for a
+ * short or malformed payload; otherwise STATUS_HF_TAG_OK with the outcome
+ * struct above -- the PACE-specific failure (wrong password, transport,
+ * token mismatch) is in `result`, not the transport status.
+ */
+static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length < 16 + 1 + 1 + 1 + 1) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    const uint8_t *kpi = &data[0];
+    uint8_t password_ref = data[16];
+    bool has_param = data[17] != 0;
+    uint8_t param_id = data[18];
+    uint8_t oid_len = data[19];
+    if (oid_len > 20 || (uint16_t)(20 + oid_len) > length) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    const uint8_t *oid = &data[20];
+
+    uint8_t atqb[14];
+    uint8_t atqb_len = 0;
+    status = nfcb_tcl_select(atqb, &atqb_len);
+    if (status != STATUS_HF_TAG_OK) {
+        nfcb_close();
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+
+    nfcb_pace_outcome_t outcome;
+    nfcb_emrtd_pace(kpi, oid, oid_len, password_ref, has_param, param_id, &outcome);
+    nfcb_close();
+
+    uint8_t *const out = m_reply;
+    uint16_t out_len = 0;
+    out[out_len++] = atqb_len;
+    memcpy(&out[out_len], atqb, atqb_len);
+    out_len += atqb_len;
+    out[out_len++] = (uint8_t)outcome.result;
+    memcpy(&out[out_len], outcome.mse_set_at_sw, 2); out_len += 2;
+    memcpy(&out[out_len], outcome.ga_sw, 8);         out_len += 8;
+    memcpy(&out[out_len], outcome.ks_enc, 16);       out_len += 16;
+    memcpy(&out[out_len], outcome.ks_mac, 16);       out_len += 16;
 
     return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
 }
@@ -5658,6 +5719,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_HF14B_4_READER_APDU,          before_reader_run,           cmd_processor_hf14b_4_reader_apdu,           NULL                   },
     {    DATA_CMD_HF14B_4_PROBE_TIMING,         before_reader_run,           cmd_processor_hf14b_4_probe_timing,          NULL                   },
     {    DATA_CMD_HF14B_4_EMRTD_BAC,            before_reader_run,           cmd_processor_hf14b_4_emrtd_bac,             NULL                   },
+    {    DATA_CMD_HF14B_4_EMRTD_PACE,           before_reader_run,           cmd_processor_hf14b_4_emrtd_pace,            NULL                   },
 #endif
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },

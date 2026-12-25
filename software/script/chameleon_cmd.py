@@ -410,6 +410,61 @@ class ChameleonCMD:
                 }
         return resp
 
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
+    def hf14b_4_emrtd_pace(self, kpi, oid, password_ref, has_param=False, param_id=0):
+        """
+        ICAO 9303 PACE-ECDH-GM-AES-CMAC-128: select, then MSE:Set AT
+        followed by General Authenticate steps 1-4 within that one
+        session. Unlike BAC, every step here depends on live EC/AES
+        crypto computed from the step before it, so the whole handshake
+        runs in firmware, not just one piece of it -- see
+        nfc_14b_emrtd_pace.h for why. Only K_pi's own derivation (from the
+        MRZ or CAN, SHA-1-based KDF, no live-card dependency) stays here in
+        cli_hf_14b_emrtd.py, verified there against the ICAO 9303-11
+        Appendix G worked example.
+
+        :param kpi: 16-byte PACE password key (host-derived, K_pi = KDF(K, 3))
+        :param oid: raw DER OID bytes of the PACEInfo (e.g. from EF.CardAccess),
+                 at most 20 bytes
+        :param password_ref: 1 (MRZ) or 2 (CAN), ICAO 9303-11 Table 7
+        :param has_param: whether the PACEInfo carried a parameterId
+        :param param_id: the PACEInfo's parameterId (e.g. 12 for NIST P-256);
+                 meaningless unless has_param
+        :return: response.parsed = {'atqb': bytes, 'result': int (see
+                 nfcb_pace_result_t in nfc_14b_emrtd_pace.h: 14=OK, 0-13 are
+                 the specific failed step), 'mse_set_at_sw': bytes,
+                 'ga_sw': list of four 2-byte values (one per General
+                 Authenticate step, as far as reached), 'ks_enc': bytes
+                 (16, meaningless unless result==14), 'ks_mac': bytes (16,
+                 likewise)}. HF_TAG_NO: no card / not ISO14443-4.
+        """
+        if len(kpi) != 16:
+            raise ValueError(f"kpi must be 16 bytes, got {len(kpi)}")
+        if len(oid) > 20:
+            raise ValueError(f"oid must be at most 20 bytes, got {len(oid)}")
+        payload = (bytes(kpi) + bytes([password_ref, 1 if has_param else 0, param_id, len(oid)])
+                   + bytes(oid))
+        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_PACE, payload, timeout=10)
+        if resp.status == Status.HF_TAG_OK and len(resp.data) >= 1:
+            atqblen = resp.data[0]
+            offset = 1 + atqblen
+            if len(resp.data) >= offset + 1 + 2 + 8 + 16 + 16:
+                atqb = bytes(resp.data[1:1 + atqblen])
+                result = resp.data[offset]
+                offset += 1
+                mse_set_at_sw = bytes(resp.data[offset:offset + 2]); offset += 2
+                ga_sw = [bytes(resp.data[offset + 2 * i:offset + 2 * i + 2]) for i in range(4)]
+                offset += 8
+                ks_enc = bytes(resp.data[offset:offset + 16]); offset += 16
+                ks_mac = bytes(resp.data[offset:offset + 16]); offset += 16
+                resp.parsed = {
+                    'atqb': atqb, 'result': result,
+                    'mse_set_at_sw': mse_set_at_sw,
+                    'ga_sw': ga_sw,
+                    'ks_enc': ks_enc, 'ks_mac': ks_mac,
+                }
+        return resp
+
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO, Status.HF_ERR_STAT])
     def hf14b_4_probe_timing(self, apdu):
         """

@@ -187,6 +187,23 @@ int uECC_shared_secret(const uint8_t *public_key,
                        uint8_t *secret,
                        uECC_Curve curve);
 
+/* uECC_shared_secret_full() function.
+Same as uECC_shared_secret() above, but returns the full result point (X
+then Y, each curve-sized) instead of only X. Used where the FULL point of
+priv*public_key is needed, not just its X coordinate -- e.g. PACE Generic
+Mapping's H = priv*PK_IC, which feeds a point addition rather than a KDF.
+
+Outputs:
+    secret_xy - Filled with X then Y, each the same size as the curve (e.g.
+                64 bytes total for secp256r1: 32-byte X, 32-byte Y).
+
+Returns 1 on success, 0 if an error occurred.
+*/
+int uECC_shared_secret_full(const uint8_t *public_key,
+                            const uint8_t *private_key,
+                            uint8_t *secret_xy,
+                            uECC_Curve curve);
+
 #if uECC_SUPPORT_COMPRESSED_POINT
 /* uECC_compress() function.
 Compress a public key.

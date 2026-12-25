@@ -142,16 +142,36 @@
  * either hardware run so far. UNVERIFIED ON HARDWARE as of this note.
  */
 #define NFCB_TCL_FSDI 1u
-#define NFCB_TCL_MAX_FRAME_BYTES 45u /* PCB + INF + CRC-B, one RECEIVED block */
+/* PCB + INF + CRC-B, one RECEIVED block -- raised 45->74 (2026-12-25) for
+ * PACE's General Authenticate steps 2/3 (nfc_14b_emrtd_pace.c): each reply
+ * wraps a 65-byte uncompressed EC point as 7C<len>8X<len><point>, which is
+ * 69 bytes of response data; +2-byte SW = 71; +PCB(1)+CRC-B(2) = 74. Exact
+ * fit, no added margin, same convention the 45 this replaces was sized
+ * with (see the removed comment this replaced, and nfcb_pcd_exchange_var()'s
+ * own doc comment on decode_samples vs frame bytes being unrelated
+ * quantities -- this is a byte-length change only, it does not touch any
+ * capture-window/sample-count constant). BAC's own 42-byte-INF need (45
+ * total) stays comfortably covered. UNVERIFIED ON HARDWARE as of writing:
+ * whether this specific document answers GA2/GA3 unchained (like it does
+ * EXTERNAL AUTHENTICATE) or honors the declared FSD and chains via R(ACK)
+ * is not yet known -- the chain-reassembly path below already exists for
+ * either case, so no further change is needed if it does chain. */
+#define NFCB_TCL_MAX_FRAME_BYTES 74u
 #define NFCB_TCL_IQ_SAMPLES 6000u
 /* Outgoing (reader-to-card) command cap -- a literal constant, not derived
  * from NFCB_TCL_MAX_FRAME_BYTES above: that one bounds a REPLY we decode
  * (nfcb_decode.c's batch-decoder budget); sending has no such limit, only
  * nfcb_reader.c's own NFCB_PCD_FRAME_BYTES TX buffer. This still is NOT
  * general outgoing chaining -- see the note below -- it is sized to fit
- * BAC's EXTERNAL AUTHENTICATE (CLA/INS/P1/P2/Lc(5) + 40-byte data + Le(1)
- * = 46 bytes) plus margin, the longest command this reader builds today. */
-#define NFCB_TCL_MAX_APDU_BYTES 53u
+ * PACE's General Authenticate steps 2/3 (nfc_14b_emrtd_pace.c), now the
+ * longest command this reader builds: CLA/INS/P1/P2/Lc(5) + 7C<len>8X<len>
+ * <65-byte point>(69) = 74 raw bytes, plus the same ~7-byte margin BAC's
+ * EXTERNAL AUTHENTICATE (46 bytes) was given when this constant was 53.
+ * This document's declared FSC=256 (FSCI=8, read off its real ATQB) is
+ * comfortably past this, so an unchained command still fits the card's
+ * own stated receive budget -- see nfc_14b_emrtd_pace.c's file header for
+ * why real outgoing chaining stays deferred rather than built now. */
+#define NFCB_TCL_MAX_APDU_BYTES 81u
 
 /* REQB/WUPB + ATQB + ATTRIB(FSDI=NFCB_TCL_FSDI), leaving the card selected
  * and powered -- does NOT call nfcb_close(); the caller must do that once

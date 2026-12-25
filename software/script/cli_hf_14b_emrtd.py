@@ -142,7 +142,7 @@ def _parse_security_infos(data):
         if oid_tlv is None or oid_tlv[0] != 0x06:  # OBJECT IDENTIFIER
             continue
         oidstr = _oid_to_str(oid_tlv[1])
-        info = {"oid": oidstr, "protocol": _classify_oid(oidstr),
+        info = {"oid": oidstr, "oid_bytes": oid_tlv[1], "protocol": _classify_oid(oidstr),
                 "version": None, "param_id": None}
         rest, rpos, nums = seq_body[oid_tlv[2]:], 0, []
         while True:
@@ -226,6 +226,57 @@ _BAC_FAILURE_STEPS = {
     7: "EXTERNAL AUTHENTICATE: decrypted reply doesn't echo our own "
        "RND.IFD -- desync, not a key problem",
 }
+
+
+_PACE_NIST_P256_PARAM_ID = 12  # BSI TR-03110 part 3, StandardizedDomainParameters table
+
+
+def _derive_pace_kpi_mrz(mrz_info):
+    """ICAO 9303-11 9.7.1.1/9.7.2, MRZ-based password: K = SHA-1(MRZ_information),
+    the FULL 20-byte digest -- unlike BAC's KSeed, this is NOT truncated to
+    16 bytes before the KDF. Then K_pi = KDF(K, 3) = SHA-1(K || 00000003)[:16].
+    No DES-parity adjustment: PACE's AES-128 keys don't need it (that's a
+    3DES/BAC-specific step), confirmed against the ICAO 9303-11 Appendix G
+    worked example before this was written."""
+    k = hashlib.sha1(mrz_info.encode("ascii")).digest()
+    return hashlib.sha1(k + (3).to_bytes(4, "big")).digest()[:16]
+
+
+def _derive_pace_kpi_can(can):
+    """ICAO 9303-11 9.7.1.1/9.7.2, CAN-based password: K = the CAN's own
+    raw ASCII bytes (no hash at this stage -- that's the one difference
+    from the MRZ path above). Then K_pi = KDF(K, 3), same as above."""
+    k = can.encode("ascii")
+    return hashlib.sha1(k + (3).to_bytes(4, "big")).digest()[:16]
+
+
+# Mirrors nfcb_pace_result_t (nfc_14b_emrtd_pace.h) -- NFCB_PACE_OK is 14,
+# not listed here; on_exec() checks result != _PACE_OK for success.
+_PACE_OK = 14
+_PACE_FAILURE_STEPS = {
+    0: "MSE:Set AT: no reply (desync)",
+    1: "MSE:Set AT failed, SW={sw}",
+    2: "GA step 1 (nonce request): no reply (desync)",
+    3: "GA step 1 failed, SW={sw}",
+    4: "GA step 2 (map nonce): no reply (desync)",
+    5: "GA step 2 failed, SW={sw}",
+    6: "Generic Mapping (G'=[s]G+H) failed -- vanishingly unlikely crypto "
+       "coincidence, retry",
+    7: "GA step 3 (key agreement): no reply (desync)",
+    8: "GA step 3 failed, SW={sw}",
+    9: "document echoed our own ephemeral public key back (ICAO 9303-11 "
+       "4.4.3.3 anti-replay check) -- retry",
+    10: "round-2 shared secret computation failed -- vanishingly unlikely "
+        "crypto coincidence, retry",
+    11: "GA step 4 (mutual authentication): no reply (desync)",
+    12: "GA step 4 failed, SW={sw}",
+    13: "mutual authentication token mismatch -- wrong password (check the "
+        "MRZ fields or CAN), or a transport/desync error",
+}
+# Which of hf14b_4_emrtd_pace()'s SW fields corresponds to each failed-SW
+# result code above (mirrors nfcb_pace_result_t's SW-bearing steps).
+_PACE_SW_FIELD = {1: "mse_set_at_sw"}  # ga_sw[0..3] handled separately, see below
+_PACE_GA_SW_INDEX = {3: 0, 5: 1, 8: 2, 12: 3}
 
 
 def _read_ef(cmd, prefix_apdus, file_id):
@@ -329,6 +380,13 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
             "-e", "--expiry", type=str, default=None, metavar="<YYMMDD>",
             help="Expiry date. Must be given together with -n and -d.",
         )
+        parser.add_argument(
+            "-c", "--can", type=str, default=None, metavar="<CAN>",
+            help="Card Access Number, for PACE only (BAC has no CAN form). "
+                 "If EF.CardAccess offers PACE, this is used in place of "
+                 "-m/-n/-d/-e for the password; if both are given, -m/-n/-d/-e "
+                 "take priority.",
+        )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -336,6 +394,8 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         if not pace["found"]:
             print("ISO14443-4 Type B tag not found (or not ISO14443-4)")
             return
+
+        pace_security_infos = None
 
         print("EF_CardAccess (PACE):")
         if pace["select_sw"] is None:
@@ -351,6 +411,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                 print(f"  {CR}present but could not be parsed as SecurityInfos "
                       f"({len(pace['data'])} bytes){C0}")
             else:
+                pace_security_infos = infos
                 for info in infos:
                     label = info["protocol"] or "unrecognized protocol"
                     line = f"  {CG}{label}{C0}  OID {info['oid']}"
@@ -402,7 +463,67 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                 return
             mrz_info = _kmrz(args.doc, args.dob, args.expiry)
 
+        can = args.can.strip() if args.can else None
+        if mrz_info is None and can is None:
+            return
+
+        pace_info = None
+        if pace_security_infos:
+            pace_info = next((i for i in pace_security_infos if i["protocol"] == "PACE"), None)
+
+        if pace_info is not None:
+            if mrz_info is not None:
+                kpi, password_ref = _derive_pace_kpi_mrz(mrz_info), 1
+            else:
+                kpi, password_ref = _derive_pace_kpi_can(can), 2
+
+            param_id = pace_info["param_id"]
+            if param_id is not None and param_id != _PACE_NIST_P256_PARAM_ID:
+                print()
+                print(f"PACE offered but uses parameterId {param_id}, not NIST "
+                      f"P-256 ({_PACE_NIST_P256_PARAM_ID}) -- only that curve is "
+                      "implemented here, falling back to BAC.")
+            else:
+                print()
+                print("PACE authentication:")
+                has_param = param_id is not None
+                try:
+                    p = self.cmd.hf14b_4_emrtd_pace(
+                        kpi, pace_info["oid_bytes"], password_ref,
+                        has_param=has_param, param_id=param_id or 0)
+                except UnexpectedResponseError:
+                    print(f"  {CR}device call failed{C0}")
+                    return
+                if p is None:
+                    print(f"  {CR}tag lost since the probe above -- retry{C0}")
+                    return
+
+                result = p["result"]
+                if result != _PACE_OK:
+                    if result in _PACE_SW_FIELD:
+                        sw = p[_PACE_SW_FIELD[result]]
+                    elif result in _PACE_GA_SW_INDEX:
+                        sw = p["ga_sw"][_PACE_GA_SW_INDEX[result]]
+                    else:
+                        sw = None
+                    step = _PACE_FAILURE_STEPS.get(result, f"unknown result code {result}")
+                    if sw is not None:
+                        step = step.format(sw=sw.hex().upper())
+                    print(f"  {CR}failed at {step}{C0}")
+                    return
+
+                print(f"  {CG}authenticated{C0}")
+                print(f"  KSenc: {p['ks_enc'].hex().upper()}")
+                print(f"  KSmac: {p['ks_mac'].hex().upper()}")
+                print(f"  {CY}(session keys only -- secure messaging to actually "
+                      f"read DG1/etc with them is not implemented yet){C0}")
+                return
+
         if mrz_info is None:
+            print()
+            print(f"{CY}this document's EF.CardAccess has no usable PACE info, "
+                  f"and -c alone has no BAC equivalent -- give -m/-n/-d/-e for "
+                  f"BAC.{C0}")
             return
 
         print()
