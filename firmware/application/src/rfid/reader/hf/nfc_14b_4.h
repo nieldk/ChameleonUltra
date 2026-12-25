@@ -14,28 +14,32 @@
  * (nfcb_decode.c) has to decode at one exact candidate frame length per
  * attempt -- it anchors on an exact SOF..EOF bit count -- so a response of
  * unknown length is recovered by brute-forcing candidate lengths against a
- * single capture (nfcb_pcd_exchange_var() in nfcb_reader.c). To keep that
- * brute force (and the chance of a too-long response outrunning the capture
- * window) bounded, ATTRIB tells the card the reader's own receive buffer is
- * small (NFCB_TCL_FSDI, the ISO14443-4 ATTRIB Param 2 FSDI nibble), so the
- * card itself chains any longer response into blocks no bigger than
- * NFCB_TCL_MAX_FRAME_BYTES; this code then reassembles the chain via
- * R(ACK), the same way the Type A path already does.
+ * single capture (nfcb_pcd_exchange_var() in nfcb_reader.c). ATTRIB still
+ * declares a small receive buffer to the card (NFCB_TCL_FSDI, the
+ * ISO14443-4 ATTRIB Param 2 FSDI nibble: FSDI=1 -> FSD=24, a 21-byte INF
+ * budget per block), asking it to chain any longer response; this code
+ * reassembles such a chain via R(ACK), same as the Type A path.
  *
- * NFCB_TCL_FSDI=1 -> FSD=24 data bytes; NFCB_TCL_MAX_FRAME_BYTES=26 covers
- * PCB+INF+CRC-B for one block at that FSD. The capture window
- * (NFCB_TCL_IQ_SAMPLES=6000) sits well under the ~7167-sample window
- * nfcb_reader.c's ATQB path already proved on hardware (same shared PSK PWM
- * pool, same layout -- see nfcb_open()/hf_iq_prepare() -- so 6000 is safe by
- * construction, just a smaller slice of the same buffer), leaving roughly
- * 2.7ms of search slack beyond a 26-byte frame's own ~2.5ms span for FDT
- * jitter. UNVERIFIED ON HARDWARE: a passport fresh out of ATTRIB may answer
- * with more timing jitter than this budget assumes. If real exchanges come
- * back STATUS_HF_TAG_NO where a scope/trace shows the card did reply, raise
- * NFCB_TCL_IQ_SAMPLES first (headroom exists up to ~7167) before shrinking
- * FSDI further; if an EXCHANGE legitimately times out because the card is
- * still thinking, that is what WTX (S(WTX), handled in nfcb_tcl_apdu()) is
- * for -- raising the capture window does not help that case.
+ * NFCB_TCL_MAX_FRAME_BYTES is the brute-force search ceiling (PCB+INF+
+ * CRC-B for one decoded block) and is NOT ~24 bytes as FSD=24 would
+ * suggest: BAC's EXTERNAL AUTHENTICATE (42 bytes of application data) is
+ * the first command whose reply exceeds that, and on real hardware
+ * (2026-12-25, Niel's passport) it came back as one frame
+ * nfcb_pcd_exchange_locate() found an onset for but could not decode at
+ * ANY length in the old 3-26 range (crc_error_seen=0 throughout -- never
+ * even an SOF/EOF match, not a late CRC failure: see the comment on
+ * "onset found but no candidate length decoded" in nfcb_reader.c). That
+ * is the signature of a true frame length outside the search range, not
+ * a chaining or timing problem -- this card is not observed to honor the
+ * declared FSD here, it answers unchained. NFCB_TCL_MAX_FRAME_BYTES=45
+ * covers that full unchained reply (PCB(1)+42+CRC-B(2)); a card that DOES
+ * chain to FSD=24 still decodes fine, via a shorter first block inside
+ * this same wider ceiling. The capture windows (NFCB_TCL_IQ_SAMPLES=6000,
+ * NFCB_ATQB_IQ_SAMPLES=7167) already hold a 45-byte frame's ~4.5ms span
+ * with margin, so neither needed to grow for this. UNVERIFIED ON HARDWARE
+ * as of writing (no ARM toolchain here) -- if EXTERNAL AUTHENTICATE still
+ * desyncs after this, get a trace rather than guess again: the brute-force
+ * range was the one blind spot static analysis could still find here.
  *
  * OUTGOING (reader-to-card) CHAINING IS STILL NOT IMPLEMENTED: a command
  * APDU longer than NFCB_TCL_MAX_APDU_BYTES is rejected outright, same as
@@ -53,9 +57,11 @@
  * longer than one NFCB_TCL_MAX_FRAME_BYTES block already chains via
  * R(ACK) in nfcb_tcl_apdu() (below), reassembled up to the caller's
  * out_cap -- BAC's own EXTERNAL AUTHENTICATE response (40 bytes of data,
- * over FSD=24's ~21-byte-per-frame limit) is the first real exercise of
- * that path on hardware, previously only reached in the WTX/R(ACK)
- * follow-up sense, never actually chained.
+ * over FSD=24's ~21-byte-per-frame limit) was expected to be the first
+ * real exercise of that path on hardware, but the first real test
+ * (2026-12-25) shows the card answering unchained instead -- see the
+ * FSDI sizing note above. The chain-reassembly code below remains
+ * otherwise untested on real hardware.
  *
  * SLOW REPLIES (confirmed on hardware, 2026-12-25): SELECT answers inside
  * one capture every time against Niel's passport. GET CHALLENGE never does
@@ -136,17 +142,16 @@
  * either hardware run so far. UNVERIFIED ON HARDWARE as of this note.
  */
 #define NFCB_TCL_FSDI 1u
-#define NFCB_TCL_MAX_FRAME_BYTES 26u /* PCB + INF + CRC-B, one RECEIVED block */
+#define NFCB_TCL_MAX_FRAME_BYTES 45u /* PCB + INF + CRC-B, one RECEIVED block */
 #define NFCB_TCL_IQ_SAMPLES 6000u
-/* Outgoing (reader-to-card) command cap -- deliberately NOT derived from
- * NFCB_TCL_MAX_FRAME_BYTES above. That constant bounds one block of a
- * REPLY we have to decode (nfcb_decode.c's batch-decoder RAM budget, see
- * the file header); sending has no such limit, only nfcb_reader.c's own
- * NFCB_PCD_FRAME_BYTES TX buffer. This still is NOT general outgoing
- * chaining -- see the note below -- it is sized to fit BAC's EXTERNAL
- * AUTHENTICATE (CLA/INS/P1/P2/Lc(5) + 40-byte data + Le(1) = 46 bytes) in
- * one frame, which is the longest command this reader builds today. */
-#define NFCB_TCL_MAX_APDU_BYTES (NFCB_TCL_MAX_FRAME_BYTES - 3u + 30u)
+/* Outgoing (reader-to-card) command cap -- a literal constant, not derived
+ * from NFCB_TCL_MAX_FRAME_BYTES above: that one bounds a REPLY we decode
+ * (nfcb_decode.c's batch-decoder budget); sending has no such limit, only
+ * nfcb_reader.c's own NFCB_PCD_FRAME_BYTES TX buffer. This still is NOT
+ * general outgoing chaining -- see the note below -- it is sized to fit
+ * BAC's EXTERNAL AUTHENTICATE (CLA/INS/P1/P2/Lc(5) + 40-byte data + Le(1)
+ * = 46 bytes) plus margin, the longest command this reader builds today. */
+#define NFCB_TCL_MAX_APDU_BYTES 53u
 
 /* REQB/WUPB + ATQB + ATTRIB(FSDI=NFCB_TCL_FSDI), leaving the card selected
  * and powered -- does NOT call nfcb_close(); the caller must do that once
