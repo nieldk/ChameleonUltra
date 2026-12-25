@@ -3,10 +3,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Stage logging for 14b/ST25TB bring-up; build with -DNFCB_DEBUG=0 to drop
- * it. Each .c defines its own NRF_LOG_MODULE_NAME before using NFCB_LOG. */
+/* Stage logging for 14b/ST25TB bring-up; also gates nfcb_probe()'s per-open
+ * antenna/ADC calibration dump and pcd_capture_probe()'s per-exchange i_pp/
+ * q_pp dump (both nfcb_reader.c) -- together ~40+ NRF_LOG_INFO calls for one
+ * "hf 14b emrtd info -m ..." run, which on real hardware (2026-12-25) was
+ * overflowing the logflash RAM ring and dropping the BAC decode diagnostics
+ * that actually mattered for that investigation (confirmed: drop counts
+ * matched this volume closely). Defaulted off for that reason -- REQB/ATTRIB
+ * retry behavior and antenna health are already well-established from
+ * earlier captures, not currently in question. Build with -DNFCB_DEBUG=1
+ * (no Makefile hook for this yet -- add to CFLAGS by hand) to get it back
+ * for actual 14b/ST25TB RF bring-up work. */
 #ifndef NFCB_DEBUG
-#define NFCB_DEBUG 1
+#define NFCB_DEBUG 0
 #endif
 #if NFCB_DEBUG
 #define NFCB_LOG(...) NRF_LOG_INFO(__VA_ARGS__)
