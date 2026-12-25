@@ -27,27 +27,45 @@
  * (NFCB_TCL_IQ_SAMPLES=6000) sits well under the ~7167-sample window
  * nfcb_reader.c's ATQB path already proved on hardware (same shared PSK PWM
  * pool, same layout -- see nfcb_open()/hf_iq_prepare() -- so 6000 is safe by
- * construction, just a smaller slice of the same buffer).
- *
- * FWT, confirmed against real hardware: `hf 14b scan` against Niel's
- * passport (2026-12-25) read back FWI=9, i.e. the card may legitimately take
- * up to ~154.6ms to answer -- far more than one 6000-sample (~6ms) DMA
- * capture can span in this shared RAM. Rather than sizing the window to the
- * worst case (impossible here -- 154ms of samples does not fit the pool),
- * nfcb_pcd_exchange_var() re-arms RX and keeps LISTENING, without
- * resending, for up to NFCB_TCL_LISTEN_RETRIES more windows after the first
- * one decodes nothing (see that constant in nfcb_reader.c). On real
- * hardware: SELECT answered inside the first window every time; GET
- * CHALLENGE did not answer inside the first window either try, which is
- * the retry loop's reason to exist, not a sign FSDI/NFCB_TCL_IQ_SAMPLES are
- * wrong -- those still only need to cover one block's own span plus modest
- * FDT jitter, not the full FWT.
+ * construction, just a smaller slice of the same buffer), leaving roughly
+ * 2.7ms of search slack beyond a 26-byte frame's own ~2.5ms span for FDT
+ * jitter. UNVERIFIED ON HARDWARE: a passport fresh out of ATTRIB may answer
+ * with more timing jitter than this budget assumes. If real exchanges come
+ * back STATUS_HF_TAG_NO where a scope/trace shows the card did reply, raise
+ * NFCB_TCL_IQ_SAMPLES first (headroom exists up to ~7167) before shrinking
+ * FSDI further; if an EXCHANGE legitimately times out because the card is
+ * still thinking, that is what WTX (S(WTX), handled in nfcb_tcl_apdu()) is
+ * for -- raising the capture window does not help that case.
  *
  * OUTGOING (reader-to-card) CHAINING IS NOT IMPLEMENTED: a command APDU
  * longer than NFCB_TCL_MAX_APDU_BYTES is rejected outright. That is enough
  * for GET CHALLENGE / SELECT but not yet for BAC's EXTERNAL AUTHENTICATE
  * (~48-byte command field) -- add reader-side chaining (0x10 chaining bit,
  * wait for R(ACK) between blocks) before attempting that step.
+ *
+ * SLOW REPLIES (confirmed on hardware, 2026-12-25): SELECT answers inside
+ * one capture every time against Niel's passport. GET CHALLENGE never does
+ * -- hf14b scan's own ATQB decode against the same card reads FWI=9,
+ * FWT~154.6ms, far past what one capture can hold (see above). A follow-up
+ * attempt chained several more request_timeslot() calls (each a full radio
+ * session open+close, nfcb_reader.c) back-to-back with no delay to keep
+ * listening -- this is the exact pattern lf_hitag2_data.c already warns
+ * about and avoids ("cold-starts its own power-up ... to avoid the
+ * field-held timeslot reset seen on this hardware"), and it reproduced that
+ * same reset: the device dropped off USB entirely, worse the longer the
+ * loop ran. Reverted.
+ *
+ * PM3's armsrc/iso14443b.c (Get14443bAnswerFromTag) handles this correctly:
+ * one continuous circular-DMA acquisition, timed against elapsed ticks vs
+ * the FWT, with samples demodulated INCREMENTALLY as they arrive
+ * (Handle14443bSamplesFromTag, O(1) state per sample) -- never store-then-
+ * decode. That is the actual fix, not more retries. It cannot be ported
+ * directly: nfcb_decode.c is a batch decoder needing ~5 bytes of scratch
+ * per sample (the pool math above, 5*(N+1)+800 <= 36864), so one capture
+ * spanning 150ms at 1MSa/s would need ~750KB, not the 36KB pool available.
+ * A real fix needs an incremental Type-B BPSK demodulator (O(1) state, PM3
+ * as the design reference) running inside one held timeslot, replacing
+ * nfcb_decode.c's batch approach for this path -- not yet done.
  */
 #define NFCB_TCL_FSDI 1u
 #define NFCB_TCL_MAX_FRAME_BYTES 26u /* PCB + INF + CRC-B, one block */

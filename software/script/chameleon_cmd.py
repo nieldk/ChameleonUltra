@@ -343,16 +343,7 @@ class ChameleonCMD:
         for apdu in apdus:
             apdu = bytes(apdu)
             payload += bytes([len(apdu)]) + apdu
-        # Each APDU's I-block can run nfcb_pcd_exchange_var()'s full
-        # listen-retry gauntlet (2 ASK depths x (1 + NFCB_TCL_LISTEN_RETRIES)
-        # windows, firmware's nfcb_reader.c) before giving up. The real
-        # per-window wall-clock cost (request_timeslot scheduling overhead,
-        # not just the ~15ms nominal duration) is unmeasured from here --
-        # 2026-12-25 field test hit this client's old 10s cap on a single
-        # APDU, so that nominal-duration estimate was too low. 30s per APDU
-        # is a safety margin, not a measured bound.
-        timeout = 10 + 30 * max(1, len(apdus))
-        resp = self.device.send_cmd_sync(Command.HF14B_4_READER_APDU, payload, timeout=timeout)
+        resp = self.device.send_cmd_sync(Command.HF14B_4_READER_APDU, payload, timeout=10)
         if resp.status == Status.HF_TAG_OK and len(resp.data) >= 2:
             atqblen = resp.data[0]
             atqb = bytes(resp.data[1:1 + atqblen])
