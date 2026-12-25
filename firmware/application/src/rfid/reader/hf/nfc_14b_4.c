@@ -77,25 +77,27 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
 
     uint8_t rx[NFCB_TCL_MAX_FRAME_BYTES];
     size_t rx_len = 0;
-    if (!nfcb_pcd_exchange_var(tx, tx_len, NFCB_TCL_IQ_SAMPLES, 3, NFCB_TCL_MAX_FRAME_BYTES,
+    /* ONE transmission for this I-block, always via locate's longer window
+     * -- not a fast-path-first-then-fallback. Confirmed on hardware,
+     * 2026-12-25 (twice): trying the ~7ms fast path before locate means the
+     * card receives TWO valid commands before either reply window has
+     * elapsed (the fast path's own TX, then locate's), which this
+     * passport's GET CHALLENGE does not tolerate -- it goes silent rather
+     * than answer either, confirmed by locate's own capture finding zero
+     * reply energy afterward, not just a missed one. A single long capture
+     * (NFCB_ATQB_IQ_SAMPLES window, same decoder, same CRC-B check) still
+     * finds a FAST reply fine -- it just shows up near the start of a
+     * bigger window instead of filling a small one -- so there is no
+     * correctness reason to keep a separate fast path for this exchange,
+     * only a speed one, and speed lost to correctness here. Only this
+     * command's own first exchange is affected: a WTX/R(ACK) follow-up
+     * inside the chaining loop below is answering something the card
+     * already sent, not racing an in-flight reply, so it keeps using the
+     * fast path (nfcb_pcd_exchange_var(), now single-TX, no depth retry). */
+    if (!nfcb_pcd_exchange_locate(tx, tx_len, NFCB_ATQB_IQ_SAMPLES, 3, NFCB_TCL_MAX_FRAME_BYTES,
             rx, &rx_len)) {
-        /* The ~7ms decode-capable window just missed it outright, OR the
-         * card is one of the slower-to-answer kind (confirmed on hardware,
-         * 2026-12-25: an ePassport's GET CHALLENGE answers around 15ms,
-         * not within 7ms, but nowhere near the ~154.6ms worst case its own
-         * FWI declares). Fall back to locate-then-decode over a longer raw
-         * window before giving up -- one extra timeslot, not a retry loop.
-         * Only tried on the command's own first exchange: a WTX/R(ACK)
-         * follow-up inside the chaining loop below is a different
-         * situation (the card has already started answering) and is not
-         * yet covered by this fallback. */
-        NRF_LOG_INFO("14b-4: fast path empty, trying locate fallback");
-        if (!nfcb_pcd_exchange_locate(tx, tx_len, NFCB_ATQB_IQ_SAMPLES, 3, NFCB_TCL_MAX_FRAME_BYTES,
-                rx, &rx_len)) {
-            NRF_LOG_INFO("14b-4: apdu exchange failed (fast path and locate fallback both empty)");
-            return false;
-        }
-        NRF_LOG_INFO("14b-4: locate fallback recovered the reply");
+        NRF_LOG_INFO("14b-4: apdu exchange failed (no reply / desync)");
+        return false;
     }
 
     uint8_t resp_pcb = rx[0];

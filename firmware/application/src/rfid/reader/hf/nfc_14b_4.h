@@ -102,11 +102,24 @@
  * to the first. Three overlapping, out-of-sequence T=CL frames reached the
  * card within about 20ms; the resulting locate capture found no reply
  * energy at all anywhere in its 20ms window, consistent with the card
- * going silent rather than answering either command. Fixed by dropping the
- * depth retry from nfcb_pcd_exchange_var() -- one transmission per
- * exchange now, same as ATTRIB and the probe, both of which worked cleanly
- * on the first try. UNVERIFIED ON HARDWARE as of this note: the diagnosis
- * is log-backed, not the fix itself.
+ * going silent rather than answering either command. Removing the depth
+ * retry (so nfcb_pcd_exchange_var() sends once, same as ATTRIB and the
+ * probe) cut this from three transmissions to two -- but a second
+ * hardware run (2026-12-25, same day) showed the two-transmission case
+ * fails exactly the same way: one fast-path TX, then locate's own TX
+ * ~6ms later, still finds zero reply energy. So the fast-path-first
+ * structure itself was the remaining bug, not just the depth retry inside
+ * it: ANY second valid command reaching the card before its first reply
+ * arrives breaks this exchange, not just a specifically wrong-depth one.
+ * The probe is the only configuration that has ever worked cleanly, and
+ * the one thing it never does is send more than one command. Fixed by
+ * making nfcb_tcl_apdu() call nfcb_pcd_exchange_locate() directly for the
+ * command's own first exchange -- no fast path tried first, one
+ * transmission total, same decoder either way (a fast reply still shows
+ * up fine near the start of the bigger window). WTX/R(ACK) follow-ups
+ * still use the fast path: those answer something the card already sent,
+ * not a race against an in-flight reply, so they are not implicated by
+ * either hardware run so far. UNVERIFIED ON HARDWARE as of this note.
  */
 #define NFCB_TCL_FSDI 1u
 #define NFCB_TCL_MAX_FRAME_BYTES 26u /* PCB + INF + CRC-B, one block */
