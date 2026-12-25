@@ -316,6 +316,49 @@ class ChameleonCMD:
                            'block_count': count, 'blocks': blocks}
         return resp
 
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
+    def hf14b_4_reader_apdu(self, apdus):
+        """
+        ISO14443-4 (T=CL) reader mode over the software-BPSK Type-B PHY:
+        select (REQB/WUPB -> ATQB -> ATTRIB) once, then send each of apdus
+        over that one session before closing -- all in a single firmware
+        call, avoiding a USB round-trip that would depower the card between
+        APDUs (same reasoning as hf14a_4_reader_apdu). No BAC key derivation
+        or secure messaging here -- this is the raw APDU transport, for
+        bringing the Type-B T=CL path up against a real card (ePassport
+        BAC's GET CHALLENGE/SELECT, EMV-style SELECT, etc).
+
+        Capture-window/FSDI limits mean a single APDU here is capped at
+        NFCB_TCL_MAX_APDU_BYTES (firmware's nfc_14b_4.h) -- enough for
+        SELECT/GET CHALLENGE, not yet for a ~48-byte MUTUAL AUTHENTICATE
+        (outgoing chaining is not implemented yet).
+
+        :param apdus: list of raw APDU bytes (no PCB wrapping needed)
+        :return: response.parsed = {'atqb': bytes, 'responses': [bytes, ...]}
+                 responses may be shorter than apdus if an exchange failed
+                 partway through (ATTRIB itself failing is STATUS_HF_TAG_NO
+                 with no data, same as hf14b_scan seeing a Type-B-only card).
+        """
+        payload = bytes([len(apdus)])
+        for apdu in apdus:
+            apdu = bytes(apdu)
+            payload += bytes([len(apdu)]) + apdu
+        resp = self.device.send_cmd_sync(Command.HF14B_4_READER_APDU, payload, timeout=10)
+        if resp.status == Status.HF_TAG_OK and len(resp.data) >= 2:
+            atqblen = resp.data[0]
+            atqb = bytes(resp.data[1:1 + atqblen])
+            offset = 1 + atqblen
+            num_done = resp.data[offset]
+            offset += 1
+            responses = []
+            for _ in range(num_done):
+                rlen = resp.data[offset] | (resp.data[offset + 1] << 8)
+                offset += 2
+                responses.append(bytes(resp.data[offset:offset + rlen]))
+                offset += rlen
+            resp.parsed = {'atqb': atqb, 'responses': responses}
+        return resp
+
     def mf1_detect_support(self):
         """
         Detect whether it is mifare classic tag.

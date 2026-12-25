@@ -949,6 +949,41 @@ class HF14BScan(ReaderRequiredUnit):
         _scan_14b(self.cmd)
 
 
+@hf_14b.command("apdu")
+class HF14B4Apdu(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "ISO14443-4 (T=CL) reader mode over the software-BPSK Type-B "
+            "PHY: select (REQB/WUPB -> ATQB -> ATTRIB), then send each APDU "
+            "over that one session in a single firmware call. No BAC key "
+            "derivation or secure messaging -- raw APDU in, raw response "
+            "out (e.g. SELECT, GET CHALLENGE against an ePassport). A "
+            "single APDU is capped at the firmware's negotiated FSD (no "
+            "outgoing chaining yet) -- fine for SELECT/GET CHALLENGE, not "
+            "yet for a long MUTUAL AUTHENTICATE command."
+        )
+        parser.add_argument("apdu", nargs='+',
+                             help="one or more APDUs as hex, e.g. 00A4040007A0000002471001")
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        try:
+            apdus = [bytes.fromhex(a) for a in args.apdu]
+        except ValueError:
+            print("APDU must be hex bytes")
+            return
+        resp = self.cmd.hf14b_4_reader_apdu(apdus)
+        if resp is None:
+            print("ISO14443-4 Type B tag not found (or not ISO14443-4)")
+            return
+        print(f"ATQB      {resp['atqb'].hex().upper()}")
+        for i, r in enumerate(resp['responses']):
+            print(f"APDU {i:<2}   -> {r.hex().upper()}")
+        if len(resp['responses']) < len(apdus):
+            print(f"{CR}stopped after {len(resp['responses'])} of {len(apdus)} APDUs{C0}")
+
+
 def _scan_14b(cmd):
     resp = cmd.hf14b_scan()
     if resp is not None:

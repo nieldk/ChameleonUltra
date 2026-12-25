@@ -14,6 +14,11 @@
 #define NFCB_LOG(...) do {} while (0)
 #endif
 
+/* IQ capture window proven on hardware for the fixed-length REQB/WUPB->ATQB
+ * and ATTRIB exchanges (nfcb_reader.c); nfc_14b_4.c reuses it for its own
+ * select step, which rides the same fixed-length frames. */
+#define NFCB_ATQB_IQ_SAMPLES 7167u
+
 /* REQB/WUPB + ATQB, single blocking exchange. Returns STATUS_HF_TAG_OK with
  * *out_len (always 14, NFCB_ATQB_BYTES) bytes of ATQB in out_atqb, or
  * STATUS_HF_TAG_NO / STATUS_HF_ERR_STAT. Caller must hold DEVICE_MODE_READER
@@ -47,3 +52,15 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
  * (2 data + 2 CRC-B) in out. See cts_reader.c. */
 bool nfcb_pcd_exchange_cts(const uint8_t *payload, size_t payload_len,
         unsigned iq_samples, uint8_t *out);
+/* Variable-length T=CL I-block exchange, for when expected_bytes isn't known
+ * up front: captures iq_samples once, then tries nfcb_decode_iq_checked at
+ * every candidate length from max_len down to min_len (inclusive, data+CRC-B
+ * bytes), accepting the first whose CRC-B matches. Tries both ASK depths
+ * (shallow then deep) since there is no earlier exchange in the same
+ * mid-session call to have learned which one this card answers to. On
+ * success, *out_len is the accepted length and out holds that many
+ * CRC-B-checked bytes (the caller's buffer must hold at least max_len).
+ * See nfc_14b_4.h for how a caller sizes iq_samples/min_len/max_len. */
+bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
+        unsigned iq_samples, size_t min_len, size_t max_len,
+        uint8_t *out, size_t *out_len);

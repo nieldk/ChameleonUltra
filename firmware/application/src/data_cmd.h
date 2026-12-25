@@ -130,6 +130,7 @@
 #define DATA_CMD_HF14B_SCAN                     (2024)  /* REQB/WUPB -> ATQB, software BPSK (no native Type-B receiver on this hw) */
 #define DATA_CMD_ST25TB_SCAN                     (2025)  /* SELECT+UID+block dump, same software BPSK path as HF14B_SCAN; read-only */
 #define DATA_CMD_HF14B_CTS_DUMP                  (2026)  /* ASK CTS / C-ticket (CTS256B/CTS512B) dump, same 14B PHY; read-only */
+#define DATA_CMD_HF14B_4_READER_APDU             (2027)  /* select (REQB/ATTRIB) + batch of raw T=CL APDUs, one firmware call; see nfc_14b_4.h */
 
 #define DATA_CMD_HF14A_SET_FIELD_ON             (2100)
 #define DATA_CMD_HF14A_SET_FIELD_OFF            (2101)

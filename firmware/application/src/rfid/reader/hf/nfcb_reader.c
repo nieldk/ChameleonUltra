@@ -42,8 +42,8 @@ NRF_LOG_MODULE_REGISTER();
  * there is nothing of value in the pool to lose. ChameleonUnleashed's own
  * 8192-sample window doesn't quite fit in this one pool; 7167 is the most
  * this pool holds while keeping the uint16_t integral arrays 2-byte aligned
- * (7167+1 = 7168, even). */
-#define NFCB_ATQB_IQ_SAMPLES 7167u
+ * (7167+1 = 7168, even). NFCB_ATQB_IQ_SAMPLES itself now lives in
+ * nfcb_reader.h (nfc_14b_4.c reuses it for the same fixed-length frames). */
 _Static_assert(sizeof(psk_shared_pwm_vals) >=
                    5u * (NFCB_ATQB_IQ_SAMPLES + 1u) + HF_IQ_COSINE_ENTRIES * 2u,
                "NFCB_ATQB_IQ_SAMPLES no longer fits in the shared PSK PWM pool");
@@ -377,8 +377,11 @@ void nfcb_close(void) {
     NFCB_LOG("14b: close done");
 }
 
-/* payload_len + 2 (CRC-B) must fit; ATTRIB's 9-byte payload is the longest. */
-#define NFCB_PCD_FRAME_BYTES 11u
+/* payload_len + 2 (CRC-B) must fit. ATTRIB's 9-byte payload used to be the
+ * longest; a T=CL I-block (PCB + APDU) can run up to NFCB_TCL_MAX_FRAME_BYTES
+ * (see nfc_14b_4.h) minus the 2 CRC-B bytes, so this is sized off that cap
+ * rather than off any one caller. */
+#define NFCB_PCD_FRAME_BYTES 34u
 
 static struct {
     const uint8_t *frame;
@@ -397,9 +400,12 @@ static void xfer_window(void) {
     xfer.ran = true;
 }
 
-static bool pcd_exchange(const uint8_t *payload, size_t payload_len,
-        unsigned iq_samples, size_t expected_bytes, uint8_t *out, bool cts) {
-    uint8_t frame[NFCB_PCD_FRAME_BYTES];
+/* TX the CRC-B-framed payload and capture iq_samples of I/Q. Leaves the
+ * capture in nfcb_samples()+1 for the caller to decode (once, or -- for
+ * nfcb_pcd_exchange_var() -- repeatedly at different candidate lengths).
+ * Returns false if the timeslot never ran or the SPI bus dropped out. */
+static bool pcd_capture(const uint8_t *payload, size_t payload_len, unsigned iq_samples) {
+    static uint8_t frame[NFCB_PCD_FRAME_BYTES];
     if (payload_len + 2u > sizeof(frame)) return false;
     memcpy(frame, payload, payload_len);
     uint16_t crc = nfcb_crc_b(frame, payload_len);
@@ -415,29 +421,38 @@ static bool pcd_exchange(const uint8_t *payload, size_t payload_len,
         NFCB_LOG("14b: exchange skipped spi_ok=%d", spi_ok);
         return false;
     }
-    if (!spi_ok) return false;
+    return spi_ok;
+}
+
+#if NFCB_DEBUG
+static void pcd_capture_probe(unsigned iq_samples, size_t expected_bytes, bool ok, bool crc_error) {
+    /* Peak-to-peak I/Q: a tag reply shows as a swing well above idle noise. */
+    const uint8_t *rx = nfcb_samples() + 1;
+    int imin = 7, imax = -8, qmin = 7, qmax = -8;
+    for (unsigned n = 0; n < iq_samples; n++) {
+        unsigned sample = rx[n];
+        int i = (int8_t)sample >> 4;
+        int q = (int)((sample & 15u) ^ 8u) - 8;
+        if (i < imin) imin = i;
+        if (i > imax) imax = i;
+        if (q < qmin) qmin = q;
+        if (q > qmax) qmax = q;
+    }
+    NFCB_LOG("14b: rx exp=%u ok=%d crc_err=%d i_pp=%d q_pp=%d deep=%d", (unsigned)expected_bytes,
+             ok, crc_error, imax - imin, qmax - qmin, tx_low == RC522_ASK_DEEP);
+}
+#endif
+
+static bool pcd_exchange(const uint8_t *payload, size_t payload_len,
+        unsigned iq_samples, size_t expected_bytes, uint8_t *out, bool cts) {
+    if (!pcd_capture(payload, payload_len, iq_samples)) return false;
     unsigned offset;
     bool crc_error = false;
     bool ok = cts ? nfcb_decode_cts(nfcb_samples() + 1, iq_samples, out, &offset)
                   : nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected_bytes,
                         out, &offset, &crc_error);
 #if NFCB_DEBUG
-    {
-        /* Peak-to-peak I/Q: a tag reply shows as a swing well above idle noise. */
-        const uint8_t *rx = nfcb_samples() + 1;
-        int imin = 7, imax = -8, qmin = 7, qmax = -8;
-        for (unsigned n = 0; n < iq_samples; n++) {
-            unsigned sample = rx[n];
-            int i = (int8_t)sample >> 4;
-            int q = (int)((sample & 15u) ^ 8u) - 8;
-            if (i < imin) imin = i;
-            if (i > imax) imax = i;
-            if (q < qmin) qmin = q;
-            if (q > qmax) qmax = q;
-        }
-        NFCB_LOG("14b: rx exp=%u ok=%d crc_err=%d i_pp=%d q_pp=%d deep=%d", (unsigned)expected_bytes,
-                 ok, crc_error, imax - imin, qmax - qmin, tx_low == RC522_ASK_DEEP);
-    }
+    pcd_capture_probe(iq_samples, expected_bytes, ok, crc_error);
 #endif
     if (!ok) return false;
     delay_us(SEND_SETTLE_US);
@@ -453,6 +468,42 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
 bool nfcb_pcd_exchange_cts(const uint8_t *payload, size_t payload_len,
         unsigned iq_samples, uint8_t *out) {
     return pcd_exchange(payload, payload_len, iq_samples, 4, out, true);
+}
+
+/* Variable-length T=CL I-block exchange. The BPSK decoder has to know the
+ * expected frame length up front (it anchors on an exact SOF..EOF bit count),
+ * so an I-block response of unknown length is recovered by capturing ONCE
+ * (the RF/timeslot-expensive part) and then re-running the cheap software
+ * decode at each candidate length from max_len down to min_len, accepting
+ * the first one whose CRC-B checks out. A wrong candidate length only
+ * desyncs the EOF-bit check or the CRC, so false-accepts are not a practical
+ * risk at CRC-16 odds. Tries both ASK depths (shallow first) like scan does,
+ * since -- unlike ATQB/ATTRIB -- there is no earlier successful exchange in
+ * this session to have already learned which depth this card answers to. */
+bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
+        unsigned iq_samples, size_t min_len, size_t max_len,
+        uint8_t *out, size_t *out_len) {
+    if (min_len < 3 || max_len < min_len) return false;
+    static const uint8_t depths[2] = {RC522_ASK_SHALLOW, RC522_ASK_DEEP};
+    for (unsigned d = 0; d < 2; d++) {
+        tx_low = depths[d];
+        if (!pcd_capture(payload, payload_len, iq_samples)) return false;
+        for (size_t expected = max_len; expected >= min_len; expected--) {
+            unsigned offset;
+            bool crc_error = false;
+            bool ok = nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected,
+                    out, &offset, &crc_error);
+#if NFCB_DEBUG
+            if (ok || expected == min_len) pcd_capture_probe(iq_samples, expected, ok, crc_error);
+#endif
+            if (ok) {
+                *out_len = expected;
+                delay_us(SEND_SETTLE_US);
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 #define NFCB_ATTRIB_REPLY_BYTES 3u /* MBLI|CID + CRC-B */

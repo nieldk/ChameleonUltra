@@ -43,6 +43,7 @@
 #include "rc522.h"
 #if CONFIG_ENABLE_HF14B_SCAN
 #include "nfcb_reader.h"
+#include "nfc_14b_4.h"
 #include "st25tb_reader.h"
 #include "cts_reader.h"
 #endif
@@ -727,6 +728,72 @@ static data_frame_tx_t *cmd_processor_hf14b_cts_dump(uint16_t cmd, uint16_t stat
         return data_frame_make(cmd, status, 0, NULL);
     }
     return data_frame_make(cmd, STATUS_HF_TAG_OK, payload_len, payload);
+}
+
+/**
+ * ISO14443-4 Type B reader APDU batch — select (REQB/WUPB+ATQB+ATTRIB) once,
+ * then send each of the host-supplied APDUs over the same T=CL session
+ * before closing, all within this one firmware call (mirrors the Type A
+ * cmd_processor_hf14a_4_emv_scan/reader_apdu pattern: a host round-trip
+ * between APDUs would let the Type-A driver reclaim the RC522 from under
+ * this bit-banged Type-B session -- see nfc_14b_4.h/nfcb_reader.c). This is
+ * the exploratory/test command for bringing up ePassport BAC reading: no
+ * BAC key derivation or secure messaging here yet, just raw APDUs in and
+ * raw responses out (e.g. SELECT, GET CHALLENGE).
+ *
+ * payload: num_apdus(1), then per APDU: len(1) apdu(len bytes)
+ *   (len must be <= NFCB_TCL_MAX_APDU_BYTES -- no outgoing chaining yet)
+ *
+ * response: atqb_len(1) atqb(14)
+ *   num_done(1), then per completed APDU: resp_len(2 LE) resp(resp_len bytes)
+ *   (num_done may be less than num_apdus if an exchange fails partway
+ *   through -- the APDUs completed so far are still returned)
+ *
+ * Returns STATUS_HF_TAG_NO if no card / not ISO14443-4; STATUS_PAR_ERR for a
+ * malformed payload.
+ */
+static data_frame_tx_t *cmd_processor_hf14b_4_reader_apdu(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length < 1) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    uint8_t num_apdus = data[0];
+    uint16_t off = 1;
+
+    uint8_t atqb[14];
+    uint8_t atqb_len = 0;
+    status = nfcb_tcl_select(atqb, &atqb_len);
+    if (status != STATUS_HF_TAG_OK) {
+        nfcb_close();
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+
+    uint8_t *const out = m_reply;
+    uint16_t out_len = 0;
+    out[out_len++] = atqb_len;
+    memcpy(&out[out_len], atqb, atqb_len);
+    out_len += atqb_len;
+    uint16_t num_done_pos = out_len++; /* filled in once the loop below is known */
+
+    uint8_t num_done = 0;
+    for (uint8_t i = 0; i < num_apdus; i++) {
+        if (off >= length) break;
+        uint8_t apdu_len = data[off++];
+        if (off + apdu_len > length || apdu_len > NFCB_TCL_MAX_APDU_BYTES) break;
+
+        uint8_t resp[NFCB_TCL_MAX_FRAME_BYTES];
+        size_t resp_len = 0;
+        if (!nfcb_tcl_apdu(&data[off], apdu_len, resp, sizeof(resp), &resp_len)) break;
+        off += apdu_len;
+
+        if (out_len + 2u + resp_len > CMD_REPLY_SIZE) break;
+        out[out_len++] = (uint8_t)(resp_len & 0xFF);
+        out[out_len++] = (uint8_t)((resp_len >> 8) & 0xFF);
+        memcpy(&out[out_len], resp, resp_len);
+        out_len += (uint16_t)resp_len;
+        num_done++;
+    }
+    out[num_done_pos] = num_done;
+
+    nfcb_close();
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
 }
 #endif
 
@@ -5458,6 +5525,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_HF14B_SCAN,                   before_reader_run,           cmd_processor_hf14b_scan,                    NULL                   },
     {    DATA_CMD_ST25TB_SCAN,                  before_reader_run,           cmd_processor_st25tb_scan,                   NULL                   },
     {    DATA_CMD_HF14B_CTS_DUMP,               before_reader_run,           cmd_processor_hf14b_cts_dump,                NULL                   },
+    {    DATA_CMD_HF14B_4_READER_APDU,          before_reader_run,           cmd_processor_hf14b_4_reader_apdu,           NULL                   },
 #endif
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },

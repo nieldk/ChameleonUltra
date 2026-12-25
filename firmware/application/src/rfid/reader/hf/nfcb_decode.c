@@ -182,11 +182,20 @@ static bool try_frame_cts(unsigned pos, unsigned avail, size_t expected, uint8_t
     return false;
 }
 
+/* Largest frame decode_iq will attempt (data+CRC-B bytes). Originally this
+ * path only ever served the fixed-size ATQB/ATTRIB/CTS replies (3/6/10/14/4
+ * bytes); nfcb_pcd_exchange_var() (nfcb_reader.c) now calls it with any
+ * candidate length up to this cap to decode a T=CL I-block of unknown size.
+ * The cap just needs to stay comfortably under NFCB_PCD_FRAME_BYTES-style
+ * sample-budget limits that the caller is responsible for sizing (see
+ * nfc_14b_4.c); it is not itself a hardware limit. */
+#define NFCB_DECODE_MAX_FRAME_BYTES 64u
+
 static bool decode_iq(const uint8_t *samples, size_t count, size_t expected, uint8_t *out,
         unsigned *offset, bool conjugate, int32_t mean_i, int32_t mean_q, bool *crc_error,
         bool cts) {
     if (!samples || !out || !offset || count > 8192 ||
-            (cts ? (expected != 4) : (expected != 3 && expected != 6 && expected != 10 && expected != 14)))
+            (cts ? (expected != 4) : (expected < 3 || expected > NFCB_DECODE_MAX_FRAME_BYTES)))
         return false;
     unsigned total = cts ? etu_sample(expected * 10 + 10) : etu_sample(12 + expected * 10 + 10);
     unsigned longest = total + (expected + 1) * MAX_GAP_SAMPLES;

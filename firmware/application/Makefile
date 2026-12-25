@@ -599,6 +599,7 @@ ifeq ($(strip $(ENABLE_HF14B_SCAN)),1)
   SRC_FILES +=\
     $(PROJ_DIR)/rfid/reader/hf/nfcb_decode.c \
     $(PROJ_DIR)/rfid/reader/hf/nfcb_reader.c \
+    $(PROJ_DIR)/rfid/reader/hf/nfc_14b_4.c \
     $(PROJ_DIR)/rfid/reader/hf/st25tb_reader.c \
     $(PROJ_DIR)/rfid/reader/hf/cts_reader.c
 endif
