@@ -735,7 +735,10 @@ bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
     raw_xfer.dma_timeout_cycles = NFCB_LOCATE_DMA_TIMEOUT_CYCLES;
     raw_xfer.ran = false;
     request_timeslot(28000u, raw_xfer_window);
-    if (!raw_xfer.ran || !spi_ok) return false;
+    if (!raw_xfer.ran || !spi_ok) {
+        NRF_LOG_INFO("locate: capture failed (ran=%d spi_ok=%d)", raw_xfer.ran, spi_ok);
+        return false;
+    }
 
     /* Coarse onset scan: first chunk whose peak-to-peak I/Q swing clears
      * NFCB_LOCATE_THRESHOLD. No decode here, just amplitude -- same
@@ -761,7 +764,15 @@ bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
             break;
         }
     }
-    if (!found_onset) return false; /* no reply within the capture */
+    if (!found_onset) {
+        /* 1 sample = 1us at this capture's 1MSa/s rate (same aliasing as
+         * nfcb_pcd_probe_timing()), so NFCB_LOCATE_SAMPLES/1000 is the
+         * window length in ms -- no float formatting needed. */
+        NRF_LOG_INFO("locate: no reply found in %dus window (threshold=%d)",
+                     NFCB_LOCATE_SAMPLES, NFCB_LOCATE_THRESHOLD);
+        return false;
+    }
+    NRF_LOG_INFO("locate: onset at %dus", onset);
 
     unsigned window_start = (onset > NFCB_LOCATE_ONSET_MARGIN) ? onset - NFCB_LOCATE_ONSET_MARGIN : 0u;
     if (window_start + decode_samples > NFCB_LOCATE_SAMPLES) {
@@ -776,15 +787,24 @@ bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
     memmove((void *)rx, rx + window_start, decode_samples);
     hf_iq_prepare();
 
+    bool any_crc_error = false;
     for (size_t expected = max_len; expected >= min_len; expected--) {
         unsigned offset;
         bool crc_error = false;
         bool ok = nfcb_decode_iq_checked(rx, decode_samples, expected, out, &offset, &crc_error);
+        if (crc_error) any_crc_error = true;
         if (ok) {
+            NRF_LOG_INFO("locate: decoded %d bytes at offset %d", (int)expected, offset);
             *out_len = expected;
             delay_us(SEND_SETTLE_US);
             return true;
         }
     }
+    /* any_crc_error distinguishes "found a frame-shaped candidate but CRC-B
+     * didn't check out" (bad window alignment, or a genuinely corrupt
+     * reply) from "never even got an SOF match" (onset detected something
+     * that wasn't the T=CL reply at all -- a tag answer other than the
+     * declared payload, or interference). */
+    NRF_LOG_INFO("locate: onset found but no candidate length decoded (crc_error_seen=%d)", any_crc_error);
     return false;
 }

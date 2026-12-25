@@ -89,11 +89,13 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
          * follow-up inside the chaining loop below is a different
          * situation (the card has already started answering) and is not
          * yet covered by this fallback. */
+        NRF_LOG_INFO("14b-4: fast path empty, trying locate fallback");
         if (!nfcb_pcd_exchange_locate(tx, tx_len, NFCB_ATQB_IQ_SAMPLES, 3, NFCB_TCL_MAX_FRAME_BYTES,
                 rx, &rx_len)) {
-            NRF_LOG_INFO("14b-4: apdu exchange failed (no reply / desync)");
+            NRF_LOG_INFO("14b-4: apdu exchange failed (fast path and locate fallback both empty)");
             return false;
         }
+        NRF_LOG_INFO("14b-4: locate fallback recovered the reply");
     }
 
     uint8_t resp_pcb = rx[0];
