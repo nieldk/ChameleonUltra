@@ -488,30 +488,40 @@ bool nfcb_pcd_exchange_cts(const uint8_t *payload, size_t payload_len,
  * decode at each candidate length from max_len down to min_len, accepting
  * the first one whose CRC-B checks out. A wrong candidate length only
  * desyncs the EOF-bit check or the CRC, so false-accepts are not a practical
- * risk at CRC-16 odds. Tries both ASK depths (shallow first) like scan does,
- * since -- unlike ATQB/ATTRIB -- there is no earlier successful exchange in
- * this session to have already learned which depth this card answers to. */
+ * risk at CRC-16 odds.
+ *
+ * ONE transmission, at whatever ASK depth tx_low already holds -- every
+ * caller of this function (nfc_14b_4.c) runs strictly after a successful
+ * nfcb_tcl_select(), which already resolved the card's depth via its own
+ * REQB/WUPB retry and left tx_low set to it (same depth ATTRIB's single
+ * nfcb_pcd_exchange() call then reuses without retrying). An earlier
+ * version of this function retried both depths here too, on the theory
+ * that the depth wasn't known yet -- it was, and retrying meant sending a
+ * SECOND valid command to the card before any reply to the first had a
+ * chance to arrive for a slow-answering card (confirmed on hardware,
+ * 2026-12-25: a GET CHALLENGE exchange showed two back-to-back
+ * transmissions here, then a third from the locate fallback, before the
+ * card's real ~15ms reply window had even elapsed once -- and the locate
+ * capture that followed found nothing at all, not even noise shaped like
+ * a reply, consistent with the card going silent after receiving
+ * overlapping out-of-sequence commands). Removed; see nfc_14b_4.h. */
 bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
         unsigned iq_samples, size_t min_len, size_t max_len,
         uint8_t *out, size_t *out_len) {
     if (min_len < 3 || max_len < min_len) return false;
-    static const uint8_t depths[2] = {RC522_ASK_SHALLOW, RC522_ASK_DEEP};
-    for (unsigned d = 0; d < 2; d++) {
-        tx_low = depths[d];
-        if (!pcd_capture(payload, payload_len, iq_samples)) return false;
-        for (size_t expected = max_len; expected >= min_len; expected--) {
-            unsigned offset;
-            bool crc_error = false;
-            bool ok = nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected,
-                    out, &offset, &crc_error);
+    if (!pcd_capture(payload, payload_len, iq_samples)) return false;
+    for (size_t expected = max_len; expected >= min_len; expected--) {
+        unsigned offset;
+        bool crc_error = false;
+        bool ok = nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected,
+                out, &offset, &crc_error);
 #if NFCB_DEBUG
-            if (ok || expected == min_len) pcd_capture_probe(iq_samples, expected, ok, crc_error);
+        if (ok || expected == min_len) pcd_capture_probe(iq_samples, expected, ok, crc_error);
 #endif
-            if (ok) {
-                *out_len = expected;
-                delay_us(SEND_SETTLE_US);
-                return true;
-            }
+        if (ok) {
+            *out_len = expected;
+            delay_us(SEND_SETTLE_US);
+            return true;
         }
     }
     return false;

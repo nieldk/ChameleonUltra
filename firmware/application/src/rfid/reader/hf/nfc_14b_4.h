@@ -87,6 +87,26 @@
  * incremental demodulator (PM3 as the design reference) is still the
  * eventual answer for that case -- just not needed for GET CHALLENGE as
  * measured so far.
+ *
+ * REDUNDANT RETRANSMISSION WAS THE ACTUAL BUG, not a capture-window size
+ * problem (confirmed on hardware, 2026-12-25, with the log instrumentation
+ * added alongside the locate fallback above): nfcb_pcd_exchange_var() used
+ * to retry at both ASK depths on every call, on the theory that depth was
+ * still unknown at the APDU stage. It isn't -- nfcb_tcl_select()'s own
+ * REQB/WUPB loop already resolves it, and ATTRIB's single nfcb_pcd_exchange()
+ * call already reuses it without retrying. For GET CHALLENGE this meant:
+ * shallow TX (card never received it, depth already known wrong), deep TX
+ * (valid, card starts processing -- this is the command whose real reply
+ * was due ~15ms later), then locate's OWN deep TX only ~6ms after that,
+ * a SECOND valid GET CHALLENGE delivered while the card was still mid-reply
+ * to the first. Three overlapping, out-of-sequence T=CL frames reached the
+ * card within about 20ms; the resulting locate capture found no reply
+ * energy at all anywhere in its 20ms window, consistent with the card
+ * going silent rather than answering either command. Fixed by dropping the
+ * depth retry from nfcb_pcd_exchange_var() -- one transmission per
+ * exchange now, same as ATTRIB and the probe, both of which worked cleanly
+ * on the first try. UNVERIFIED ON HARDWARE as of this note: the diagnosis
+ * is log-backed, not the fix itself.
  */
 #define NFCB_TCL_FSDI 1u
 #define NFCB_TCL_MAX_FRAME_BYTES 26u /* PCB + INF + CRC-B, one block */
