@@ -293,7 +293,11 @@ def _read_ef(cmd, prefix_apdus, file_id):
     n_prefix = len(prefix_apdus)
     try:
         resp = cmd.hf14b_4_reader_apdu(prefix_apdus + [_select_ef(file_id), _read_binary(0, _CHUNK)])
-    except UnexpectedResponseError:
+    except (UnexpectedResponseError, TimeoutError):
+        # TimeoutError is chameleon_com.send_cmd_sync()'s own transport-level
+        # timeout (distinct from UnexpectedResponseError, which only covers a
+        # reply that arrived with an unexpected status) -- a slow/silent
+        # card after select hits this path too, not just a desync.
         return {"found": False, "select_sw": None, "data": None, "truncated": False}
     if resp is None:
         return {"found": False, "select_sw": None, "data": None, "truncated": False}
@@ -328,7 +332,7 @@ def _read_ef(cmd, prefix_apdus, file_id):
     more_apdus = [_read_binary(len(data0) + i * _CHUNK, _CHUNK) for i in range(n_more)]
     try:
         resp2 = cmd.hf14b_4_reader_apdu(prefix_apdus + [_select_ef(file_id)] + more_apdus)
-    except UnexpectedResponseError:
+    except (UnexpectedResponseError, TimeoutError):
         return {"found": True, "select_sw": select_sw, "read_sw": read_sw, "data": data0, "truncated": True}
     if resp2 is None:
         return {"found": True, "select_sw": select_sw, "read_sw": read_sw, "data": data0, "truncated": True}
@@ -491,7 +495,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                     p = self.cmd.hf14b_4_emrtd_pace(
                         kpi, pace_info["oid_bytes"], password_ref,
                         has_param=has_param, param_id=param_id or 0)
-                except UnexpectedResponseError:
+                except (UnexpectedResponseError, TimeoutError):
                     print(f"  {CR}device call failed{C0}")
                     return
                 if p is None:
@@ -533,7 +537,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         k_ifd = os.urandom(16)
         try:
             p = self.cmd.hf14b_4_emrtd_bac(kenc, kmac, rnd_ifd, k_ifd)
-        except UnexpectedResponseError:
+        except (UnexpectedResponseError, TimeoutError):
             print(f"  {CR}device call failed{C0}")
             return
         if p is None:
