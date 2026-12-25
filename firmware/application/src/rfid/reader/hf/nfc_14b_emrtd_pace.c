@@ -329,16 +329,27 @@ static bool ga_step(const char *name, bool more, uint8_t inner_tag,
     if (ilen) memcpy(&data[2], inner, ilen);
     size_t dlen = 2 + ilen;
 
-    uint8_t cmd[5 + sizeof(data)];
+    /* +1 for the trailing Le -- this is a case-4 APDU (Lc, data, AND Le):
+     * every GA step returns data, so Le must be present. Confirmed on
+     * hardware 2026-12-25: omitting Le (case 3, Lc+data only) made the
+     * card answer step 1 with SW=6C14 ("wrong Le, resend with Le=0x14")
+     * instead of the nonce -- ISO 7816-4 case 3 declares no response data
+     * at all, so a card that has data to return must reject it rather
+     * than send it unsolicited. Le=0x00 (wildcard, "up to 256 bytes") is
+     * sent rather than echoing SW2 from a 6Cxx, since the card tells us
+     * the exact expected length up front this way and a single round
+     * trip suffices. */
+    uint8_t cmd[5 + sizeof(data) + 1];
     cmd[0] = more ? 0x10 : 0x00;
     cmd[1] = 0x86; /* EMRTD_INS_GENERAL_AUTHENTICATE */
     cmd[2] = 0x00;
     cmd[3] = 0x00;
     cmd[4] = (uint8_t)dlen;
     memcpy(&cmd[5], data, dlen);
+    cmd[5 + dlen] = 0x00; /* Le */
 
     size_t resp_len = 0;
-    if (!nfcb_tcl_apdu(cmd, 5 + dlen, resp_buf, resp_cap, &resp_len) || resp_len < 2) {
+    if (!nfcb_tcl_apdu(cmd, 5 + dlen + 1, resp_buf, resp_cap, &resp_len) || resp_len < 2) {
         NRF_LOG_INFO("pace: %s transport failed", name);
         return false;
     }
