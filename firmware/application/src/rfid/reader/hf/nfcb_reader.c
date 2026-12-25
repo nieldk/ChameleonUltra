@@ -709,23 +709,33 @@ bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
  * here does. One TX, one capture, one timeslot -- not a retry loop, and
  * not the reverted field-held-reopen pattern.
  *
- * NFCB_LOCATE_SAMPLES=20000 (~20ms) comfortably covers the measured ~15ms
- * onset plus the ~2.3ms reply span seen in that same measurement, with
- * margin; raise it if a real exchange needs more (headroom exists up to
- * the full pool, as nfcb_pcd_probe_timing() uses). NFCB_LOCATE_THRESHOLD=8
- * is set from that same measurement: idle noise read ~1, TX-tail ringing
- * read ~4, the real reply read 15 (saturated) -- 8 sits clear of both
- * without being tuned to any one card's signal strength, so treat it as a
- * reasonable first cut, not a calibrated constant.
+ * NFCB_LOCATE_SAMPLES was 20000 (~20ms) until a clean, complete hardware
+ * capture (2026-12-25) of a full BAC session showed why that was not
+ * enough: SELECT AID (onset ~3.6ms) and GET CHALLENGE (onset ~13.6ms)
+ * both succeeded inside it, but EXTERNAL AUTHENTICATE -- sent moments
+ * later in the SAME session -- got "no reply found in 20000us window":
+ * zero onset anywhere in the capture, not a decode-range miss past onset.
+ * EXTERNAL AUTHENTICATE does real 3DES decrypt+verify+encrypt card-side,
+ * unlike GET CHALLENGE's simpler RNG reply, so needing more than 20ms
+ * end-to-end is the likely explanation -- not yet hardware-confirmed.
+ * Raised to 29000 (~29ms), keeping the total timeslot request (see
+ * raw_xfer_window()'s caller below) at 45000us, the same ceiling
+ * nfcb_pcd_probe_timing() already exercised successfully on this
+ * hardware, rather than extrapolating past it; headroom exists up to
+ * the full pool if 29ms still isn't enough. NFCB_LOCATE_THRESHOLD=8
+ * is set from the earlier GET CHALLENGE timing measurement: idle noise
+ * read ~1, TX-tail ringing read ~4, the real reply read 15 (saturated)
+ * -- 8 sits clear of both without being tuned to any one card's signal
+ * strength, so treat it as a reasonable first cut, not a calibrated
+ * constant.
  *
- * UNVERIFIED ON HARDWARE (this function has not been flashed/run yet):
- * the memmove-then-decode step itself, and whether NFCB_LOCATE_ONSET_MARGIN
- * backs up far enough to not clip the real SOF. The raw-capture technique
- * (timeslot length, DMA timeout override) is the same one
- * nfcb_pcd_probe_timing() already proved minutes earlier on this hardware,
- * just a shorter window.
+ * CONFIRMED ON HARDWARE (2026-12-25): the memmove-then-decode step and
+ * NFCB_LOCATE_ONSET_MARGIN both work as intended -- SELECT AID and GET
+ * CHALLENGE each decoded cleanly (5 and 13 bytes) from a single locate
+ * capture. EXTERNAL AUTHENTICATE's own outcome at the new 29ms window
+ * is the open question this raise is meant to answer, not this path.
  */
-#define NFCB_LOCATE_SAMPLES 20000u
+#define NFCB_LOCATE_SAMPLES 29000u
 #define NFCB_LOCATE_DMA_TIMEOUT_CYCLES (NFCB_LOCATE_SAMPLES * CPU_CYCLES_PER_US * 2u)
 #define NFCB_LOCATE_SCAN_CHUNK 200u   /* ~0.2ms onset-search resolution */
 #define NFCB_LOCATE_THRESHOLD 8       /* see measurement note above */
@@ -754,22 +764,22 @@ bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
     raw_xfer.samples = NFCB_LOCATE_SAMPLES;
     raw_xfer.dma_timeout_cycles = NFCB_LOCATE_DMA_TIMEOUT_CYCLES;
     raw_xfer.ran = false;
-    /* 28000 was sized against GET CHALLENGE/SELECT-length frames (8-15
-     * bytes, ~1-1.6ms TX) -- settle(1ms) + TX + capture(20ms) left ~5.4-
-     * 6ms of slack against that 28ms budget. BAC's EXTERNAL AUTHENTICATE
-     * (nfc_14b_emrtd_bac.c, 2026-12-25) sends a 49-byte frame instead,
-     * ~4.8ms to clock out at 106kbit/s (SOF+10 ETU/byte+EOF, see nfcb_tx()),
-     * which alone eats most of that slack (down to ~2.2ms) and was the
-     * first real hardware sign of a problem (EXTERNAL AUTHENTICATE
-     * desyncing where shorter commands on the same session didn't).
-     * +8000 restores comfortable slack even at NFCB_PCD_FRAME_BYTES's
-     * current 56-byte TX cap (~5.5ms worst case). Not hardware-verified
-     * from here (no toolchain in this environment) -- if EXTERNAL
-     * AUTHENTICATE still desyncs after this, the receive-chaining
-     * reassembly path it also exercises for the first time (its 42-byte
-     * reply needs 2 chained blocks under our FSD=24) is the other
-     * untested-until-now candidate, not this budget. */
-    request_timeslot(36000u, raw_xfer_window);
+    /* 36000 (1ms settle + up to ~5.5ms TX + 20000us capture + ~9.5ms
+     * slack) was enough for SELECT AID and GET CHALLENGE to both succeed,
+     * but a clean hardware capture (2026-12-25) showed EXTERNAL
+     * AUTHENTICATE getting zero onset in that same 20ms capture -- no
+     * reply detected at all, not a decode-range miss. Rather than guess
+     * a new capture length and a new budget independently, kept the
+     * total timeslot request at 45000us: the same single-timeslot
+     * ceiling nfcb_pcd_probe_timing() already exercised successfully on
+     * this hardware (see its own comment above), just reallocating the
+     * difference into NFCB_LOCATE_SAMPLES (20000->29000, see its own
+     * comment) instead of leaving it as unused slack. This grows every
+     * first-exchange capture uniformly, not just EXTERNAL AUTHENTICATE's
+     * -- harmless for SELECT AID/GET CHALLENGE, since start_dma() runs
+     * the fixed sample count regardless of how early the real reply
+     * lands; each exchange just takes ~9ms longer wall-clock. */
+    request_timeslot(45000u, raw_xfer_window);
     if (!raw_xfer.ran || !spi_ok) {
         NRF_LOG_INFO("locate: capture failed (ran=%d spi_ok=%d)", raw_xfer.ran, spi_ok);
         return false;
