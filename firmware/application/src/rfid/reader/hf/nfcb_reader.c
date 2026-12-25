@@ -754,7 +754,22 @@ bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
     raw_xfer.samples = NFCB_LOCATE_SAMPLES;
     raw_xfer.dma_timeout_cycles = NFCB_LOCATE_DMA_TIMEOUT_CYCLES;
     raw_xfer.ran = false;
-    request_timeslot(28000u, raw_xfer_window);
+    /* 28000 was sized against GET CHALLENGE/SELECT-length frames (8-15
+     * bytes, ~1-1.6ms TX) -- settle(1ms) + TX + capture(20ms) left ~5.4-
+     * 6ms of slack against that 28ms budget. BAC's EXTERNAL AUTHENTICATE
+     * (nfc_14b_emrtd_bac.c, 2026-12-25) sends a 49-byte frame instead,
+     * ~4.8ms to clock out at 106kbit/s (SOF+10 ETU/byte+EOF, see nfcb_tx()),
+     * which alone eats most of that slack (down to ~2.2ms) and was the
+     * first real hardware sign of a problem (EXTERNAL AUTHENTICATE
+     * desyncing where shorter commands on the same session didn't).
+     * +8000 restores comfortable slack even at NFCB_PCD_FRAME_BYTES's
+     * current 56-byte TX cap (~5.5ms worst case). Not hardware-verified
+     * from here (no toolchain in this environment) -- if EXTERNAL
+     * AUTHENTICATE still desyncs after this, the receive-chaining
+     * reassembly path it also exercises for the first time (its 42-byte
+     * reply needs 2 chained blocks under our FSD=24) is the other
+     * untested-until-now candidate, not this budget. */
+    request_timeslot(36000u, raw_xfer_window);
     if (!raw_xfer.ran || !spi_ok) {
         NRF_LOG_INFO("locate: capture failed (ran=%d spi_ok=%d)", raw_xfer.ran, spi_ok);
         return false;
