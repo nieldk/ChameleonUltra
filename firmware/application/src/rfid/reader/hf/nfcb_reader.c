@@ -26,6 +26,7 @@
 #include "nrf.h"
 #include "nrf_gpio.h"
 #include "timeslot.h"
+#include "bsp_wdt.h"
 #include <string.h>
 #define NRF_LOG_MODULE_NAME nfcb
 #include "nrf_log.h"
@@ -516,7 +517,11 @@ static bool decode_candidates(unsigned iq_samples, size_t min_len, size_t max_le
  * ~15ms SoftDevice timeslot; 20 extra windows is comfortably past the
  * ~155ms worst case this firmware has actually measured (hf14b scan's own
  * ATQB decode reported FWI=9, FWT~154.6ms, against Niel's passport on
- * 2026-12-25) without the loop being unbounded. */
+ * 2026-12-25) without the loop being unbounded. The loop that spends this
+ * budget (below) must feed the 2s watchdog (sdk_config.h
+ * WDT_CONFIG_RELOAD_VALUE, bsp_wdt.c) on every iteration -- many back-to-
+ * back request_timeslot() calls with no feed between them outran it on
+ * real hardware on first try (MCU reset, USB dropped mid-command). */
 #define NFCB_TCL_LISTEN_RETRIES 20u
 
 /* Variable-length T=CL I-block exchange. The BPSK decoder has to know the
@@ -536,12 +541,19 @@ bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
     static const uint8_t depths[2] = {RC522_ASK_SHALLOW, RC522_ASK_DEEP};
     for (unsigned d = 0; d < 2; d++) {
         tx_low = depths[d];
+        bsp_wdt_feed(); /* see NFCB_TCL_LISTEN_RETRIES: many back-to-back
+                          * request_timeslot() calls below with no feed
+                          * between them can outrun the 2s WDT (sdk_config.h
+                          * WDT_CONFIG_RELOAD_VALUE) on its own, same class
+                          * of loop as timeslot.c/lf_hitag2_data.c already
+                          * feed for. */
         if (!pcd_capture(payload, payload_len, iq_samples)) return false;
         if (decode_candidates(iq_samples, min_len, max_len, out, out_len)) {
             delay_us(SEND_SETTLE_US);
             return true;
         }
         for (unsigned attempt = 0; attempt < NFCB_TCL_LISTEN_RETRIES; attempt++) {
+            bsp_wdt_feed();
             if (!pcd_listen(iq_samples)) break; /* SPI dropped -- try the next depth */
             if (decode_candidates(iq_samples, min_len, max_len, out, out_len)) {
                 delay_us(SEND_SETTLE_US);
