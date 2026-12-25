@@ -984,6 +984,45 @@ class HF14B4Apdu(ReaderRequiredUnit):
             print(f"{CR}stopped after {len(resp['responses'])} of {len(apdus)} APDUs{C0}")
 
 
+@hf_14b.command("probe")
+class HF14B4ProbeTiming(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "One-shot hardware timing probe: select, send one APDU, then "
+            "capture ~37ms raw (no decode) in a single firmware call and "
+            "print where (if at all) a reply's signal shows up, bucketed "
+            "over time. Answers 'does this card actually need anywhere "
+            "near its declared FWT, or much less' without a scope -- e.g. "
+            "to see how long an ePassport actually takes to answer GET "
+            "CHALLENGE. Not a normal exchange: no CRC/bit-level decode, "
+            "just a peak-to-peak amplitude sweep."
+        )
+        parser.add_argument("apdu",
+                             help="one APDU as hex, e.g. 0084000008")
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        try:
+            apdu = bytes.fromhex(args.apdu)
+        except ValueError:
+            print("APDU must be hex bytes")
+            return
+        resp = self.cmd.hf14b_4_probe_timing(apdu)
+        if resp is None:
+            print("ISO14443-4 Type B tag not found (or the probe capture itself failed)")
+            return
+        print(f"ATQB      {resp['atqb'].hex().upper()}")
+        chunk_ms = resp['chunk_us'] / 1000.0
+        print(f"{len(resp['chunks'])} chunks x {chunk_ms:.3f}ms after TX "
+              f"(~{len(resp['chunks']) * chunk_ms:.1f}ms captured):")
+        for i, amp in enumerate(resp['chunks']):
+            bar = "#" * min(amp, 32)
+            print(f"  {i * chunk_ms:6.2f}ms  {amp:2d}  {bar}")
+        print(f"{CR}idle noise floor is whatever most chunks read; a reply shows "
+              f"as a clear jump above that, starting at its first high chunk{C0}")
+
+
 def _scan_14b(cmd):
     resp = cmd.hf14b_scan()
     if resp is not None:

@@ -795,6 +795,70 @@ static data_frame_tx_t *cmd_processor_hf14b_4_reader_apdu(uint16_t cmd, uint16_t
     nfcb_close();
     return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
 }
+
+/**
+ * One-shot hardware timing probe for a single Type B T=CL APDU -- see the
+ * big comment above nfcb_pcd_probe_timing() (nfcb_reader.c) for what this
+ * actually does and the two hardware limits it works around (NOT the same
+ * mechanism as cmd_processor_hf14b_4_reader_apdu(); does not loop timeslots,
+ * so it does not touch the field-held-reopen bug that command's listen-
+ * retry attempt hit and had reverted -- see nfc_14b_4.h's note on that).
+ * Exploratory/test command only: answers "does this card need anywhere
+ * near its declared FWT, or does it answer much sooner" without a scope.
+ *
+ * payload: apdu_len(1) apdu(apdu_len bytes) -- one APDU, sent as the first
+ *   I-block of the session (PCB fixed at 0x02: nfcb_tcl_select() always
+ *   resets the block-number state this probe would otherwise share with
+ *   nfcb_tcl_apdu(), and this command never calls that function).
+ *
+ * response: atqb_len(1) atqb(14) chunk_us(2 LE) chunks(NFCB_PROBE_CHUNKS
+ *   bytes, each chunk's peak-to-peak I/Q swing -- an idle chunk reads much
+ *   lower than one containing a reply's subcarrier). chunk index * chunk_us
+ *   is that chunk's start time after the probe's own TX.
+ *
+ * Returns STATUS_HF_TAG_NO if no card / not ISO14443-4; STATUS_PAR_ERR for
+ * a malformed payload; STATUS_HF_ERR_STAT if the probe capture itself
+ * failed (timeslot/SPI trouble, not a card-side timeout -- a timeout shows
+ * up as all-quiet chunks with STATUS_HF_TAG_OK, which is a real result).
+ */
+static data_frame_tx_t *cmd_processor_hf14b_4_probe_timing(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length < 1) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    uint8_t apdu_len = data[0];
+    if ((uint16_t)(1 + apdu_len) > length || apdu_len > NFCB_TCL_MAX_APDU_BYTES - 1u) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    uint8_t atqb[14];
+    uint8_t atqb_len = 0;
+    status = nfcb_tcl_select(atqb, &atqb_len);
+    if (status != STATUS_HF_TAG_OK) {
+        nfcb_close();
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+
+    uint8_t tx[1 + NFCB_TCL_MAX_APDU_BYTES];
+    tx[0] = 0x02; /* first I-block right after select: block number 0 */
+    memcpy(&tx[1], &data[1], apdu_len);
+
+    uint8_t chunks[NFCB_PROBE_CHUNKS];
+    unsigned chunk_us = 0;
+    bool ok = nfcb_pcd_probe_timing(tx, 1 + apdu_len, chunks, &chunk_us);
+    nfcb_close();
+    if (!ok) {
+        return data_frame_make(cmd, STATUS_HF_ERR_STAT, 0, NULL);
+    }
+
+    uint8_t *const out = m_reply;
+    uint16_t out_len = 0;
+    out[out_len++] = atqb_len;
+    memcpy(&out[out_len], atqb, atqb_len);
+    out_len += atqb_len;
+    out[out_len++] = (uint8_t)(chunk_us & 0xFF);
+    out[out_len++] = (uint8_t)((chunk_us >> 8) & 0xFF);
+    memcpy(&out[out_len], chunks, sizeof(chunks));
+    out_len += sizeof(chunks);
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
+}
 #endif
 
 /*
@@ -5526,6 +5590,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_ST25TB_SCAN,                  before_reader_run,           cmd_processor_st25tb_scan,                   NULL                   },
     {    DATA_CMD_HF14B_CTS_DUMP,               before_reader_run,           cmd_processor_hf14b_cts_dump,                NULL                   },
     {    DATA_CMD_HF14B_4_READER_APDU,          before_reader_run,           cmd_processor_hf14b_4_reader_apdu,           NULL                   },
+    {    DATA_CMD_HF14B_4_PROBE_TIMING,         before_reader_run,           cmd_processor_hf14b_4_probe_timing,          NULL                   },
 #endif
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },

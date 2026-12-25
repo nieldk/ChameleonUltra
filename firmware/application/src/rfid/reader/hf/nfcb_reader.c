@@ -173,9 +173,16 @@ static void start_dma(unsigned count) {
 
 static uint32_t dma_started_at;
 
-static void end_dma(void) {
+/* timeout_cycles is how long to wait for EVENTS_END before giving up on the
+ * transfer as stalled (spi_ok=false) -- normal callers use the fixed
+ * NFCB_DMA_TIMEOUT_CYCLES (end_dma(), ~10ms: any real capture this driver
+ * normally does is far under that, so it only ever fires on a genuinely
+ * wedged SPI bus). nfcb_pcd_probe_timing() is the one caller that passes a
+ * larger value, because its capture is deliberately far longer than
+ * anything else here. */
+static void end_dma_timeout(uint32_t timeout_cycles) {
     while (!NRF_SPIM0->EVENTS_END) {
-        if (DWT->CYCCNT - dma_started_at > NFCB_DMA_TIMEOUT_CYCLES) {
+        if (DWT->CYCCNT - dma_started_at > timeout_cycles) {
             spi_ok = false;
             break;
         }
@@ -190,6 +197,10 @@ static void end_dma(void) {
     nrf_gpio_pin_set(HF_SPI_SELECT);
     NRF_SPIM0->ENABLE = 0;
     NRF_SPI0->ENABLE = SPI_ENABLE_ENABLE_Enabled;
+}
+
+static void end_dma(void) {
+    end_dma_timeout(NFCB_DMA_TIMEOUT_CYCLES);
 }
 
 static void sample_dma(unsigned count) {
@@ -543,4 +554,100 @@ uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len, uint8_t *out_attr
     nfcb_close();
     if (status == STATUS_HF_TAG_OK) *out_len = NFCB_ATQB_BYTES;
     return status;
+}
+
+/* ---------------------------------------------------------------------
+ * One-shot hardware timing probe. NOT part of any normal exchange path --
+ * does not touch nfcb_pcd_exchange()/_var()/_cts() or their field-held
+ * repeat pattern (see nfc_14b_4.h's note on why that pattern was reverted).
+ * Built to answer one question without needing a scope: how long does a
+ * slow-to-answer command (e.g. ePassport GET CHALLENGE) actually take on
+ * real hardware, versus the ~154.6ms worst case its ATQB/FWI declares.
+ *
+ * TX the CRC-B-framed payload once, then capture as much of the shared
+ * pool as will fit as RAW bytes -- bypassing hf_iq_prepare()'s integral-
+ * array carve-out entirely, since nothing here decodes bits, only measures
+ * when a reply's subcarrier energy first appears. That raises the capture
+ * from ~7167 samples (~7.2ms, the decode path's RAM ceiling) to the whole
+ * pool, ~36863 samples (~36.9ms) -- one single timeslot, one single DMA
+ * transfer, not a retry loop.
+ *
+ * Two things had to be worked around to get even that far, both discovered
+ * on this specific hardware while building this probe, not assumed:
+ *   - NFCB_DMA_TIMEOUT_CYCLES (end_dma()) aborts any DMA transfer past
+ *     ~10ms as presumed-stalled; a ~37ms capture needs its own longer
+ *     timeout, scoped to this call only (end_dma_timeout()).
+ *   - request_timeslot() here asks for ~45ms in ONE call. The longest
+ *     single timeslot this firmware has hardware-proven safe before this
+ *     is ~25ms (NFCB_ATQB_IQ_SAMPLES's 7167-sample ATQB capture). Whether
+ *     a ~45ms single slot is itself safe for BLE coexistence is NOT
+ *     verified from here -- it is a different risk than the reverted
+ *     back-to-back-reopen bug (this is one slot, not many), but still an
+ *     extrapolation past anything proven on this hardware. Treat a first
+ *     run of this probe with the same caution as any first hardware test.
+ *
+ * out_chunks[NFCB_PROBE_CHUNKS] gets each chunk's peak-to-peak I/Q swing
+ * (0-7ish; idle noise floor vs. a real reply's swing is visibly different
+ * in practice -- same metric pcd_capture_probe() already uses for this).
+ * *out_chunk_us gets each chunk's duration in microseconds (samples are
+ * 1 MSa/s, so this is just chunk_samples), so chunk index * *out_chunk_us
+ * is that chunk's start time relative to the end of TX. Returns false only
+ * if the timeslot never ran or the SPI bus dropped out -- a false reading
+ * everywhere in out_chunks (no swing at all) is a valid, meaningful result
+ * (no reply within the capture), not a failure.
+ */
+#define NFCB_TIMING_PROBE_SAMPLES ((unsigned)sizeof(psk_shared_pwm_vals) - 1u)
+/* NFCB_PROBE_CHUNKS is declared in nfcb_reader.h (the caller needs it too,
+ * to size out_chunks). */
+#define NFCB_PROBE_DMA_TIMEOUT_CYCLES (NFCB_TIMING_PROBE_SAMPLES * CPU_CYCLES_PER_US * 2u)
+
+static struct {
+    const uint8_t *frame;
+    size_t length;
+    bool ran;
+} probe_xfer;
+
+static void probe_xfer_window(void) {
+    prepare_receive();
+    delay_us(FRONTEND_SETTLE_US);
+    if (!spi_ok) return;
+    nfcb_tx(probe_xfer.frame, probe_xfer.length);
+    dma_started_at = DWT->CYCCNT;
+    start_dma(NFCB_TIMING_PROBE_SAMPLES);
+    end_dma_timeout(NFCB_PROBE_DMA_TIMEOUT_CYCLES);
+    probe_xfer.ran = true;
+}
+
+bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
+        uint8_t *out_chunks, unsigned *out_chunk_us) {
+    static uint8_t frame[NFCB_PCD_FRAME_BYTES];
+    if (payload_len + 2u > sizeof(frame)) return false;
+    memcpy(frame, payload, payload_len);
+    uint16_t crc = nfcb_crc_b(frame, payload_len);
+    frame[payload_len] = (uint8_t)crc;
+    frame[payload_len + 1] = (uint8_t)(crc >> 8);
+    probe_xfer.frame = frame;
+    probe_xfer.length = payload_len + 2u;
+    probe_xfer.ran = false;
+    request_timeslot(45000u, probe_xfer_window);
+    if (!probe_xfer.ran || !spi_ok) return false;
+
+    unsigned chunk_samples = NFCB_TIMING_PROBE_SAMPLES / NFCB_PROBE_CHUNKS;
+    const uint8_t *rx = nfcb_samples() + 1;
+    for (unsigned c = 0; c < NFCB_PROBE_CHUNKS; c++) {
+        int imin = 7, imax = -8, qmin = 7, qmax = -8;
+        for (unsigned n = 0; n < chunk_samples; n++) {
+            unsigned sample = rx[c * chunk_samples + n];
+            int i = (int8_t)sample >> 4;
+            int q = (int)((sample & 15u) ^ 8u) - 8;
+            if (i < imin) imin = i;
+            if (i > imax) imax = i;
+            if (q < qmin) qmin = q;
+            if (q > qmax) qmax = q;
+        }
+        int ipp = imax - imin, qpp = qmax - qmin;
+        out_chunks[c] = (uint8_t)(ipp > qpp ? ipp : qpp);
+    }
+    *out_chunk_us = chunk_samples; /* 1 MSa/s: 1 sample == 1us */
+    return true;
 }

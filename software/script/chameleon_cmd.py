@@ -359,6 +359,40 @@ class ChameleonCMD:
             resp.parsed = {'atqb': atqb, 'responses': responses}
         return resp
 
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO, Status.HF_ERR_STAT])
+    def hf14b_4_probe_timing(self, apdu):
+        """
+        One-shot hardware timing probe: select, send one APDU, then capture
+        ~37ms raw (no decode) in a single timeslot and report where (if at
+        all) a reply's subcarrier energy shows up, chunked over time. Built
+        to answer "how long does this card actually take to answer" without
+        a scope -- see nfcb_pcd_probe_timing() (firmware's nfcb_reader.c)
+        for the two hardware limits (DMA timeout, single-timeslot length)
+        this works around, and why it does NOT loop timeslots the way the
+        reverted hf14b_4_reader_apdu retry mechanism did.
+
+        :param apdu: one raw APDU (no PCB wrapping needed)
+        :return: response.parsed = {'atqb': bytes, 'chunk_us': int,
+                 'chunks': list[int]} -- chunks[i] is chunk i's peak-to-peak
+                 I/Q swing (0-7ish; idle noise vs. a real reply is visibly
+                 different), chunk i starts at i * chunk_us microseconds
+                 after this probe's own TX. HF_TAG_NO: no card / not
+                 ISO14443-4. HF_ERR_STAT: the probe capture itself failed
+                 (timeslot/SPI trouble), not a card-side timeout.
+        """
+        apdu = bytes(apdu)
+        payload = bytes([len(apdu)]) + apdu
+        resp = self.device.send_cmd_sync(Command.HF14B_4_PROBE_TIMING, payload, timeout=10)
+        if resp.status == Status.HF_TAG_OK and len(resp.data) >= 14 + 3:
+            atqblen = resp.data[0]
+            atqb = bytes(resp.data[1:1 + atqblen])
+            offset = 1 + atqblen
+            chunk_us = resp.data[offset] | (resp.data[offset + 1] << 8)
+            offset += 2
+            chunks = list(resp.data[offset:])
+            resp.parsed = {'atqb': atqb, 'chunk_us': chunk_us, 'chunks': chunks}
+        return resp
+
     def mf1_detect_support(self):
         """
         Detect whether it is mifare classic tag.

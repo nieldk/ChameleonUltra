@@ -64,3 +64,15 @@ bool nfcb_pcd_exchange_cts(const uint8_t *payload, size_t payload_len,
 bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
         unsigned iq_samples, size_t min_len, size_t max_len,
         uint8_t *out, size_t *out_len);
+
+/* One-shot hardware timing probe (NOT a normal exchange -- see the big
+ * comment above its definition in nfcb_reader.c for what it does and the
+ * two hardware limits it works around). TX payload+CRC-B once, capture
+ * ~36.9ms raw (NFCB_TIMING_PROBE_SAMPLES) in one timeslot, chunk it into
+ * NFCB_PROBE_CHUNKS pieces of *out_chunk_us each and report each chunk's
+ * peak-to-peak I/Q swing in out_chunks (caller allocates NFCB_PROBE_CHUNKS
+ * bytes). Returns false only on timeslot/SPI failure; all-quiet chunks is a
+ * valid result (no reply within the capture), not a failure. */
+#define NFCB_PROBE_CHUNKS 64u
+bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
+        uint8_t *out_chunks, unsigned *out_chunk_us);
