@@ -27,15 +27,21 @@
  * (NFCB_TCL_IQ_SAMPLES=6000) sits well under the ~7167-sample window
  * nfcb_reader.c's ATQB path already proved on hardware (same shared PSK PWM
  * pool, same layout -- see nfcb_open()/hf_iq_prepare() -- so 6000 is safe by
- * construction, just a smaller slice of the same buffer), leaving roughly
- * 2.7ms of search slack beyond a 26-byte frame's own ~2.5ms span for FDT
- * jitter. UNVERIFIED ON HARDWARE: a passport fresh out of ATTRIB may answer
- * with more timing jitter than this budget assumes. If real exchanges come
- * back STATUS_HF_TAG_NO where a scope/trace shows the card did reply, raise
- * NFCB_TCL_IQ_SAMPLES first (headroom exists up to ~7167) before shrinking
- * FSDI further; if an EXCHANGE legitimately times out because the card is
- * still thinking, that is what WTX (S(WTX), handled in nfcb_tcl_apdu()) is
- * for -- raising the capture window does not help that case.
+ * construction, just a smaller slice of the same buffer).
+ *
+ * FWT, confirmed against real hardware: `hf 14b scan` against Niel's
+ * passport (2026-12-25) read back FWI=9, i.e. the card may legitimately take
+ * up to ~154.6ms to answer -- far more than one 6000-sample (~6ms) DMA
+ * capture can span in this shared RAM. Rather than sizing the window to the
+ * worst case (impossible here -- 154ms of samples does not fit the pool),
+ * nfcb_pcd_exchange_var() re-arms RX and keeps LISTENING, without
+ * resending, for up to NFCB_TCL_LISTEN_RETRIES more windows after the first
+ * one decodes nothing (see that constant in nfcb_reader.c). On real
+ * hardware: SELECT answered inside the first window every time; GET
+ * CHALLENGE did not answer inside the first window either try, which is
+ * the retry loop's reason to exist, not a sign FSDI/NFCB_TCL_IQ_SAMPLES are
+ * wrong -- those still only need to cover one block's own span plus modest
+ * FDT jitter, not the full FWT.
  *
  * OUTGOING (reader-to-card) CHAINING IS NOT IMPLEMENTED: a command APDU
  * longer than NFCB_TCL_MAX_APDU_BYTES is rejected outright. That is enough
