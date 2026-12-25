@@ -55,17 +55,38 @@
  * same reset: the device dropped off USB entirely, worse the longer the
  * loop ran. Reverted.
  *
- * PM3's armsrc/iso14443b.c (Get14443bAnswerFromTag) handles this correctly:
- * one continuous circular-DMA acquisition, timed against elapsed ticks vs
- * the FWT, with samples demodulated INCREMENTALLY as they arrive
- * (Handle14443bSamplesFromTag, O(1) state per sample) -- never store-then-
- * decode. That is the actual fix, not more retries. It cannot be ported
- * directly: nfcb_decode.c is a batch decoder needing ~5 bytes of scratch
- * per sample (the pool math above, 5*(N+1)+800 <= 36864), so one capture
- * spanning 150ms at 1MSa/s would need ~750KB, not the 36KB pool available.
- * A real fix needs an incremental Type-B BPSK demodulator (O(1) state, PM3
- * as the design reference) running inside one held timeslot, replacing
- * nfcb_decode.c's batch approach for this path -- not yet done.
+ * PM3's armsrc/iso14443b.c (Get14443bAnswerFromTag) handles this correctly
+ * in general: one continuous circular-DMA acquisition, timed against
+ * elapsed ticks vs the FWT, with samples demodulated INCREMENTALLY as they
+ * arrive (Handle14443bSamplesFromTag, O(1) state per sample) -- never
+ * store-then-decode. That full approach cannot be ported directly here:
+ * nfcb_decode.c is a batch decoder needing ~5 bytes of scratch per sample
+ * (the pool math above, 5*(N+1)+800 <= 36864), so one capture spanning the
+ * full ~154.6ms worst case at 1MSa/s would need ~750KB, not the 36KB pool
+ * available.
+ *
+ * A real measurement changed what's actually needed, though:
+ * nfcb_pcd_probe_timing() (one-shot ~37ms raw amplitude sweep, no decode,
+ * added to answer this without a scope) found GET CHALLENGE answering
+ * around 15ms after TX against Niel's passport (2026-12-25), nowhere near
+ * the 154.6ms worst case -- just past the ~7ms the batch decoder's RAM
+ * budget allows in one window. That gap is coverable without the full
+ * incremental rewrite: nfcb_pcd_exchange_locate() captures a longer
+ * raw-only window (cheap, 1 byte/sample, same trick as the probe), scans
+ * it coarsely by amplitude for where reply energy starts, then shifts just
+ * the needed ~7167-sample slice down to the pool's start and decodes it
+ * with the SAME unmodified nfcb_decode_iq_checked() every other exchange
+ * here uses. nfcb_tcl_apdu() tries this as a fallback after
+ * nfcb_pcd_exchange_var()'s fast path comes back empty. One TX, one
+ * capture, one timeslot -- not the reverted retry pattern.
+ *
+ * This still has a ceiling: a reply arriving past NFCB_LOCATE_SAMPLES
+ * (~20ms, nfcb_reader.c) is still missed, and WTX is the correct tool for
+ * a card that is still thinking rather than this fallback. If a real card
+ * needs noticeably more than ~20ms without sending WTX, the full
+ * incremental demodulator (PM3 as the design reference) is still the
+ * eventual answer for that case -- just not needed for GET CHALLENGE as
+ * measured so far.
  */
 #define NFCB_TCL_FSDI 1u
 #define NFCB_TCL_MAX_FRAME_BYTES 26u /* PCB + INF + CRC-B, one block */

@@ -79,8 +79,21 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
     size_t rx_len = 0;
     if (!nfcb_pcd_exchange_var(tx, tx_len, NFCB_TCL_IQ_SAMPLES, 3, NFCB_TCL_MAX_FRAME_BYTES,
             rx, &rx_len)) {
-        NRF_LOG_INFO("14b-4: apdu exchange failed (no reply / desync)");
-        return false;
+        /* The ~7ms decode-capable window just missed it outright, OR the
+         * card is one of the slower-to-answer kind (confirmed on hardware,
+         * 2026-12-25: an ePassport's GET CHALLENGE answers around 15ms,
+         * not within 7ms, but nowhere near the ~154.6ms worst case its own
+         * FWI declares). Fall back to locate-then-decode over a longer raw
+         * window before giving up -- one extra timeslot, not a retry loop.
+         * Only tried on the command's own first exchange: a WTX/R(ACK)
+         * follow-up inside the chaining loop below is a different
+         * situation (the card has already started answering) and is not
+         * yet covered by this fallback. */
+        if (!nfcb_pcd_exchange_locate(tx, tx_len, NFCB_ATQB_IQ_SAMPLES, 3, NFCB_TCL_MAX_FRAME_BYTES,
+                rx, &rx_len)) {
+            NRF_LOG_INFO("14b-4: apdu exchange failed (no reply / desync)");
+            return false;
+        }
     }
 
     uint8_t resp_pcb = rx[0];

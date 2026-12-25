@@ -76,3 +76,20 @@ bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
 #define NFCB_PROBE_CHUNKS 64u
 bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
         uint8_t *out_chunks, unsigned *out_chunk_us);
+
+/* Locate-then-decode: for an I-block reply that answers well after
+ * nfcb_pcd_exchange_var()'s ~7ms decode-capable window, but far under the
+ * card's declared worst-case FWT (built from a real measurement -- see the
+ * big comment above its definition in nfcb_reader.c). Captures a longer
+ * raw-only window in one timeslot (not a retry loop), coarsely scans it
+ * for where reply energy first appears, then shifts the needed slice down
+ * to the pool's start and decodes it with the SAME nfcb_decode_iq_checked()
+ * every other exchange here uses -- nothing about the decoder itself
+ * changes. decode_samples is the raw capture window handed to the decoder
+ * (thousands of samples, e.g. NFCB_ATQB_IQ_SAMPLES -- same role as
+ * nfcb_pcd_exchange_var()'s iq_samples), NOT the decoded frame's byte
+ * length; min_len/max_len is that length's search range, same as
+ * nfcb_pcd_exchange_var(). UNVERIFIED ON HARDWARE as of writing. */
+bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
+        unsigned decode_samples, size_t min_len, size_t max_len,
+        uint8_t *out, size_t *out_len);
