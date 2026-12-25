@@ -32,7 +32,6 @@ from cli_core import (
     CR,
     CY,
     ReaderRequiredUnit,
-    Status,
     UnexpectedResponseError,
     hf_14b_emrtd,
 )
@@ -407,15 +406,14 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         rnd_ifd = os.urandom(8)
         k_ifd = os.urandom(16)
         try:
-            resp = self.cmd.hf14b_4_emrtd_bac(kenc, kmac, rnd_ifd, k_ifd)
+            p = self.cmd.hf14b_4_emrtd_bac(kenc, kmac, rnd_ifd, k_ifd)
         except UnexpectedResponseError:
             print(f"  {CR}device call failed{C0}")
             return
-        if resp is None or resp.status != Status.HF_TAG_OK:
+        if p is None:
             print(f"  {CR}tag lost since the probe above -- retry{C0}")
             return
 
-        p = resp.parsed
         result = p["result"]
         if result != 7:
             sw_by_result = {1: p["select_aid_sw"], 3: p["get_challenge_sw"], 5: p["ext_auth_sw"]}
