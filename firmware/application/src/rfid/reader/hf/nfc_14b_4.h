@@ -196,3 +196,11 @@ uint16_t nfcb_tcl_select(uint8_t *out_atqb, uint8_t *out_atqb_len);
  * reset by nfcb_tcl_select()) exactly like m_rdr/blk in the Type A path. */
 bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
         uint8_t *out, size_t out_cap, size_t *out_len);
+
+/* Returns the PCB byte nfcb_tcl_apdu() would use for the next I-block in
+ * the current session, without sending anything or changing state -- for
+ * a caller that needs to build its own raw I-block by hand (bypassing
+ * nfcb_tcl_apdu()'s decode-capable exchange) as a later command in a
+ * session where an earlier command already ran normally, e.g. a raw
+ * timing probe for one specific APDU after an unrelated setup APDU. */
+uint8_t nfcb_tcl_next_pcb(void);

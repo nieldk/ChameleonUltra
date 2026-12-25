@@ -587,3 +587,78 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         print(f"  SSC:   {ssc.hex().upper()}")
         print(f"  {CY}(session keys only -- secure messaging to actually "
               f"read DG1/etc with them is not implemented yet){C0}")
+
+
+@hf_14b_emrtd.command("pace_probe_ga1")
+class HF14BEmrtdPaceProbeGa1(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Diagnostic only, not real PACE: read EF.CardAccess for its "
+            "PACEInfo, run MSE:Set AT normally, then raw-probe (~37ms "
+            "amplitude sweep, no decode -- same mechanism as `hf 14b "
+            "probe`) General Authenticate step 1's reply instead of the "
+            "usual decode-capable exchange and its ~29ms window. No "
+            "password needed: MSE:Set AT only needs to know which password "
+            "type the card should expect, not its value -- this never "
+            "derives keys or decrypts anything. Built 2026-12-25 after GA "
+            "step 1 reproducibly got no reply at all right after a "
+            "correctly-answered MSE:Set AT, to measure its real timing "
+            "instead of guessing whether the capture window is too short."
+        )
+        parser.add_argument(
+            "-p", "--password-ref", type=int, choices=[1, 2], default=1,
+            help="which password type MSE:Set AT should declare: 1=MRZ "
+                 "(default), 2=CAN -- ICAO 9303-11 Table 7",
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        pace = _read_ef(self.cmd, [], EF_CARDACCESS)
+        if not pace["found"]:
+            print("ISO14443-4 Type B tag not found (or not ISO14443-4)")
+            return
+        if pace["select_sw"] != b"\x90\x00" or not pace["data"]:
+            sw = (pace["select_sw"] or b"").hex().upper()
+            print(f"{CR}EF.CardAccess not readable (SW={sw}) -- can't get PACEInfo{C0}")
+            return
+
+        infos = _parse_security_infos(pace["data"])
+        pace_info = next((i for i in infos if i["protocol"] == "PACE"), None) if infos else None
+        if pace_info is None:
+            print(f"{CR}no PACEInfo in EF.CardAccess -- this document doesn't offer PACE{C0}")
+            return
+
+        param_id = pace_info["param_id"]
+        if param_id is not None and param_id != _PACE_NIST_P256_PARAM_ID:
+            print(f"{CR}PACEInfo uses parameterId {param_id}, not NIST P-256 "
+                  f"({_PACE_NIST_P256_PARAM_ID}) -- only that curve is implemented{C0}")
+            return
+        has_param = param_id is not None
+
+        try:
+            p = self.cmd.hf14b_4_emrtd_pace_probe_ga1(
+                pace_info["oid_bytes"], args.password_ref,
+                has_param=has_param, param_id=param_id or 0)
+        except (UnexpectedResponseError, TimeoutError):
+            print(f"{CR}device call failed{C0}")
+            return
+        if p is None:
+            print(f"{CR}tag lost since the EF.CardAccess probe, or the probe "
+                  f"capture itself failed -- retry{C0}")
+            return
+
+        print(f"ATQB            {p['atqb'].hex().upper()}")
+        print(f"MSE:Set AT  SW  {p['mse_set_at_sw'].hex().upper()}")
+        if not p["probe_ran"]:
+            print(f"{CR}MSE:Set AT didn't succeed -- GA step 1 was never attempted{C0}")
+            return
+
+        chunk_ms = p['chunk_us'] / 1000.0
+        print(f"GA step 1: {len(p['chunks'])} chunks x {chunk_ms:.3f}ms after TX "
+              f"(~{len(p['chunks']) * chunk_ms:.1f}ms captured):")
+        for i, amp in enumerate(p['chunks']):
+            bar = "#" * min(amp, 32)
+            print(f"  {i * chunk_ms:6.2f}ms  {amp:2d}  {bar}")
+        print(f"{CR}idle noise floor is whatever most chunks read; a reply shows "
+              f"as a clear jump above that, starting at its first high chunk{C0}")

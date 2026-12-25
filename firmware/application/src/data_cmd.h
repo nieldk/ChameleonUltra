@@ -134,6 +134,7 @@
 #define DATA_CMD_HF14B_4_PROBE_TIMING            (2028)  /* select + one-shot ~37ms raw timing probe for one APDU; see nfcb_pcd_probe_timing() */
 #define DATA_CMD_HF14B_4_EMRTD_BAC               (2029)  /* select + SELECT AID/GET CHALLENGE/EXTERNAL AUTHENTICATE, one firmware call; see nfc_14b_emrtd_bac.h */
 #define DATA_CMD_HF14B_4_EMRTD_PACE              (2030)  /* select + MSE:Set AT/General Authenticate 1-4, one firmware call; see nfc_14b_emrtd_pace.h */
+#define DATA_CMD_HF14B_4_EMRTD_PACE_PROBE_GA1    (2031)  /* diagnostic: select + MSE:Set AT + raw timing probe for GA step 1; see nfcb_emrtd_pace_probe_ga1() */
 
 #define DATA_CMD_HF14A_SET_FIELD_ON             (2100)
 #define DATA_CMD_HF14A_SET_FIELD_OFF            (2101)

@@ -924,6 +924,80 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t 
 }
 
 /**
+ * Diagnostic only, not part of the normal PACE flow -- see
+ * nfcb_emrtd_pace_probe_ga1()'s own doc comment (nfc_14b_emrtd_pace.h) for
+ * why this exists: GA step 1 reproducibly got no reply at all on hardware
+ * right after a correctly-answered MSE:Set AT (2026-12-25), and this
+ * measures its real timing with a raw amplitude sweep instead of guessing
+ * at the capture window's size. Same payload/response shape as
+ * hf14b_4_emrtd_pace minus kpi (not needed -- this never decrypts
+ * anything) and hf14b_4_probe_timing minus the caller-supplied APDU (GA
+ * step 1's bytes are fixed and built in firmware).
+ *
+ * payload: password_ref(1) has_param(1) param_id(1) oid_len(1) oid(oid_len)
+ *
+ * response: atqb_len(1) atqb(atqb_len) mse_set_at_ok(1) mse_set_at_sw(2)
+ *   chunk_us(2 LE) chunks(NFCB_PROBE_CHUNKS). mse_set_at_ok==0 means GA
+ *   step 1 was never attempted (chunk_us/chunks are zero); check
+ *   mse_set_at_sw for why.
+ *
+ * Returns STATUS_HF_TAG_NO if select itself failed; STATUS_PAR_ERR for a
+ * short or malformed payload; STATUS_HF_ERR_STAT if the probe capture
+ * itself failed (timeslot/SPI trouble, not a card-side timeout -- a
+ * timeout is all-quiet chunks with this returning STATUS_HF_TAG_OK).
+ */
+static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace_probe_ga1(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length < 1 + 1 + 1 + 1) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    uint8_t password_ref = data[0];
+    bool has_param = data[1] != 0;
+    uint8_t param_id = data[2];
+    uint8_t oid_len = data[3];
+    if (oid_len > 20 || (uint16_t)(4 + oid_len) > length) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    const uint8_t *oid = &data[4];
+
+    uint8_t atqb[14];
+    uint8_t atqb_len = 0;
+    status = nfcb_tcl_select(atqb, &atqb_len);
+    if (status != STATUS_HF_TAG_OK) {
+        nfcb_close();
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+
+    uint8_t mse_sw[2] = {0, 0};
+    uint8_t chunks[NFCB_PROBE_CHUNKS];
+    memset(chunks, 0, sizeof(chunks));
+    unsigned chunk_us = 0;
+    bool fn_ok = nfcb_emrtd_pace_probe_ga1(oid, oid_len, password_ref, has_param, param_id,
+            mse_sw, chunks, &chunk_us);
+    nfcb_close();
+
+    /* nfcb_emrtd_pace_probe_ga1() returns false for two different reasons
+     * that need different status codes here: MSE:Set AT itself failing
+     * (a normal, reportable outcome -- mse_sw won't be 9000) vs. the raw
+     * probe capture failing after MSE:Set AT succeeded (a firmware/SPI
+     * fault, mse_sw==9000 but fn_ok still false). */
+    bool mse_set_at_ok = (mse_sw[0] == 0x90 && mse_sw[1] == 0x00);
+    if (fn_ok == false && mse_set_at_ok) {
+        return data_frame_make(cmd, STATUS_HF_ERR_STAT, 0, NULL);
+    }
+    bool probe_ran = mse_set_at_ok;
+
+    uint8_t *const out = m_reply;
+    uint16_t out_len = 0;
+    out[out_len++] = atqb_len;
+    memcpy(&out[out_len], atqb, atqb_len);
+    out_len += atqb_len;
+    out[out_len++] = probe_ran ? 1 : 0;
+    memcpy(&out[out_len], mse_sw, 2); out_len += 2;
+    out[out_len++] = (uint8_t)(chunk_us & 0xFF);
+    out[out_len++] = (uint8_t)((chunk_us >> 8) & 0xFF);
+    memcpy(&out[out_len], chunks, sizeof(chunks));
+    out_len += sizeof(chunks);
+
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
+}
+
+/**
  * One-shot hardware timing probe for a single Type B T=CL APDU -- see the
  * big comment above nfcb_pcd_probe_timing() (nfcb_reader.c) for what this
  * actually does and the two hardware limits it works around (NOT the same
@@ -5720,6 +5794,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_HF14B_4_PROBE_TIMING,         before_reader_run,           cmd_processor_hf14b_4_probe_timing,          NULL                   },
     {    DATA_CMD_HF14B_4_EMRTD_BAC,            before_reader_run,           cmd_processor_hf14b_4_emrtd_bac,             NULL                   },
     {    DATA_CMD_HF14B_4_EMRTD_PACE,           before_reader_run,           cmd_processor_hf14b_4_emrtd_pace,            NULL                   },
+    {    DATA_CMD_HF14B_4_EMRTD_PACE_PROBE_GA1, before_reader_run,           cmd_processor_hf14b_4_emrtd_pace_probe_ga1,  NULL                   },
 #endif
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },

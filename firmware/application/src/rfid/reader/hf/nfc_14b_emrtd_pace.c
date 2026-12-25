@@ -14,6 +14,7 @@
  */
 #include "nfc_14b_emrtd_pace.h"
 #include "nfc_14b_4.h"
+#include "nfcb_reader.h"
 #include <mbedtls/aes.h>
 #include <aes_cmac.h> /* DESFIRE_DIR/src is already on INC_FOLDERS for ChameleonUltra builds */
 #include <uECC.h>
@@ -537,4 +538,26 @@ bool nfcb_emrtd_pace(const uint8_t *kpi16, const uint8_t *oid, size_t oid_len,
     memcpy(out->ks_mac, ks_mac, 16);
     out->result = NFCB_PACE_OK;
     return true;
+}
+
+bool nfcb_emrtd_pace_probe_ga1(const uint8_t *oid, size_t oid_len,
+        uint8_t password_ref, bool has_param, uint8_t param_id,
+        uint8_t mse_sw[2], uint8_t *out_chunks, unsigned *out_chunk_us) {
+    nfcb_pace_outcome_t tmp;
+    if (!mse_set_at(oid, oid_len, password_ref, has_param, param_id, &tmp)) {
+        memcpy(mse_sw, tmp.mse_set_at_sw, 2);
+        return false;
+    }
+    memcpy(mse_sw, tmp.mse_set_at_sw, 2);
+
+    /* GA step 1's exact bytes (see the ga_step() call for it above): CLA
+     * 0x10 (chaining -- matches every non-final GA step, confirmed against
+     * PM3's own emrtd_general_authenticate(), 2026-12-25), INS 0x86, empty
+     * 7C 00 dynamic auth data, Le 0x00. Built by hand since this bypasses
+     * ga_step()/nfcb_tcl_apdu() entirely for a raw, undecoded capture. */
+    uint8_t apdu[] = {0x10, 0x86, 0x00, 0x00, 0x02, 0x7C, 0x00, 0x00};
+    uint8_t tx[1 + sizeof(apdu)];
+    tx[0] = nfcb_tcl_next_pcb();
+    memcpy(&tx[1], apdu, sizeof(apdu));
+    return nfcb_pcd_probe_timing(tx, sizeof(tx), out_chunks, out_chunk_us);
 }

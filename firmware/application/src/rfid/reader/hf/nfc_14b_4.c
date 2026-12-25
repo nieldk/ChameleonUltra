@@ -157,3 +157,7 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
     *out_len = chain_len;
     return true;
 }
+
+uint8_t nfcb_tcl_next_pcb(void) {
+    return (uint8_t)(0x02 | (m_blk & 0x01u));
+}

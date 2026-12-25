@@ -466,6 +466,56 @@ class ChameleonCMD:
         return resp
 
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO, Status.HF_ERR_STAT])
+    def hf14b_4_emrtd_pace_probe_ga1(self, oid, password_ref, has_param=False, param_id=0):
+        """
+        Diagnostic only, not part of the normal PACE flow: select, run
+        MSE:Set AT normally, then raw-probe (no decode, ~37ms amplitude
+        sweep) General Authenticate step 1's reply instead of the usual
+        decode-capable exchange and its ~29ms capture window. Built
+        2026-12-25 after GA step 1 reproducibly got no reply at all on
+        hardware right after a correctly-answered MSE:Set AT, to measure
+        its real timing instead of guessing whether the window is too
+        short -- see nfcb_emrtd_pace_probe_ga1() (firmware's
+        nfc_14b_emrtd_pace.h) for the two different reasons this can come
+        back without a chunk profile.
+
+        :param oid: raw DER OID bytes of the PACEInfo, at most 20 bytes
+        :param password_ref: 1 (MRZ) or 2 (CAN), ICAO 9303-11 Table 7
+        :param has_param: whether the PACEInfo carried a parameterId
+        :param param_id: the PACEInfo's parameterId (e.g. 12 for NIST P-256)
+        :return: response.parsed = {'atqb': bytes, 'probe_ran': bool (False
+                 means MSE:Set AT itself failed and GA step 1 was never
+                 attempted -- check mse_set_at_sw for why), 'mse_set_at_sw':
+                 bytes, 'chunk_us': int, 'chunks': list[int]} (chunk_us/
+                 chunks are all-zero when probe_ran is False). HF_TAG_NO:
+                 no card / not ISO14443-4. HF_ERR_STAT: MSE:Set AT
+                 succeeded but the raw probe capture itself then failed
+                 (timeslot/SPI trouble, not a card-side timeout -- a
+                 timeout is all-quiet chunks with HF_TAG_OK).
+        """
+        if len(oid) > 20:
+            raise ValueError(f"oid must be at most 20 bytes, got {len(oid)}")
+        payload = bytes([password_ref, 1 if has_param else 0, param_id, len(oid)]) + bytes(oid)
+        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_PACE_PROBE_GA1, payload, timeout=10)
+        if resp.status == Status.HF_TAG_OK and len(resp.data) >= 1:
+            atqblen = resp.data[0]
+            offset = 1 + atqblen
+            if len(resp.data) >= offset + 1 + 2 + 2:
+                atqb = bytes(resp.data[1:1 + atqblen])
+                probe_ran = resp.data[offset] != 0
+                offset += 1
+                mse_set_at_sw = bytes(resp.data[offset:offset + 2]); offset += 2
+                chunk_us = resp.data[offset] | (resp.data[offset + 1] << 8)
+                offset += 2
+                chunks = list(resp.data[offset:])
+                resp.parsed = {
+                    'atqb': atqb, 'probe_ran': probe_ran,
+                    'mse_set_at_sw': mse_set_at_sw,
+                    'chunk_us': chunk_us, 'chunks': chunks,
+                }
+        return resp
+
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO, Status.HF_ERR_STAT])
     def hf14b_4_probe_timing(self, apdu):
         """
         One-shot hardware timing probe: select, send one APDU, then capture
