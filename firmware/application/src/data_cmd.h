@@ -132,6 +132,7 @@
 #define DATA_CMD_HF14B_CTS_DUMP                  (2026)  /* ASK CTS / C-ticket (CTS256B/CTS512B) dump, same 14B PHY; read-only */
 #define DATA_CMD_HF14B_4_READER_APDU             (2027)  /* select (REQB/ATTRIB) + batch of raw T=CL APDUs, one firmware call; see nfc_14b_4.h */
 #define DATA_CMD_HF14B_4_PROBE_TIMING            (2028)  /* select + one-shot ~37ms raw timing probe for one APDU; see nfcb_pcd_probe_timing() */
+#define DATA_CMD_HF14B_4_EMRTD_BAC               (2029)  /* select + SELECT AID/GET CHALLENGE/EXTERNAL AUTHENTICATE, one firmware call; see nfc_14b_emrtd_bac.h */
 
 #define DATA_CMD_HF14A_SET_FIELD_ON             (2100)
 #define DATA_CMD_HF14A_SET_FIELD_OFF            (2101)

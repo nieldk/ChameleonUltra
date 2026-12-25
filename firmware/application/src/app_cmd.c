@@ -44,6 +44,7 @@
 #if CONFIG_ENABLE_HF14B_SCAN
 #include "nfcb_reader.h"
 #include "nfc_14b_4.h"
+#include "nfc_14b_emrtd_bac.h"
 #include "st25tb_reader.h"
 #include "cts_reader.h"
 #endif
@@ -793,6 +794,64 @@ static data_frame_tx_t *cmd_processor_hf14b_4_reader_apdu(uint16_t cmd, uint16_t
     out[num_done_pos] = num_done;
 
     nfcb_close();
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
+}
+
+/**
+ * ICAO 9303 Basic Access Control -- select (REQB/ATTRIB) once, then run
+ * SELECT AID / GET CHALLENGE / EXTERNAL AUTHENTICATE within that one
+ * session via nfcb_emrtd_bac() (nfc_14b_emrtd_bac.c). See that file's
+ * header for why the two challenge-dependent crypto steps live in
+ * firmware while every other eMRTD computation (key derivation, session
+ * keys) stays in cli_hf_14b_emrtd.py.
+ *
+ * payload: kenc(16) kmac(16) rnd_ifd(8) k_ifd(16) -- 56 bytes, all
+ *   host-derived from the MRZ; see nfc_14b_emrtd_bac.h.
+ *
+ * response: atqb_len(1) atqb(atqb_len) result(1, nfcb_bac_result_t)
+ *   select_aid_sw(2) get_challenge_sw(2) ext_auth_sw(2) rnd_ic(8)
+ *   k_icc(16, valid only when result==NFCB_BAC_OK). Fields past where the
+ *   exchange stopped are zero, not omitted -- fixed-size reply, no
+ *   variable-length framing needed since there is exactly one outcome
+ *   struct per call.
+ *
+ * Returns STATUS_HF_TAG_NO if select itself failed (no card / not
+ * ISO14443-4, same as hf14b_4_reader_apdu); STATUS_PAR_ERR for a short
+ * payload; otherwise STATUS_HF_TAG_OK with the outcome struct above --
+ * the BAC-specific failure (wrong keys, transport, MAC) is in `result`,
+ * not the transport status, same split as the other hf14b_4_* commands.
+ */
+static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_bac(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length < 16 + 16 + 8 + 16) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    const uint8_t *kenc = &data[0];
+    const uint8_t *kmac = &data[16];
+    const uint8_t *rnd_ifd = &data[32];
+    const uint8_t *k_ifd = &data[40];
+
+    uint8_t atqb[14];
+    uint8_t atqb_len = 0;
+    status = nfcb_tcl_select(atqb, &atqb_len);
+    if (status != STATUS_HF_TAG_OK) {
+        nfcb_close();
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+
+    nfcb_bac_outcome_t outcome;
+    nfcb_emrtd_bac(kenc, kmac, rnd_ifd, k_ifd, &outcome);
+    nfcb_close();
+
+    uint8_t *const out = m_reply;
+    uint16_t out_len = 0;
+    out[out_len++] = atqb_len;
+    memcpy(&out[out_len], atqb, atqb_len);
+    out_len += atqb_len;
+    out[out_len++] = (uint8_t)outcome.result;
+    memcpy(&out[out_len], outcome.select_aid_sw, 2);    out_len += 2;
+    memcpy(&out[out_len], outcome.get_challenge_sw, 2); out_len += 2;
+    memcpy(&out[out_len], outcome.ext_auth_sw, 2);      out_len += 2;
+    memcpy(&out[out_len], outcome.rnd_ic, 8);           out_len += 8;
+    memcpy(&out[out_len], outcome.k_icc, 16);           out_len += 16;
+
     return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
 }
 
@@ -5591,6 +5650,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_HF14B_CTS_DUMP,               before_reader_run,           cmd_processor_hf14b_cts_dump,                NULL                   },
     {    DATA_CMD_HF14B_4_READER_APDU,          before_reader_run,           cmd_processor_hf14b_4_reader_apdu,           NULL                   },
     {    DATA_CMD_HF14B_4_PROBE_TIMING,         before_reader_run,           cmd_processor_hf14b_4_probe_timing,          NULL                   },
+    {    DATA_CMD_HF14B_4_EMRTD_BAC,            before_reader_run,           cmd_processor_hf14b_4_emrtd_bac,             NULL                   },
 #endif
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },

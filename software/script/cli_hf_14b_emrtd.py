@@ -1,15 +1,29 @@
-"""cli_hf_14b_emrtd — ePassport (ICAO 9303) identification (hf 14b emrtd ...).
+"""cli_hf_14b_emrtd — ePassport (ICAO 9303) identification and Basic
+Access Control (hf 14b emrtd ...).
 
-PM3-style unauthenticated "info" probe: no BAC/PACE keys, just what a
-document will tell a reader before any authentication. Built entirely on
-hf14b_4_reader_apdu() (cli_hf_14b_apdu's transport, already proven on
+The unauthenticated "info" probe is PM3-style: no BAC/PACE keys, just what
+a document will tell a reader before any authentication. Built entirely
+on hf14b_4_reader_apdu() (cli_hf_14b_apdu's transport, already proven on
 hardware) -- no firmware changes. Every APDU here fits one unchained T=CL
 block, so it only ever uses a single-transmission exchange, same as what
 the GET CHALLENGE work this fork went through confirmed this card
 tolerates (see nfc_14b_4.h).
+
+BAC itself (when -m, or -n/-d/-e, is given) is a different shape: key
+derivation from the MRZ (SHA-1 + DES parity, this file) is unchanged, but
+the challenge-dependent crypto (3DES-CBC of S, the retail MAC, and the
+matching decrypt/verify of the card's reply) runs in firmware via
+hf14b_4_emrtd_bac() -- see nfc_14b_emrtd_bac.h for why that one piece
+could not stay client-side like everything else here. The whole chain
+(Kseed/KEnc/KMAC derivation, the S/E.IFD/M.IFD construction PM3 and the
+firmware side both reuse, and the session KSenc/KSmac/SSC derivation
+below) was verified against the ICAO 9303 Part 11 Appendix D published
+worked example before any of this was wired up.
 """
 
 import argparse
+import hashlib
+import os
 
 from cli_core import (
     ArgumentParserNoExit,
@@ -18,6 +32,7 @@ from cli_core import (
     CR,
     CY,
     ReaderRequiredUnit,
+    Status,
     UnexpectedResponseError,
     hf_14b_emrtd,
 )
@@ -149,6 +164,66 @@ def _sw(resp):
     return resp[-2:] if len(resp) >= 2 else b""
 
 
+def _check_digit(s):
+    """ICAO 9303 Part 3 check-digit algorithm (weights 7,3,1 repeating),
+    digits/letters/'<' only -- used for the document number, DOB and
+    expiry check digits folded into the BAC key seed string below."""
+    weights = (7, 3, 1)
+    total = 0
+    for i, ch in enumerate(s):
+        if ch.isdigit():
+            v = int(ch)
+        elif ch == "<":
+            v = 0
+        else:
+            v = ord(ch) - ord("A") + 10
+        total += v * weights[i % 3]
+    return str(total % 10)
+
+
+def _kmrz(docnum, dob, expiry):
+    """Build the MRZ_information string (ICAO 9303-11 Appendix D.2) from
+    the raw document number / DOB / expiry fields -- docnum padded with
+    '<' to 9 chars, dob/expiry as 6-digit YYMMDD -- recomputing all three
+    check digits rather than trusting any embedded in a pasted MRZ line,
+    same as pm3's own emrtd_pace_kmrz()/cmdhfemrtd.c -m handling."""
+    docnum = docnum.upper().ljust(9, "<")[:9]
+    return (docnum + _check_digit(docnum)
+            + dob + _check_digit(dob)
+            + expiry + _check_digit(expiry))
+
+
+def _set_parity(b):
+    v = b & 0xFE
+    return v | (0 if bin(v).count("1") % 2 else 1)
+
+
+def _deskey(seed16, counter):
+    """ICAO 9303-11 Appendix D.1: first 16 bytes of SHA-1(seed || counter
+    as 4-byte big-endian), DES-parity-adjusted. counter=1 -> KEnc/KSenc,
+    counter=2 -> KMAC/KSmac."""
+    digest = hashlib.sha1(seed16 + counter.to_bytes(4, "big")).digest()[:16]
+    return bytes(_set_parity(b) for b in digest)
+
+
+def _derive_bac_keys(mrz_info):
+    kseed = hashlib.sha1(mrz_info.encode("ascii")).digest()[:16]
+    return _deskey(kseed, 1), _deskey(kseed, 2)
+
+
+_BAC_FAILURE_STEPS = {
+    0: "SELECT AID: no reply (desync)",
+    1: "SELECT AID failed, SW={sw}",
+    2: "GET CHALLENGE: no reply (desync)",
+    3: "GET CHALLENGE failed, SW={sw}",
+    4: "EXTERNAL AUTHENTICATE: no reply (desync)",
+    5: "EXTERNAL AUTHENTICATE failed, SW={sw} -- wrong keys (check the MRZ "
+       "fields), or this document enforces PACE instead of BAC",
+    6: "EXTERNAL AUTHENTICATE: M.ICC did not verify against E.ICC -- "
+       "corrupted reply or wrong keys",
+}
+
+
 def _read_ef(cmd, prefix_apdus, file_id):
     """SELECT EF by file ID (after prefix_apdus, e.g. a prior AID select)
     then READ BINARY it in _CHUNK-sized unchained reads, growing the read
@@ -221,13 +296,34 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Identify an ePassport/eMRTD without any BAC or PACE keys, the "
-            "way pm3's `hf emrtd info` starts: read EF.CardAccess (MF "
-            "level, no AID select) to see whether PACE is offered, then "
-            "select the LDS1 application and probe EF.COM to confirm the "
-            "data groups are actually access-protected. No key derivation "
-            "or secure messaging -- this only reads what the card will "
-            "hand over before authentication."
+            "Identify an ePassport/eMRTD. With no arguments: the "
+            "unauthenticated probe, the way pm3's `hf emrtd info` starts "
+            "-- read EF.CardAccess (MF level, no AID select) to see "
+            "whether PACE is offered, then select the LDS1 application "
+            "and probe EF.COM to confirm the data groups are actually "
+            "access-protected. With -m, or all of -n/-d/-e: also attempt "
+            "BAC authentication afterwards, using the 2nd MRZ line (or "
+            "its three fields) to derive the keys."
+        )
+        parser.add_argument(
+            "-m", "--mrz", type=str, default=None, metavar="<line2>",
+            help="TD3 2nd MRZ line, 44 characters, e.g. "
+                 "P<GBRSMITH<<JOHN<<<<<<<<<<<<<<<<<<<<<<<<<<<. Runs BAC "
+                 "after the probe above. Takes priority over -n/-d/-e if "
+                 "both are given.",
+        )
+        parser.add_argument(
+            "-n", "--doc", type=str, default=None, metavar="<docnum>",
+            help="Document number. Must be given together with -d and -e "
+                 "(or use -m instead).",
+        )
+        parser.add_argument(
+            "-d", "--dob", type=str, default=None, metavar="<YYMMDD>",
+            help="Date of birth. Must be given together with -n and -e.",
+        )
+        parser.add_argument(
+            "-e", "--expiry", type=str, default=None, metavar="<YYMMDD>",
+            help="Expiry date. Must be given together with -n and -d.",
         )
         return parser
 
@@ -286,3 +382,57 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         else:
             print(f"  {CR}SELECT ok but READ BINARY returned nothing (SW="
                   f"{com.get('read_sw', b'').hex().upper()}){C0}")
+
+        mrz_info = None
+        if args.mrz:
+            line2 = args.mrz.strip().upper().replace(" ", "")
+            if len(line2) != 44:
+                print(f"\n{CR}-m must be exactly 44 characters (TD3 2nd MRZ "
+                      f"line), got {len(line2)}{C0}")
+                return
+            mrz_info = _kmrz(line2[0:9], line2[13:19], line2[21:27])
+        elif args.doc or args.dob or args.expiry:
+            if not (args.doc and args.dob and args.expiry):
+                print(f"\n{CR}-n/-d/-e must all be given together (or use "
+                      f"-m instead){C0}")
+                return
+            mrz_info = _kmrz(args.doc, args.dob, args.expiry)
+
+        if mrz_info is None:
+            return
+
+        print()
+        print("BAC authentication:")
+        kenc, kmac = _derive_bac_keys(mrz_info)
+        rnd_ifd = os.urandom(8)
+        k_ifd = os.urandom(16)
+        try:
+            resp = self.cmd.hf14b_4_emrtd_bac(kenc, kmac, rnd_ifd, k_ifd)
+        except UnexpectedResponseError:
+            print(f"  {CR}device call failed{C0}")
+            return
+        if resp is None or resp.status != Status.HF_TAG_OK:
+            print(f"  {CR}tag lost since the probe above -- retry{C0}")
+            return
+
+        p = resp.parsed
+        result = p["result"]
+        if result != 7:
+            sw_by_result = {1: p["select_aid_sw"], 3: p["get_challenge_sw"], 5: p["ext_auth_sw"]}
+            step = _BAC_FAILURE_STEPS.get(result, f"unknown result code {result}")
+            if result in sw_by_result:
+                step = step.format(sw=sw_by_result[result].hex().upper())
+            print(f"  {CR}failed at {step}{C0}")
+            return
+
+        k_icc = p["k_icc"]
+        kseed_session = bytes(a ^ b for a, b in zip(k_ifd, k_icc))
+        ks_enc = _deskey(kseed_session, 1)
+        ks_mac = _deskey(kseed_session, 2)
+        ssc = p["rnd_ic"][4:8] + rnd_ifd[4:8]
+        print(f"  {CG}authenticated{C0}")
+        print(f"  KSenc: {ks_enc.hex().upper()}")
+        print(f"  KSmac: {ks_mac.hex().upper()}")
+        print(f"  SSC:   {ssc.hex().upper()}")
+        print(f"  {CY}(session keys only -- secure messaging to actually "
+              f"read DG1/etc with them is not implemented yet){C0}")

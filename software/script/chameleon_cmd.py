@@ -359,6 +359,57 @@ class ChameleonCMD:
             resp.parsed = {'atqb': atqb, 'responses': responses}
         return resp
 
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
+    def hf14b_4_emrtd_bac(self, kenc, kmac, rnd_ifd, k_ifd):
+        """
+        ICAO 9303 Basic Access Control: select, then SELECT AID / GET
+        CHALLENGE / EXTERNAL AUTHENTICATE within that one session. Only
+        the two steps that need the card's own GET CHALLENGE response
+        (the 3DES-CBC encrypt of S and the retail MAC over it, then the
+        matching decrypt + MAC check of the card's reply) happen in
+        firmware -- see nfc_14b_emrtd_bac.h for why. Key derivation from
+        the MRZ (SHA-1 + DES parity) and the session-key derivation from
+        this call's k_icc both stay here in cli_hf_14b_emrtd.py, verified
+        there against the ICAO 9303 Appendix D worked example.
+
+        :param kenc: 16-byte BAC encryption key (host-derived from the MRZ)
+        :param kmac: 16-byte BAC MAC key
+        :param rnd_ifd: 8-byte reader nonce (host-generated, CSPRNG)
+        :param k_ifd: 16-byte reader keying material (host-generated, CSPRNG)
+        :return: response.parsed = {'atqb': bytes, 'result': int (see
+                 nfcb_bac_result_t in nfc_14b_emrtd_bac.h: 7=OK, 0-6 are
+                 the specific failed step), 'select_aid_sw': bytes,
+                 'get_challenge_sw': bytes, 'ext_auth_sw': bytes,
+                 'rnd_ic': bytes (8), 'k_icc': bytes (16, meaningless
+                 unless result==7)}. HF_TAG_NO: no card / not ISO14443-4.
+        """
+        for name, val, n in (("kenc", kenc, 16), ("kmac", kmac, 16),
+                             ("rnd_ifd", rnd_ifd, 8), ("k_ifd", k_ifd, 16)):
+            if len(val) != n:
+                raise ValueError(f"{name} must be {n} bytes, got {len(val)}")
+        payload = bytes(kenc) + bytes(kmac) + bytes(rnd_ifd) + bytes(k_ifd)
+        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_BAC, payload, timeout=10)
+        if resp.status == Status.HF_TAG_OK and len(resp.data) >= 1:
+            atqblen = resp.data[0]
+            offset = 1 + atqblen
+            if len(resp.data) >= offset + 1 + 2 + 2 + 2 + 8 + 16:
+                atqb = bytes(resp.data[1:1 + atqblen])
+                result = resp.data[offset]
+                offset += 1
+                select_aid_sw = bytes(resp.data[offset:offset + 2]); offset += 2
+                get_challenge_sw = bytes(resp.data[offset:offset + 2]); offset += 2
+                ext_auth_sw = bytes(resp.data[offset:offset + 2]); offset += 2
+                rnd_ic = bytes(resp.data[offset:offset + 8]); offset += 8
+                k_icc = bytes(resp.data[offset:offset + 16]); offset += 16
+                resp.parsed = {
+                    'atqb': atqb, 'result': result,
+                    'select_aid_sw': select_aid_sw,
+                    'get_challenge_sw': get_challenge_sw,
+                    'ext_auth_sw': ext_auth_sw,
+                    'rnd_ic': rnd_ic, 'k_icc': k_icc,
+                }
+        return resp
+
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO, Status.HF_ERR_STAT])
     def hf14b_4_probe_timing(self, apdu):
         """

@@ -388,11 +388,21 @@ void nfcb_close(void) {
     NFCB_LOG("14b: close done");
 }
 
-/* payload_len + 2 (CRC-B) must fit. ATTRIB's 9-byte payload used to be the
- * longest; a T=CL I-block (PCB + APDU) can run up to NFCB_TCL_MAX_FRAME_BYTES
- * (see nfc_14b_4.h) minus the 2 CRC-B bytes, so this is sized off that cap
- * rather than off any one caller. */
-#define NFCB_PCD_FRAME_BYTES 34u
+/* payload_len + 2 (CRC-B) must fit. This is a TX-only buffer -- building
+ * and clocking out a frame has none of the decode-window constraint that
+ * caps NFCB_TCL_MAX_FRAME_BYTES (nfc_14b_4.h) on the RX side, so it is
+ * sized off the longest command this reader builds, not off that cap.
+ * That longest command is BAC's EXTERNAL AUTHENTICATE: PCB(1) + CLA/INS/
+ * P1/P2/Lc(5) + E.IFD+M.IFD(40) + Le(1) + CRC-B(2) = 49 bytes (see
+ * nfc_14b_emrtd_bac.c). 56 leaves a little headroom without outgoing
+ * I-block chaining, which still does not exist -- a command that does not
+ * fit here still fails outright, and a card with a declared FSC (ATQB
+ * Protocol_Info FSCI nibble) smaller than this would reject an unchained
+ * frame this long even though it fits our own buffer; EXTERNAL
+ * AUTHENTICATE only works unchained because Niel's own test document
+ * declares FSCI=8 (FSC=256), read straight off its real ATQB this
+ * session. */
+#define NFCB_PCD_FRAME_BYTES 56u
 
 static struct {
     const uint8_t *frame;
