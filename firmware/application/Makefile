@@ -611,6 +611,7 @@ ifeq ($(strip $(ENABLE_HF14B_SCAN)),1)
     $(PROJ_DIR)/rfid/reader/hf/nfc_14b_4.c \
     $(PROJ_DIR)/rfid/reader/hf/nfc_14b_emrtd_bac.c \
     $(PROJ_DIR)/rfid/reader/hf/nfc_14b_emrtd_pace.c \
+    $(PROJ_DIR)/rfid/reader/hf/nfc_14b_emrtd_sm.c \
     $(PROJ_DIR)/rfid/reader/hf/st25tb_reader.c \
     $(PROJ_DIR)/rfid/reader/hf/cts_reader.c
 endif

@@ -46,6 +46,7 @@
 #include "nfc_14b_4.h"
 #include "nfc_14b_emrtd_bac.h"
 #include "nfc_14b_emrtd_pace.h"
+#include "nfc_14b_emrtd_sm.h"
 #include "st25tb_reader.h"
 #include "cts_reader.h"
 #endif
@@ -905,9 +906,16 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t 
         return data_frame_make(cmd, status, 0, NULL);
     }
 
+    /* Optional trailing byte: keep the session for secure messaging. */
+    bool keep = length > (uint16_t)(20 + oid_len) && data[20 + oid_len] != 0;
+
     nfcb_pace_outcome_t outcome;
     nfcb_emrtd_pace(kpi, oid, oid_len, password_ref, has_param, param_id, &outcome);
-    nfcb_close();
+    if (keep && outcome.result == NFCB_PACE_OK) {
+        nfcb_sm_start(outcome.ks_enc, outcome.ks_mac);
+    } else {
+        nfcb_close();
+    }
 
     uint8_t *const out = m_reply;
     uint16_t out_len = 0;
@@ -921,6 +929,56 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t 
     memcpy(&out[out_len], outcome.ks_mac, 16);       out_len += 16;
 
     return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
+}
+
+/**
+ * Secure messaging on the session PACE kept open.
+ *
+ * payload: op(1): 0 close; 1 select the eMRTD application;
+ *   2 read: file_id(2 BE) offset(2 BE) len(2 BE, <= EMRTD_SM_MAX_LEN),
+ *   selecting the EF first when offset is 0.
+ * response: ok(1) sw(2 BE) data. ok == 0 closes the session.
+ */
+#define EMRTD_SM_MAX_LEN 1024u
+static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_sm(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length < 1 || (data[0] == 2 && length != 7) || data[0] > 2) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    if (data[0] == 0) {
+        nfcb_sm_stop();
+        return data_frame_make(cmd, STATUS_HF_TAG_OK, 0, NULL);
+    }
+    if (!nfcb_sm_active()) return data_frame_make(cmd, STATUS_HF_TAG_NO, 0, NULL);
+
+    static const uint8_t aid[7] = {0xA0, 0x00, 0x00, 0x02, 0x47, 0x10, 0x01};
+    uint8_t *const out = m_reply;
+    uint16_t done = 0;
+    uint16_t sw = 0;
+    bool ok = true;
+
+    if (data[0] == 1) {
+        ok = nfcb_sm_select(0x04, aid, sizeof(aid), &sw);
+    } else {
+        uint16_t offset = (uint16_t)((data[3] << 8) | data[4]);
+        uint16_t want = (uint16_t)((data[5] << 8) | data[6]);
+        if (want > EMRTD_SM_MAX_LEN) want = EMRTD_SM_MAX_LEN;
+        sw = 0x9000;
+        if (offset == 0) ok = nfcb_sm_select(0x02, &data[1], 2, &sw);
+        while (ok && sw == 0x9000 && done < want) {
+            uint8_t le = (uint8_t)MIN(want - done, NFCB_SM_READ_BYTES);
+            size_t got = 0;
+            ok = nfcb_sm_read((uint16_t)(offset + done), le, &out[3 + done], &got, &sw);
+            done += (uint16_t)got;
+            bsp_wdt_feed();
+            if (got < le) break;
+        }
+    }
+    if (!ok) nfcb_sm_stop();
+
+    out[0] = ok ? 1 : 0;
+    out[1] = (uint8_t)(sw >> 8);
+    out[2] = (uint8_t)sw;
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, (uint16_t)(3 + done), out);
 }
 
 /**
@@ -5814,6 +5872,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_HF14B_4_EMRTD_BAC,            before_reader_run,           cmd_processor_hf14b_4_emrtd_bac,             NULL                   },
     {    DATA_CMD_HF14B_4_EMRTD_PACE,           before_reader_run,           cmd_processor_hf14b_4_emrtd_pace,            NULL                   },
     {    DATA_CMD_HF14B_4_EMRTD_PACE_PROBE_GA1, before_reader_run,           cmd_processor_hf14b_4_emrtd_pace_probe_ga1,  NULL                   },
+    {    DATA_CMD_HF14B_4_EMRTD_SM, before_reader_run,           cmd_processor_hf14b_4_emrtd_sm,  NULL                   },
 #endif
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },
@@ -6070,6 +6129,10 @@ static void auto_response_data(data_frame_tx_t *resp) {
 void on_data_frame_received(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     data_frame_tx_t *response = NULL;
     bool is_cmd_support = false;
+#if defined(PROJECT_CHAMELEON_ULTRA) && CONFIG_ENABLE_HF14B_SCAN
+    /* Any other command ends the secure messaging session. */
+    if (cmd != DATA_CMD_HF14B_4_EMRTD_SM) nfcb_sm_stop();
+#endif
     for (int i = 0; i < ARRAY_SIZE(m_data_cmd_map); i++) {
         if (m_data_cmd_map[i].cmd == cmd) {
             is_cmd_support = true;

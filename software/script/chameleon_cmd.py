@@ -411,7 +411,7 @@ class ChameleonCMD:
         return resp
 
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
-    def hf14b_4_emrtd_pace(self, kpi, oid, password_ref, has_param=False, param_id=0):
+    def hf14b_4_emrtd_pace(self, kpi, oid, password_ref, has_param=False, param_id=0, keep=False):
         """
         ICAO 9303 PACE-ECDH-GM-AES-CMAC-128: select, then MSE:Set AT
         followed by General Authenticate steps 1-4 within that one
@@ -443,7 +443,7 @@ class ChameleonCMD:
         if len(oid) > 20:
             raise ValueError(f"oid must be at most 20 bytes, got {len(oid)}")
         payload = (bytes(kpi) + bytes([password_ref, 1 if has_param else 0, param_id, len(oid)])
-                   + bytes(oid))
+                   + bytes(oid) + bytes([1 if keep else 0]))
         resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_PACE, payload, timeout=10)
         if resp.status == Status.HF_TAG_OK and len(resp.data) >= 1:
             atqblen = resp.data[0]
@@ -463,6 +463,26 @@ class ChameleonCMD:
                     'ga_sw': ga_sw,
                     'ks_enc': ks_enc, 'ks_mac': ks_mac,
                 }
+        return resp
+
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
+    def hf14b_4_emrtd_sm(self, op, file_id=0, offset=0, length=0):
+        """
+        Secure messaging on the session hf14b_4_emrtd_pace(keep=True) left
+        open. op: 0 close, 1 select the eMRTD application, 2 read a file
+        (offset 0 also selects it), at most 1024 bytes per call.
+
+        :return: parsed = {'ok': bool, 'sw': int, 'data': bytes};
+                 ok False means the session is closed. HF_TAG_NO: no session.
+        """
+        payload = bytes([op])
+        if op == 2:
+            payload += struct.pack('!HHH', file_id, offset, length)
+        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_SM, payload, timeout=15)
+        if resp.status == Status.HF_TAG_OK and len(resp.data) >= 3:
+            resp.parsed = {'ok': resp.data[0] == 1,
+                           'sw': (resp.data[1] << 8) | resp.data[2],
+                           'data': bytes(resp.data[3:])}
         return resp
 
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO, Status.HF_ERR_STAT])

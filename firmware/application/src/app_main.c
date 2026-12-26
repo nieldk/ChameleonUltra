@@ -51,6 +51,9 @@ NRF_LOG_MODULE_REGISTER();
 #include "tag_persistence.h"
 #include "settings.h"
 #include "logflash.h"
+#if defined(PROJECT_CHAMELEON_ULTRA) && CONFIG_ENABLE_HF14B_SCAN
+#include "nfc_14b_emrtd_sm.h"
+#endif
 #include "app_standalone.h"
 #include "gdb_rsp.h"
 #if CONFIG_FLASHER
@@ -1127,6 +1130,9 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
 static void button_press_process(void) {
     // Make sure that one of the AB buttons has a click event
     if (m_is_b_btn_release || m_is_a_btn_release) {
+#if defined(PROJECT_CHAMELEON_ULTRA) && CONFIG_ENABLE_HF14B_SCAN
+        nfcb_sm_stop();
+#endif
         if (battery_status_display_cancel_on_button()) {
             battery_status_display_on_button_cancel();
             return;
@@ -1351,6 +1357,9 @@ int main(void) {
         battery_status_display_process();
         // Button event process
         button_press_process();
+#if defined(PROJECT_CHAMELEON_ULTRA) && CONFIG_ENABLE_HF14B_SCAN
+        nfcb_sm_poll();
+#endif
         // Standalone subsystem tick (cheap; framework throttles internally)
         app_standalone_tick(app_timer_cnt_get());
 

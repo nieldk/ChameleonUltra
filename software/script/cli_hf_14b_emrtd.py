@@ -363,6 +363,138 @@ def _read_ef(cmd, prefix_apdus, file_id):
             "data": bytes(data[:total_len]), "truncated": truncated or len(data) < total_len}
 
 
+EF_SOD = 0x011D
+# EF.COM tag -> data group number. DG3/DG4 (fingers, iris) need Terminal
+# Authentication and are not read.
+_DG_TAGS = {0x61: 1, 0x75: 2, 0x63: 3, 0x76: 4, 0x65: 5, 0x66: 6, 0x67: 7,
+            0x68: 8, 0x69: 9, 0x6A: 10, 0x6B: 11, 0x6C: 12, 0x6D: 13,
+            0x6E: 14, 0x6F: 15, 0x70: 16}
+_DG_EAC = (3, 4)
+_SM_CHUNK = 1024
+_SM_HEAD = 8
+
+
+class _SMError(Exception):
+    pass
+
+
+def _sm_read(cmd, file_id, offset, length):
+    r = cmd.hf14b_4_emrtd_sm(2, file_id, offset, length)
+    if r is None:
+        raise _SMError("session lost")
+    if not r["ok"] or r["sw"] != 0x9000:
+        raise _SMError(f"SW={r['sw']:04X}" if r["sw"] else "no reply or bad MAC")
+    if not r["data"]:
+        raise _SMError("empty reply")
+    return r["data"]
+
+
+def _sm_read_file(cmd, file_id, progress=False):
+    """Read a whole EF, sized from its DER header."""
+    data = bytearray(_sm_read(cmd, file_id, 0, _SM_HEAD))
+    header = _der_header(bytes(data), 0)
+    if header is None:
+        raise _SMError("not a DER file")
+    total = header[1] + header[2]
+    if total > 0x8000:
+        raise _SMError(f"{total} bytes, over the 32K READ BINARY limit")
+    while len(data) < total:
+        data += _sm_read(cmd, file_id, len(data), min(_SM_CHUNK, total - len(data)))
+        if progress:
+            print(f"\r  {len(data)}/{total} bytes", end="", flush=True)
+    if progress and total > _SM_HEAD:
+        print()
+    return bytes(data[:total])
+
+
+def _com_dgs(com):
+    """DG numbers from EF.COM's tag list (tag 5C)."""
+    header = _der_header(com, 0)
+    pos = header[2] if header else len(com)
+    while pos < len(com):
+        tag = com[pos]
+        two = tag & 0x1F == 0x1F
+        if two:
+            pos += 1
+        h = _der_header(com, pos)
+        if h is None:
+            break
+        start = pos + h[2]
+        if tag == 0x5C and not two:
+            return [_DG_TAGS[t] for t in com[start:start + h[1]] if t in _DG_TAGS]
+        pos = start + h[1]
+    return []
+
+
+def _dg1_mrz(dg1):
+    i = dg1.find(b"\x5f\x1f")
+    h = _der_header(dg1, i + 1) if i >= 0 else None
+    if h is None:
+        return None
+    start = i + 1 + h[2]
+    mrz = dg1[start:start + h[1]].decode("ascii", "replace")
+    width = {90: 30, 72: 36, 88: 44}.get(len(mrz), len(mrz) or 1)
+    return [mrz[i:i + width] for i in range(0, len(mrz), width)]
+
+
+def _face_image(dg2):
+    """First JPEG or JPEG 2000 image inside DG2, as (extension, bytes)."""
+    for magic, ext in ((b"\xff\xd8\xff", "jpg"),
+                       (b"\x00\x00\x00\x0cjP  ", "jp2"),
+                       (b"\xff\x4f\xff\x51", "j2k")):
+        i = dg2.find(magic)
+        if i >= 0:
+            return ext, dg2[i:]
+    return None
+
+
+def _save(directory, name, data):
+    path = os.path.join(directory, name)
+    with open(path, "wb") as f:
+        f.write(data)
+    print(f"  saved {path} ({len(data)} bytes)")
+
+
+def _dump_document(cmd, dump_dir):
+    """Read EF.COM and DG1 over the open session; with dump_dir, all files."""
+    r = cmd.hf14b_4_emrtd_sm(1)
+    if r is None or not r["ok"] or r["sw"] != 0x9000:
+        sw = f" SW={r['sw']:04X}" if r and r["sw"] else ""
+        print(f"  {CR}secure SELECT AID failed{sw}{C0}")
+        return
+    if dump_dir:
+        os.makedirs(dump_dir, exist_ok=True)
+
+    com = _sm_read_file(cmd, EF_COM)
+    dgs = _com_dgs(com)
+    print(f"  data groups: {', '.join(f'DG{n}' for n in dgs) or 'none listed'}")
+    if dump_dir:
+        _save(dump_dir, "EF_COM.bin", com)
+
+    if 1 in dgs:
+        dg1 = _sm_read_file(cmd, 0x0101)
+        for line in _dg1_mrz(dg1) or ["(no MRZ found in DG1)"]:
+            print(f"  {line}")
+        if dump_dir:
+            _save(dump_dir, "EF_DG1.bin", dg1)
+
+    if not dump_dir:
+        return
+    files = [(f"DG{n}", 0x0100 + n) for n in dgs if n != 1 and n not in _DG_EAC]
+    for name, file_id in files + [("SOD", EF_SOD)]:
+        print(f"  reading EF_{name}")
+        try:
+            data = _sm_read_file(cmd, file_id, progress=True)
+        except _SMError as e:
+            print(f"\n  {CR}EF_{name}: {e}{C0}")
+            return
+        _save(dump_dir, f"EF_{name}.bin", data)
+        if name == "DG2":
+            face = _face_image(data)
+            if face:
+                _save(dump_dir, f"face.{face[0]}", face[1])
+
+
 @hf_14b_emrtd.command("info")
 class HF14BEmrtdInfo(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -403,6 +535,11 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                  "If EF.CardAccess offers PACE, this is used in place of "
                  "-m/-n/-d/-e for the password; if both are given, -m/-n/-d/-e "
                  "take priority.",
+        )
+        parser.add_argument(
+            "--dump", type=str, default=None, metavar="<dir>",
+            help="After PACE, also save every readable file (not DG3/DG4) "
+                 "and the face image to this directory.",
         )
         return parser
 
@@ -523,7 +660,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
             try:
                 p = self.cmd.hf14b_4_emrtd_pace(
                     kpi, pace_info["oid_bytes"], password_ref,
-                    has_param=has_param, param_id=param_id or 0)
+                    has_param=has_param, param_id=param_id or 0, keep=True)
             except (UnexpectedResponseError, TimeoutError):
                 print(f"  {CR}device call failed{C0}")
                 return
@@ -546,10 +683,15 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                 return
 
             print(f"  {CG}authenticated{C0}")
-            print(f"  KSenc: {p['ks_enc'].hex().upper()}")
-            print(f"  KSmac: {p['ks_mac'].hex().upper()}")
-            print(f"  {CY}(session keys only -- secure messaging to actually "
-                  f"read DG1/etc with them is not implemented yet){C0}")
+            try:
+                _dump_document(self.cmd, args.dump)
+            except (_SMError, UnexpectedResponseError, TimeoutError, OSError) as e:
+                print(f"\n  {CR}read failed: {e}{C0}")
+            finally:
+                try:
+                    self.cmd.hf14b_4_emrtd_sm(0)
+                except (UnexpectedResponseError, TimeoutError):
+                    pass
             return
 
         if mrz_info is None:
@@ -591,8 +733,8 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         print(f"  KSenc: {ks_enc.hex().upper()}")
         print(f"  KSmac: {ks_mac.hex().upper()}")
         print(f"  SSC:   {ssc.hex().upper()}")
-        print(f"  {CY}(session keys only -- secure messaging to actually "
-              f"read DG1/etc with them is not implemented yet){C0}")
+        print(f"  {CY}(session keys only -- secure messaging for BAC (3DES) "
+              f"is not implemented){C0}")
 
 
 # Firmware's NFCB_PROBE_MAX_SKIP_US (nfcb_reader.h) -- the SoftDevice's own

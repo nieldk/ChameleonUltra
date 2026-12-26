@@ -31,6 +31,20 @@ static bool tcl_exchange(const uint8_t *tx, size_t tx_len, uint8_t wtxm,
             3, NFCB_TCL_MAX_FRAME_BYTES, rx, rx_len);
 }
 
+#define NFCB_TCL_RETRIES 2
+
+/* ISO14443-4 error recovery: after a lost reply, send `again` (the same
+ * R(ACK) while the card chains, R(NAK) otherwise). */
+static bool tcl_exchange_retry(const uint8_t *tx, size_t tx_len, uint8_t wtxm,
+        uint8_t again, uint8_t *rx, size_t *rx_len) {
+    if (tcl_exchange(tx, tx_len, wtxm, rx, rx_len)) return true;
+    for (int i = 0; i < NFCB_TCL_RETRIES && nfcb_spi_ok(); i++) {
+        NRF_LOG_INFO("14b-4: retry %02x", again);
+        if (tcl_exchange(&again, 1, wtxm, rx, rx_len)) return true;
+    }
+    return false;
+}
+
 uint16_t nfcb_tcl_select(uint8_t *out_atqb, uint8_t *out_atqb_len) {
     m_blk = 0;
     if (!nfcb_open()) {
@@ -95,8 +109,9 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
 
     uint8_t rx[NFCB_TCL_MAX_FRAME_BYTES];
     size_t rx_len = 0;
-    /* One transmission only: a repeated command makes some cards go silent. */
-    if (!tcl_exchange(tx, tx_len, 0, rx, &rx_len)) {
+    /* Never repeat the I-block: some cards go silent. R(NAK) asks again. */
+    uint8_t again = (uint8_t)(0xB2u | (m_blk & 0x01u));
+    if (!tcl_exchange_retry(tx, tx_len, 0, again, rx, &rx_len)) {
         NRF_LOG_INFO("14b-4: apdu exchange failed (no reply / desync)");
         return false;
     }
@@ -121,7 +136,7 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
             if (dlen > 0u) chain_len -= dlen; /* undo the spurious WTXM byte */
             uint8_t wtxm = rx[1] & 0x3Fu;
             uint8_t wtx_ack[2] = { resp_pcb, wtxm };
-            if (!tcl_exchange(wtx_ack, sizeof(wtx_ack), wtxm, rx, &rx_len)) {
+            if (!tcl_exchange_retry(wtx_ack, sizeof(wtx_ack), wtxm, again, rx, &rx_len)) {
                 return false;
             }
             resp_pcb = rx[0];
@@ -138,7 +153,8 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
          * mirroring it would make the card retransmit the same block
          * forever (same reasoning as the Type A path). */
         uint8_t rack[1] = { (uint8_t)(0xA2u | ((resp_pcb & 0x01u) ^ 1u)) };
-        if (!tcl_exchange(rack, sizeof(rack), 0, rx, &rx_len)) {
+        again = rack[0];
+        if (!tcl_exchange_retry(rack, sizeof(rack), 0, again, rx, &rx_len)) {
             return false;
         }
         resp_pcb = rx[0];
@@ -149,6 +165,8 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
             chain_len += dlen;
         }
     }
+
+    if ((resp_pcb & 0xC0u) == 0x80u) return false; /* R-block: no data */
 
     /* Next block number = the FINAL I-block's number toggled. Only an
      * I-block sets it -- skip if the loop ended on an S-block (DESELECT). */
