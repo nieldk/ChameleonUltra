@@ -29,6 +29,7 @@
 #include <string.h>
 #define NRF_LOG_MODULE_NAME nfcb
 #include "nrf_log.h"
+#include "nrf_log_ctrl.h"
 NRF_LOG_MODULE_REGISTER();
 
 #define NFCB_ATQB_BYTES 14u
@@ -191,6 +192,8 @@ static void stop_dma(void) {
     while (!NRF_SPIM0->EVENTS_STOPPED && DWT->CYCCNT - start < SPI_TIMEOUT_CYCLES) {}
     if (!NRF_SPIM0->EVENTS_STOPPED) {
         /* Do not hand the SPI alias or DMA banks to another driver. */
+        NRF_LOG_ERROR("spim stop timeout, reset");
+        NRF_LOG_FINAL_FLUSH();
         NVIC_SystemReset();
     }
     nrf_gpio_pin_set(HF_SPI_SELECT);
@@ -669,21 +672,20 @@ bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
 #define NFCB_SCAN_CHUNK     200u      /* onset resolution, ~0.2ms */
 #define NFCB_SCAN_THRESHOLD 8         /* I/Q p-p: idle ~1, TX tail ~4, reply ~15 */
 #define NFCB_ONSET_MARGIN   400u      /* kept before onset; a 74-byte frame needs ~7.2k */
-/* Later than this between buffer switches, a segment may have been reused. */
-#define NFCB_SEG_LATE_CYCLES (NFCB_RING_SEG * 3u / 2u * CPU_CYCLES_PER_US)
+#define NFCB_SEG_CYCLES     (NFCB_RING_SEG * CPU_CYCLES_PER_US)
+#define NFCB_PTR_MARGIN_CYCLES (100u * CPU_CYCLES_PER_US)
 
 _Static_assert(NFCB_RING_BYTES <= sizeof(psk_shared_pwm_vals), "ring");
 
-static uint32_t ring_switched_at;
-
-static bool ring_wait_started(void) {
+/* Wait for segment `seg` to start. The next PTR must be written before it
+ * ends, else the SPIM reuses this one. */
+static bool ring_wait_started(uint32_t seg) {
+    uint32_t limit = (seg + 1u) * NFCB_SEG_CYCLES - NFCB_PTR_MARGIN_CYCLES;
     while (!NRF_SPIM0->EVENTS_STARTED) {
-        if (DWT->CYCCNT - ring_switched_at > NFCB_SEG_LATE_CYCLES) return false;
+        if (DWT->CYCCNT - dma_started_at > limit) return false;
     }
     NRF_SPIM0->EVENTS_STARTED = 0;
-    if (DWT->CYCCNT - ring_switched_at > NFCB_SEG_LATE_CYCLES) return false;
-    ring_switched_at = DWT->CYCCNT;
-    return true;
+    return DWT->CYCCNT - dma_started_at <= limit;
 }
 
 static void ring_xfer_window(void) {
@@ -692,10 +694,10 @@ static void ring_xfer_window(void) {
     if (!spi_ok) return;
     nfcb_tx(raw_xfer.frame, raw_xfer.length);
     NRF_SPIM0->EVENTS_STARTED = 0;
-    ring_switched_at = dma_started_at = DWT->CYCCNT;
+    dma_started_at = DWT->CYCCNT;
     start_dma(NFCB_RING_SEG - 1u); /* MAXCNT = NFCB_RING_SEG */
     if (!spi_ok) return;
-    if (!ring_wait_started()) {
+    if (!ring_wait_started(0)) {
         stop_dma();
         return;
     }
@@ -733,11 +735,14 @@ static bool ring_receive(uint32_t wait_us) {
     uint8_t *ring = nfcb_samples();
     uint32_t started_at = dma_started_at;
     uint32_t done = 0, scanned = 1, onset = 0; /* stream positions; byte 0 is junk */
-    bool found = false, ok = false;
+    bool found = false, ok = false, late = false;
 
     for (uint32_t seg = 1; ; seg++) {
         /* Segment `seg` has started, so `seg - 1` is complete. */
-        if (!ring_wait_started()) break;
+        if (!ring_wait_started(seg)) {
+            late = true;
+            break;
+        }
         NRF_SPIM0->RXD.PTR = (uint32_t)(ring + ((seg + 1u) % NFCB_RING_SEGS) * NFCB_RING_SEG);
         done = seg * NFCB_RING_SEG;
         while (!found && scanned < done) {
@@ -763,8 +768,8 @@ static bool ring_receive(uint32_t wait_us) {
     }
     stop_dma();
     if (!ok) {
-        if (found) {
-            NRF_LOG_INFO("locate: overrun at %dus", done);
+        if (late) {
+            NRF_LOG_INFO("locate: ring late at %dus", done);
         } else {
             NRF_LOG_INFO("locate: no reply in %dus", done);
         }
@@ -790,8 +795,9 @@ bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
     raw_xfer.frame = frame;
     raw_xfer.length = length;
     raw_xfer.ran = false;
-    /* settle + up to ~9ms TX + one segment switch */
-    request_timeslot(20000u, ring_xfer_window);
+    /* Closing the session waits for the slot to expire, and the ring needs
+     * service within ~8ms: size the slot to TX (10 ETU/byte), no more. */
+    request_timeslot(FRONTEND_SETTLE_US + (length * 10u + 30u) * 10u + 2000u, ring_xfer_window);
     if (!raw_xfer.ran || !spi_ok || !ring_receive(wait_us)) return false;
 
     const uint8_t *rx = nfcb_samples();
