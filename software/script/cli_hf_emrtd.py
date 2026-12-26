@@ -54,6 +54,7 @@ _MAX_CHUNKS = 12  # 252 bytes cap, generous for a SecurityInfos SET
 # (TR-03110 part 3, table A.1). Matched by prefix: a protocol OID adds
 # cipher/keylength arcs after these.
 _OID_PREFIXES = (
+    ("0.4.0.127.0.7.2.2.1", "Chip Authentication public key"),
     ("0.4.0.127.0.7.2.2.4", "PACE"),
     ("0.4.0.127.0.7.2.2.3", "Chip Authentication"),
     ("0.4.0.127.0.7.2.2.2", "Terminal Authentication"),
