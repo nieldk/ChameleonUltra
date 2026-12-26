@@ -146,6 +146,7 @@ static uint16_t crc_error(const receiver_t *edge) {
     return iso15693_crc16(edge->data, payload) ^ edge->data[payload] ^ ((uint16_t)edge->data[payload + 1] << 8);
 }
 
+#if CONFIG_ST25TB_REPAIR
 /* A CRC error identifies at most two one/two-byte repairs. The generated
  * class skips impossible CRC work while retaining the original candidate order
  * and shared 16-hypothesis budget across all I/Q choices. */
@@ -202,6 +203,8 @@ static bool verify_repair(receiver_t *edge, unsigned index, uint8_t mask,
     return false;
 }
 
+#endif
+
 static bool check_candidate(receiver_t *edge, unsigned *checks) {
     if (!*checks) {
         return false;
@@ -211,6 +214,9 @@ static bool check_candidate(receiver_t *edge, unsigned *checks) {
     if (!error) {
         return true;
     }
+#if !CONFIG_ST25TB_REPAIR
+    return false;
+#else
     const repair_entry_t *entry = find_repairs(error);
     if (!entry) {
         /* No one/two-byte choice can pass. Preserve the consumed hypothesis
@@ -269,6 +275,7 @@ static bool check_candidate(receiver_t *edge, unsigned *checks) {
     }
     *checks -= variants;
     return false;
+#endif
 }
 
 /* Each axis can miss a weak edge pair. Retry differing bytes of the same frame. */
