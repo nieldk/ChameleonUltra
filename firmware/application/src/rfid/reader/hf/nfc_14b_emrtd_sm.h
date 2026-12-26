@@ -11,7 +11,7 @@
 #define NFCB_SM_RESP_BYTES 256u
 
 /* Take over the open session with the PACE session keys, SSC = 0. */
-void nfcb_sm_start(const uint8_t *ks_enc, const uint8_t *ks_mac);
+void nfcb_sm_start(const uint8_t *ks_enc, const uint8_t *ks_mac, size_t key_len);
 /* Wipe keys and close the field. No-op if not active. */
 void nfcb_sm_stop(void);
 bool nfcb_sm_active(void);

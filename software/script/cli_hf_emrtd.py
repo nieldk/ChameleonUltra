@@ -235,27 +235,31 @@ _BAC_FAILURE_STEPS = {
 }
 
 
-_PACE_NIST_P256_PARAM_ID = 12  # BSI TR-03110 part 3, StandardizedDomainParameters table
-_PACE_ECDH_GM_AES128 = "0.4.0.127.0.7.2.2.4.2.2"  # the only suite in firmware
+# What the firmware implements: ECDH-GM with AES-CBC-CMAC, keyed by key size,
+# on these standardized domain parameters (BSI TR-03110 part 3).
+_PACE_SUITES = {
+    "0.4.0.127.0.7.2.2.4.2.2": 16,
+    "0.4.0.127.0.7.2.2.4.2.3": 24,
+    "0.4.0.127.0.7.2.2.4.2.4": 32,
+}
+# NIST P-256, brainpoolP256r1, NIST P-384, brainpoolP384r1
+_PACE_PARAM_IDS = (None, 12, 13, 15, 16)
 
 
-def _derive_pace_kpi_mrz(mrz_info):
-    """ICAO 9303-11 9.7.1.1/9.7.2, MRZ-based password: K = SHA-1(MRZ_information),
-    the FULL 20-byte digest -- unlike BAC's KSeed, this is NOT truncated to
-    16 bytes before the KDF. Then K_pi = KDF(K, 3) = SHA-1(K || 00000003)[:16].
-    No DES-parity adjustment: PACE's AES-128 keys don't need it (that's a
-    3DES/BAC-specific step), confirmed against the ICAO 9303-11 Appendix G
-    worked example before this was written."""
-    k = hashlib.sha1(mrz_info.encode("ascii")).digest()
-    return hashlib.sha1(k + (3).to_bytes(4, "big")).digest()[:16]
+def _pace_kdf(k, counter, keylen):
+    """ICAO 9303-11 9.7.1.1: SHA-1 for AES-128, SHA-256 for AES-192/256."""
+    h = hashlib.sha1 if keylen == 16 else hashlib.sha256
+    return h(k + counter.to_bytes(4, "big")).digest()[:keylen]
 
 
-def _derive_pace_kpi_can(can):
-    """ICAO 9303-11 9.7.1.1/9.7.2, CAN-based password: K = the CAN's own
-    raw ASCII bytes (no hash at this stage -- that's the one difference
-    from the MRZ path above). Then K_pi = KDF(K, 3), same as above."""
-    k = can.encode("ascii")
-    return hashlib.sha1(k + (3).to_bytes(4, "big")).digest()[:16]
+def _derive_pace_kpi_mrz(mrz_info, keylen=16):
+    """K_pi = KDF(K, 3), K the full SHA-1 of MRZ_information."""
+    return _pace_kdf(hashlib.sha1(mrz_info.encode("ascii")).digest(), 3, keylen)
+
+
+def _derive_pace_kpi_can(can, keylen=16):
+    """K_pi = KDF(K, 3), K the CAN's ASCII bytes."""
+    return _pace_kdf(can.encode("ascii"), 3, keylen)
 
 
 # Mirrors nfcb_pace_result_t (nfc_14b_emrtd_pace.h) -- NFCB_PACE_OK is 14,
@@ -280,6 +284,7 @@ _PACE_FAILURE_STEPS = {
     12: "GA step 4 failed, SW={sw}",
     13: "mutual authentication token mismatch -- wrong password (check the "
         "MRZ fields or CAN), or a transport/desync error",
+    15: "cipher suite or curve not supported by this firmware",
 }
 # Which of hf14b_4_emrtd_pace()'s SW fields corresponds to each failed-SW
 # result code above (mirrors nfcb_pace_result_t's SW-bearing steps).
@@ -674,20 +679,23 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         # A document that offers PACE never falls back to BAC
         if offered:
             pace_info = next((i for i in offered
-                              if i["oid"] == _PACE_ECDH_GM_AES128
-                              and i["param_id"] in (None, _PACE_NIST_P256_PARAM_ID)), None)
+                              if i["oid"] in _PACE_SUITES
+                              and i["param_id"] in _PACE_PARAM_IDS), None)
             if pace_info is None:
-                print(f"\n{CR}PACE offered, but only ECDH-GM-AES128 on NIST P-256 "
-                      f"is implemented{C0}")
+                print(f"\n{CR}PACE offered, but only ECDH-GM-AES on NIST P-256/P-384 "
+                      f"and brainpoolP256r1/P384r1 is implemented{C0}")
                 return
+            keylen = _PACE_SUITES[pace_info["oid"]]
             if mrz_info is not None:
-                kpi, password_ref = _derive_pace_kpi_mrz(mrz_info), 1
+                kpi, password_ref = _derive_pace_kpi_mrz(mrz_info, keylen), 1
             else:
-                kpi, password_ref = _derive_pace_kpi_can(can), 2
+                kpi, password_ref = _derive_pace_kpi_can(can, keylen), 2
             param_id = pace_info["param_id"]
 
             with _framed("PACE authentication"):
                 has_param = param_id is not None
+                if param_id in (15, 16):
+                    print("  384-bit curve, this takes several seconds")
                 try:
                     p = self.cmd.hf14b_4_emrtd_pace(
                         kpi, pace_info["oid_bytes"], password_ref,

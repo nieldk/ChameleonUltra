@@ -3,8 +3,8 @@
 #include "nfc_14b_4.h"
 #include "emrtd_link.h"
 #include "app_timer.h"
-#include <mbedtls/aes.h>
-#include <aes_cmac.h>
+#include <ocrypto_aes_cbc.h>
+#include <ocrypto_aes_cmac.h>
 #include <string.h>
 #define NRF_LOG_MODULE_NAME emrtdsm
 #include "nrf_log.h"
@@ -16,8 +16,9 @@ APP_TIMER_DEF(m_idle_timer);
 static bool m_timer_created;
 static volatile bool m_expired;
 static bool m_active;
-static uint8_t m_ks_enc[16];
-static uint8_t m_ks_mac[16];
+static uint8_t m_ks_enc[32];
+static uint8_t m_ks_mac[32];
+static size_t m_key_len;
 static uint8_t m_ssc[16];
 static uint8_t m_resp[NFCB_SM_RESP_BYTES];
 /* MAC input and decrypt output share this: SSC + response DOs + padding. */
@@ -34,13 +35,14 @@ static void idle_restart(void) {
     app_timer_start(m_idle_timer, APP_TIMER_TICKS(SM_IDLE_MS), NULL);
 }
 
-void nfcb_sm_start(const uint8_t *ks_enc, const uint8_t *ks_mac) {
+void nfcb_sm_start(const uint8_t *ks_enc, const uint8_t *ks_mac, size_t key_len) {
     if (!m_timer_created) {
         m_timer_created = app_timer_create(&m_idle_timer, APP_TIMER_MODE_SINGLE_SHOT,
                                            idle_handler) == NRF_SUCCESS;
     }
-    memcpy(m_ks_enc, ks_enc, 16);
-    memcpy(m_ks_mac, ks_mac, 16);
+    m_key_len = key_len;
+    memcpy(m_ks_enc, ks_enc, key_len);
+    memcpy(m_ks_mac, ks_mac, key_len);
     memset(m_ssc, 0, sizeof(m_ssc));
     m_active = true;
     idle_restart();
@@ -78,19 +80,15 @@ static size_t pad16(uint8_t *buf, size_t len) {
 }
 
 /* AES-CBC with IV = E(KSenc, SSC). len is a multiple of 16. */
-static bool sm_crypt(bool encrypt, const uint8_t *in, size_t len, uint8_t *out) {
+static void sm_crypt(bool encrypt, const uint8_t *in, size_t len, uint8_t *out) {
+    static const uint8_t zero_iv[16] = { 0 };
     uint8_t iv[16];
-    mbedtls_aes_context aes;
-    mbedtls_aes_init(&aes);
-    bool ok = mbedtls_aes_setkey_enc(&aes, m_ks_enc, 128) == 0
-              && mbedtls_aes_crypt_ecb(&aes, MBEDTLS_AES_ENCRYPT, m_ssc, iv) == 0;
-    if (ok && !encrypt) ok = mbedtls_aes_setkey_dec(&aes, m_ks_enc, 128) == 0;
-    if (ok) {
-        ok = mbedtls_aes_crypt_cbc(&aes, encrypt ? MBEDTLS_AES_ENCRYPT : MBEDTLS_AES_DECRYPT,
-                                   len, iv, in, out) == 0;
+    ocrypto_aes_cbc_encrypt(iv, m_ssc, 16, m_ks_enc, m_key_len, zero_iv);
+    if (encrypt) {
+        ocrypto_aes_cbc_encrypt(out, in, len, m_ks_enc, m_key_len, iv);
+    } else {
+        ocrypto_aes_cbc_decrypt(out, in, len, m_ks_enc, m_key_len, iv);
     }
-    mbedtls_aes_free(&aes);
-    return ok;
 }
 
 /* Append DO'8E' over SSC || pad(header) || dos, then exchange. */
@@ -106,7 +104,7 @@ static bool sm_exchange(const uint8_t header[4], const uint8_t *dos, size_t dos_
     n = pad16(m_work, n);
 
     uint8_t cmac[16];
-    if (!aes_cmac(m_ks_mac, 16, m_work, n, cmac)) return false;
+    ocrypto_aes_cmac_authenticate(cmac, sizeof(cmac), m_work, n, m_ks_mac, m_key_len);
 
     uint8_t apdu[NFCB_TCL_MAX_APDU_BYTES];
     size_t o = 0;
@@ -153,7 +151,7 @@ static bool sm_check(size_t resp_len, const uint8_t **do87, size_t *do87_len, ui
             memcpy(&m_work[16], m_resp, start);
             size_t n = pad16(m_work, 16u + start);
             uint8_t cmac[16];
-            if (!aes_cmac(m_ks_mac, 16, m_work, n, cmac)) return false;
+            ocrypto_aes_cmac_authenticate(cmac, sizeof(cmac), m_work, n, m_ks_mac, m_key_len);
             return memcmp(cmac, &m_resp[p], 8) == 0;
         }
         p += len;
@@ -172,7 +170,7 @@ bool nfcb_sm_select(uint8_t p1, const uint8_t *data, size_t data_len, uint16_t *
     memcpy(plain, data, data_len);
     pad16(plain, data_len);
     uint8_t do87[3 + 16] = {0x87, 0x11, 0x01};
-    if (!sm_crypt(true, plain, sizeof(plain), &do87[3])) return false;
+    sm_crypt(true, plain, sizeof(plain), &do87[3]);
 
     size_t resp_len = 0;
     if (!sm_exchange(header, do87, sizeof(do87), &resp_len)) return false;
@@ -205,7 +203,7 @@ bool nfcb_sm_read(uint16_t offset, uint8_t le, uint8_t *out, size_t *out_len, ui
     if (do87 == NULL) return true; /* status only */
     if (do87_len < 17u || do87[0] != 0x01 || ((do87_len - 1u) % 16u) != 0u) return false;
     size_t clen = do87_len - 1u;
-    if (!sm_crypt(false, do87 + 1, clen, m_work)) return false;
+    sm_crypt(false, do87 + 1, clen, m_work);
     while (clen > 0u && m_work[clen - 1u] == 0x00) clen--;
     if (clen == 0u || m_work[clen - 1u] != 0x80) return false;
     clen--;

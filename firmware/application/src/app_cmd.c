@@ -890,14 +890,23 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_bac(uint16_t cmd, uint16_t s
  * token mismatch) is in `result`, not the transport status.
  */
 static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    /* kpi[0:16] ref has_param param_id oid_len oid [keep [kpi[16:]]] */
     if (length < 16 + 1 + 1 + 1 + 1) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
-    const uint8_t *kpi = &data[0];
     uint8_t password_ref = data[16];
     bool has_param = data[17] != 0;
     uint8_t param_id = data[18];
     uint8_t oid_len = data[19];
     if (oid_len > 20 || (uint16_t)(20 + oid_len) > length) return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     const uint8_t *oid = &data[20];
+
+    size_t keylen = nfcb_pace_key_len(oid, oid_len);
+    size_t rest = keylen > 16 ? keylen - 16 : 0;
+    if (keylen == 0 || (size_t)length < 20u + oid_len + (rest ? 1u + rest : 0u)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    uint8_t kpi[32];
+    memcpy(kpi, data, 16);
+    if (rest) memcpy(&kpi[16], &data[21 + oid_len], rest);
 
     uint8_t atqb[14];
     uint8_t atqb_len = 0;
@@ -913,7 +922,7 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t 
     nfcb_pace_outcome_t outcome;
     nfcb_emrtd_pace(kpi, oid, oid_len, password_ref, has_param, param_id, &outcome);
     if (keep && outcome.result == NFCB_PACE_OK) {
-        nfcb_sm_start(outcome.ks_enc, outcome.ks_mac);
+        nfcb_sm_start(outcome.ks_enc, outcome.ks_mac, keylen);
     } else {
         emrtd_link_close();
     }
@@ -926,8 +935,8 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t 
     out[out_len++] = (uint8_t)outcome.result;
     memcpy(&out[out_len], outcome.mse_set_at_sw, 2); out_len += 2;
     memcpy(&out[out_len], outcome.ga_sw, 8);         out_len += 8;
-    memcpy(&out[out_len], outcome.ks_enc, 16);       out_len += 16;
-    memcpy(&out[out_len], outcome.ks_mac, 16);       out_len += 16;
+    memcpy(&out[out_len], outcome.ks_enc, keylen);   out_len += keylen;
+    memcpy(&out[out_len], outcome.ks_mac, keylen);   out_len += keylen;
 
     return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
 }

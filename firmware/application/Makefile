@@ -420,10 +420,10 @@ endif
 # crypto/micro-ecc/ — uECC.c #includes uECC.h, uECC_vli.h, types.h and the
 # curve/asm .inc files, so all of them must be present (only uECC.c is compiled).
 # Needed by STANDALONE_U2F (FIDO U2F ECDSA) and separately by
-# ENABLE_HF14B_SCAN's PACE support (nfc_14b_emrtd_pace.c, NIST P-256 key
+# ENABLE_HF14B_SCAN's PACE support (nfc_emrtd_ec.c, NIST P-256 key
 # agreement) -- either one alone must pull this in, so it is no longer
 # gated on STANDALONE_U2F by itself. uECC_ENABLE_VLI_API exposes the
-# modular-arithmetic primitives (uECC_vli.h) that nfc_14b_emrtd_pace.c's
+# modular-arithmetic primitives (uECC_vli.h) that nfc_emrtd_ec.c's
 # own point-addition needs; STANDALONE_U2F's mode_u2f.c does not use them
 # but is unaffected by them being visible.
 ifneq (,$(filter 1,$(strip $(STANDALONE_U2F)) $(strip $(ENABLE_HF14B_SCAN))))
@@ -605,10 +605,12 @@ LIB_FILES += \
 
 ifeq	(${CURRENT_DEVICE_TYPE}, ${CHAMELEON_ULTRA})
 ifeq ($(strip $(ENABLE_HF14B_SCAN)),1)
+  INC_FOLDERS += $(SDK_ROOT)/external/nrf_oberon/include
   SRC_FILES +=\
     $(PROJ_DIR)/rfid/reader/hf/nfcb_decode.c \
     $(PROJ_DIR)/rfid/reader/hf/nfcb_reader.c \
     $(PROJ_DIR)/rfid/reader/hf/nfc_14b_4.c \
+    $(PROJ_DIR)/rfid/reader/hf/nfc_emrtd_ec.c \
     $(PROJ_DIR)/rfid/reader/hf/nfc_14a_tcl.c \
     $(PROJ_DIR)/rfid/reader/hf/emrtd_link.c \
     $(PROJ_DIR)/rfid/reader/hf/nfc_14b_emrtd_bac.c \
@@ -726,6 +728,14 @@ endif
     $(TC_DIR)/src/block_modes.c \
     $(DESFIRE_DIR)/shim/mbedtls_compat.c \
 
+  # PACE curves micro-ecc lacks: tiny-crypto ec.c, configured only for these
+  # two objects (workspace size in nfc_emrtd_ec.c must match).
+  ifeq ($(strip $(ENABLE_HF14B_SCAN)),1)
+    SRC_FILES += $(TC_DIR)/src/ec.c
+    TC_EC_FLAGS := -UTC_USER_CONFIG -UTC_EXPECTED_CONFIG_FINGERPRINT \
+                   -DTC_USER_CONFIG=\"tc_ec_config.h\"
+  endif
+
   INC_FOLDERS +=\
     ${DESFIRE_DIR} \
     ${DESFIRE_DIR}/src \
@@ -797,10 +807,11 @@ $(foreach o,$(STANDALONE_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os))
 # -O3 costs tens of KB here. Card emulation and RF paths keep -O3.
 FLASH_SIZE_OBJS := app_cmd logflash wiegand dfc_reader dfc_credential \
                    nfc_14b_4 nfc_14b_emrtd_bac nfc_14b_emrtd_pace nfc_14b_emrtd_sm \
-                   nfc_14a_tcl emrtd_link
+                   nfc_14a_tcl emrtd_link nfc_emrtd_ec ec
 # -fgnu89-inline: some sources rely on plain `inline` emitting a symbol.
 # -U: mf1_crapto1.h only inlines filter() when the whole build is not -Os.
 $(foreach o,$(FLASH_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os -fgnu89-inline -U__OPTIMIZE_SIZE__))
+%/ec.c.o %/nfc_emrtd_ec.c.o: CFLAGS += $(TC_EC_FLAGS)
 
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
 # emulator->credential->num_files` over a DFC_MAX_FILES-sized array. Every
