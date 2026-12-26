@@ -55,6 +55,21 @@ static float project(unsigned begin, unsigned end, float ri, float rq) {
            hf_iq_difference(hf_iq_integral_q, begin, end) * rq;
 }
 
+/* Phase follower: pull the reference toward each decided ETU. */
+#define FOLLOW_GAIN 0.25f
+
+static bool decide(unsigned begin, unsigned end, float *ri, float *rq, bool follow) {
+    float i = hf_iq_difference(hf_iq_integral_i, begin, end);
+    float q = hf_iq_difference(hf_iq_integral_q, begin, end);
+    bool one = i * *ri + q * *rq > 0;
+    if (follow) {
+        float k = (one ? 2.0f : -2.0f) / (end - begin);
+        *ri += FOLLOW_GAIN * (i * k - *ri);
+        *rq += FOLLOW_GAIN * (q * k - *rq);
+    }
+    return one;
+}
+
 /* Longest pause before a character: PICC EGT is 0..19 us (about 2 ETU). */
 #define MAX_GAP_SAMPLES 21u
 
@@ -75,7 +90,7 @@ static bool next_start(unsigned from, unsigned avail, float ri, float rq, unsign
  * start bit, otherwise characters are exactly 10 ETU apart. Returns the frame
  * length (min_len..max_len), 0 if none: EOF has no stop bit, so it is unique. */
 static size_t parse_frame(unsigned pos, unsigned avail, size_t min_len, size_t max_len,
-        float ri, float rq, bool track, uint8_t *out) {
+        float ri, float rq, bool track, bool follow, uint8_t *out) {
     unsigned start = 0;
     for (size_t b = 0; b <= max_len; b++) {
         unsigned base = pos, etu = 12 + b * 10;
@@ -86,13 +101,14 @@ static size_t parse_frame(unsigned pos, unsigned avail, size_t min_len, size_t m
             etu = 0;
         }
         if (base + etu_sample(etu + 10) > avail) return 0;
-        if (project(base + etu_sample(etu), base + etu_sample(etu + 1), ri, rq) > 0) return 0;
+        if (decide(base + etu_sample(etu), base + etu_sample(etu + 1), &ri, &rq, follow)) return 0;
         uint8_t byte = 0;
         for (unsigned bit = 0; bit < 8; bit++)
-            if (project(base + etu_sample(etu + bit + 1), base + etu_sample(etu + bit + 2),
-                        ri, rq) > 0)
+            if (decide(base + etu_sample(etu + bit + 1), base + etu_sample(etu + bit + 2),
+                       &ri, &rq, follow))
                 byte |= 1u << bit;
         float stop = project(base + etu_sample(etu + 9), base + etu_sample(etu + 10), ri, rq);
+        if (stop > 0) decide(base + etu_sample(etu + 9), base + etu_sample(etu + 10), &ri, &rq, follow);
         if (stop <= 0) {
             /* EOF: all 10 ETU low */
             if (b < min_len || byte || stop >= 0) return 0;
@@ -135,8 +151,9 @@ static size_t try_frame(unsigned pos, unsigned avail, size_t min_len, size_t max
             hh < ll * 0.04f || ll < hh * 0.04f)
         return 0;
     float ri = hi - li, rq = hq - lq;
-    for (unsigned track = 0; track < 2; track++) {
-        size_t len = parse_frame(pos, avail, min_len, max_len, ri, rq, track, out);
+    /* Fixed spacing, start-bit resync, then both again with phase following. */
+    for (unsigned mode = 0; mode < 4; mode++) {
+        size_t len = parse_frame(pos, avail, min_len, max_len, ri, rq, mode & 1u, mode >> 1, out);
         if (!len) continue;
         if (crc_matches(out, len)) return len;
         if (crc_error) *crc_error = true;
