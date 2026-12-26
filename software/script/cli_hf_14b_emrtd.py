@@ -24,6 +24,9 @@ worked example before any of this was wired up.
 import argparse
 import hashlib
 import os
+import time
+
+import emrtd_lds as lds
 
 from cli_core import (
     ArgumentParserNoExit,
@@ -370,6 +373,7 @@ _DG_TAGS = {0x61: 1, 0x75: 2, 0x63: 3, 0x76: 4, 0x65: 5, 0x66: 6, 0x67: 7,
             0x68: 8, 0x69: 9, 0x6A: 10, 0x6B: 11, 0x6C: 12, 0x6D: 13,
             0x6E: 14, 0x6F: 15, 0x70: 16}
 _DG_EAC = (3, 4)
+_DG_SLOW = (2, 5, 7)  # images
 _SM_CHUNK = 1024
 _SM_HEAD = 8
 
@@ -409,43 +413,8 @@ def _sm_read_file(cmd, file_id, progress=False):
 
 def _com_dgs(com):
     """DG numbers from EF.COM's tag list (tag 5C)."""
-    header = _der_header(com, 0)
-    pos = header[2] if header else len(com)
-    while pos < len(com):
-        tag = com[pos]
-        two = tag & 0x1F == 0x1F
-        if two:
-            pos += 1
-        h = _der_header(com, pos)
-        if h is None:
-            break
-        start = pos + h[2]
-        if tag == 0x5C and not two:
-            return [_DG_TAGS[t] for t in com[start:start + h[1]] if t in _DG_TAGS]
-        pos = start + h[1]
-    return []
-
-
-def _dg1_mrz(dg1):
-    i = dg1.find(b"\x5f\x1f")
-    h = _der_header(dg1, i + 1) if i >= 0 else None
-    if h is None:
-        return None
-    start = i + 1 + h[2]
-    mrz = dg1[start:start + h[1]].decode("ascii", "replace")
-    width = {90: 30, 72: 36, 88: 44}.get(len(mrz), len(mrz) or 1)
-    return [mrz[i:i + width] for i in range(0, len(mrz), width)]
-
-
-def _face_image(dg2):
-    """First JPEG or JPEG 2000 image inside DG2, as (extension, bytes)."""
-    for magic, ext in ((b"\xff\xd8\xff", "jpg"),
-                       (b"\x00\x00\x00\x0cjP  ", "jp2"),
-                       (b"\xff\x4f\xff\x51", "j2k")):
-        i = dg2.find(magic)
-        if i >= 0:
-            return ext, dg2[i:]
-    return None
+    tags = lds.first(lds.body(com), 0x5C) or b""
+    return [_DG_TAGS[t] for t in tags if t in _DG_TAGS]
 
 
 def _save(directory, name, data):
@@ -455,8 +424,41 @@ def _save(directory, name, data):
     print(f"  saved {path} ({len(data)} bytes)")
 
 
-def _dump_document(cmd, dump_dir):
-    """Read EF.COM and DG1 over the open session; with dump_dir, all files."""
+def _print_dg14(data):
+    for info in _parse_security_infos(lds.body(data)):
+        line = info["protocol"] or "unrecognized protocol"
+        line += f"  OID {info['oid']}"
+        if info["version"] is not None:
+            line += f"  version {info['version']}"
+        print(f"  {line}")
+
+
+def _show_dg(number, data, dump_dir):
+    if number == 1:
+        lds.print_dg1(data)
+    elif number in (2, 5, 7):
+        image = lds.print_image(data)
+        if image and dump_dir:
+            _save(dump_dir, f"{ {2: 'face', 5: 'portrait', 7: 'signature'}[number]}.{image[0]}",
+                  image[1])
+    elif number in (11, 12):
+        images = (lds.print_dg11 if number == 11 else lds.print_dg12)(data)
+        for name, ext, image in images:
+            if dump_dir:
+                _save(dump_dir, f"{name}.{ext}", image)
+    elif number == 14:
+        _print_dg14(data)
+    else:
+        lds.field("Size", f"{len(data)} bytes")
+
+
+def _section(title):
+    print(f"\n--- {title} " + "-" * max(3, 50 - len(title)))
+
+
+def _dump_document(cmd, dump_dir, fast=False):
+    """Read and print every file that needs no EAC, then check the hashes."""
+    start = time.monotonic()
     r = cmd.hf14b_4_emrtd_sm(1)
     if r is None or not r["ok"] or r["sw"] != 0x9000:
         sw = f" SW={r['sw']:04X}" if r and r["sw"] else ""
@@ -467,32 +469,37 @@ def _dump_document(cmd, dump_dir):
 
     com = _sm_read_file(cmd, EF_COM)
     dgs = _com_dgs(com)
-    print(f"  data groups: {', '.join(f'DG{n}' for n in dgs) or 'none listed'}")
+    _section("EF_COM")
+    for n in dgs:
+        lds.field(f"EF_DG{n}", lds.DG_NAMES[n])
     if dump_dir:
         _save(dump_dir, "EF_COM.bin", com)
 
-    if 1 in dgs:
-        dg1 = _sm_read_file(cmd, 0x0101)
-        for line in _dg1_mrz(dg1) or ["(no MRZ found in DG1)"]:
-            print(f"  {line}")
-        if dump_dir:
-            _save(dump_dir, "EF_DG1.bin", dg1)
+    sod = _sm_read_file(cmd, EF_SOD)
+    if dump_dir:
+        _save(dump_dir, "EF_SOD.bin", sod)
 
-    if not dump_dir:
-        return
-    files = [(f"DG{n}", 0x0100 + n) for n in dgs if n != 1 and n not in _DG_EAC]
-    for name, file_id in files + [("SOD", EF_SOD)]:
-        print(f"  reading EF_{name}")
-        try:
-            data = _sm_read_file(cmd, file_id, progress=True)
-        except _SMError as e:
-            print(f"\n  {CR}EF_{name}: {e}{C0}")
-            return
-        _save(dump_dir, f"EF_{name}.bin", data)
-        if name == "DG2":
-            face = _face_image(data)
-            if face:
-                _save(dump_dir, f"face.{face[0]}", face[1])
+    files = {}
+    for n in sorted(dgs):
+        _section(f"EF_DG{n}  {lds.DG_NAMES[n]}")
+        if n in _DG_EAC:
+            print("  not read, needs Terminal Authentication (EAC)")
+            continue
+        if fast and n in _DG_SLOW:
+            print("  skipped (--fast)")
+            continue
+        t0 = time.monotonic()
+        data = _sm_read_file(cmd, 0x0100 + n, progress=n in _DG_SLOW)
+        files[n] = data
+        _show_dg(n, data, dump_dir)
+        if n in _DG_SLOW:
+            lds.field("Read time", f"{time.monotonic() - t0:.1f} s")
+        if dump_dir:
+            _save(dump_dir, f"EF_DG{n}.bin", data)
+
+    _section("EF_SOD  Document Security Object")
+    lds.print_hash_check(sod, files)
+    print(f"\n  read in {time.monotonic() - start:.1f} s")
 
 
 @hf_14b_emrtd.command("info")
@@ -538,8 +545,12 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         )
         parser.add_argument(
             "--dump", type=str, default=None, metavar="<dir>",
-            help="After PACE, also save every readable file (not DG3/DG4) "
-                 "and the face image to this directory.",
+            help="After PACE, also save the files read and their images "
+                 "to this directory.",
+        )
+        parser.add_argument(
+            "--fast", action="store_true",
+            help="After PACE, skip the image data groups (DG2, DG5, DG7).",
         )
         return parser
 
@@ -684,7 +695,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
 
             print(f"  {CG}authenticated{C0}")
             try:
-                _dump_document(self.cmd, args.dump)
+                _dump_document(self.cmd, args.dump, args.fast)
             except (_SMError, UnexpectedResponseError, TimeoutError, OSError) as e:
                 print(f"\n  {CR}read failed: {e}{C0}")
             finally:
