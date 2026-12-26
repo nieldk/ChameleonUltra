@@ -796,19 +796,16 @@ bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
 
     const uint8_t *rx = nfcb_samples();
     hf_iq_prepare();
-    bool any_crc_error = false;
-    for (size_t expected = max_len; expected >= min_len; expected--) {
-        unsigned offset;
-        bool crc_error = false;
-        bool ok = nfcb_decode_iq_checked(rx, NFCB_LONG_IQ_SAMPLES, expected, out, &offset, &crc_error);
-        if (crc_error) any_crc_error = true;
-        if (ok) {
-            NRF_LOG_INFO("locate: decoded %d bytes at offset %d", (int)expected, offset);
-            *out_len = expected;
-            delay_us(SEND_SETTLE_US);
-            return true;
-        }
+    unsigned offset;
+    bool crc_error = false;
+    size_t len = nfcb_decode_iq_var(rx, NFCB_LONG_IQ_SAMPLES, min_len, max_len, out,
+                                    &offset, &crc_error);
+    if (!len) {
+        NRF_LOG_INFO("locate: onset found but not decoded (crc_error_seen=%d)", crc_error);
+        return false;
     }
-    NRF_LOG_INFO("locate: onset found but no candidate length decoded (crc_error_seen=%d)", any_crc_error);
-    return false;
+    NRF_LOG_INFO("locate: decoded %d bytes at offset %d", (int)len, offset);
+    *out_len = len;
+    delay_us(SEND_SETTLE_US);
+    return true;
 }

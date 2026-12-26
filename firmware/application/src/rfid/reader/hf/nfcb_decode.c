@@ -71,38 +71,41 @@ static bool next_start(unsigned from, unsigned avail, float ri, float rq, unsign
     return false;
 }
 
-/* Parse characters and EOF after the SOF at 'pos'. 'track' resyncs on each
- * start bit, otherwise characters are exactly 10 ETU apart. */
-static bool parse_frame(unsigned pos, unsigned avail, size_t expected, float ri, float rq,
-        bool track, uint8_t *out) {
+/* Parse characters after the SOF at 'pos' up to EOF. 'track' resyncs on each
+ * start bit, otherwise characters are exactly 10 ETU apart. Returns the frame
+ * length (min_len..max_len), 0 if none: EOF has no stop bit, so it is unique. */
+static size_t parse_frame(unsigned pos, unsigned avail, size_t min_len, size_t max_len,
+        float ri, float rq, bool track, uint8_t *out) {
     unsigned start = 0;
-    for (unsigned b = 0; b <= expected; b++) {
+    for (size_t b = 0; b <= max_len; b++) {
         unsigned base = pos, etu = 12 + b * 10;
         if (track) {
             unsigned from = b ? start + etu_sample(10) : pos + etu_sample(12);
-            if (!next_start(from, avail, ri, rq, &start)) return false;
+            if (!next_start(from, avail, ri, rq, &start)) return 0;
             base = start;
             etu = 0;
         }
-        if (base + etu_sample(etu + 10) > avail) return false;
-        if (b == expected) {
-            for (unsigned bit = 0; bit < 10; bit++)
-                if (project(base + etu_sample(etu + bit), base + etu_sample(etu + bit + 1),
-                            ri, rq) >= 0)
-                    return false;
-            break;
-        }
-        if (project(base + etu_sample(etu), base + etu_sample(etu + 1), ri, rq) > 0 ||
-                project(base + etu_sample(etu + 9), base + etu_sample(etu + 10), ri, rq) <= 0)
-            return false;
+        if (base + etu_sample(etu + 10) > avail) return 0;
+        if (project(base + etu_sample(etu), base + etu_sample(etu + 1), ri, rq) > 0) return 0;
         uint8_t byte = 0;
         for (unsigned bit = 0; bit < 8; bit++)
             if (project(base + etu_sample(etu + bit + 1), base + etu_sample(etu + bit + 2),
                         ri, rq) > 0)
                 byte |= 1u << bit;
+        float stop = project(base + etu_sample(etu + 9), base + etu_sample(etu + 10), ri, rq);
+        if (stop <= 0) {
+            /* EOF: all 10 ETU low */
+            if (b < min_len || byte || stop >= 0) return 0;
+            for (unsigned bit = 0; bit < 9; bit++)
+                if (project(base + etu_sample(etu + bit), base + etu_sample(etu + bit + 1),
+                            ri, rq) >= 0)
+                    return 0;
+            return b;
+        }
+        if (b == max_len) return 0;
         out[b] = byte;
     }
-    return true;
+    return 0;
 }
 
 static bool crc_matches(const uint8_t *out, size_t expected) {
@@ -111,8 +114,8 @@ static bool crc_matches(const uint8_t *out, size_t expected) {
 }
 
 /* Match the SOF at 'pos' and decode the frame behind it. */
-static bool try_frame(unsigned pos, unsigned avail, size_t expected, uint8_t *out,
-        bool *crc_error) {
+static size_t try_frame(unsigned pos, unsigned avail, size_t min_len, size_t max_len,
+        uint8_t *out, bool *crc_error) {
     unsigned low_end = etu_sample(10), high_end = etu_sample(12);
     /* Reject mismatched SOF phases before float normalization. ADC/window
      * bounds keep the dot product in int32_t; leave rounding margin at zero. */
@@ -120,7 +123,7 @@ static bool try_frame(unsigned pos, unsigned avail, size_t expected, uint8_t *ou
     int16_t low_q = (uint16_t)(hf_iq_integral_q[pos + low_end] - hf_iq_integral_q[pos]);
     int16_t high_i = (uint16_t)(hf_iq_integral_i[pos + high_end] - hf_iq_integral_i[pos + low_end]);
     int16_t high_q = (uint16_t)(hf_iq_integral_q[pos + high_end] - hf_iq_integral_q[pos + low_end]);
-    if ((int32_t)low_i * high_i + (int32_t)low_q * high_q > 1024) return false;
+    if ((int32_t)low_i * high_i + (int32_t)low_q * high_q > 1024) return 0;
     float low_scale = 1.0f / low_end;
     float high_scale = 1.0f / (high_end - low_end);
     float li = hf_iq_difference(hf_iq_integral_i, pos, pos + low_end) * low_scale;
@@ -130,14 +133,15 @@ static bool try_frame(unsigned pos, unsigned avail, size_t expected, uint8_t *ou
     float ll = li * li + lq * lq, hh = hi * hi + hq * hq;
     if (ll < 0.01f || hh < 0.01f || li * hi + lq * hq >= 0 ||
             hh < ll * 0.04f || ll < hh * 0.04f)
-        return false;
+        return 0;
     float ri = hi - li, rq = hq - lq;
     for (unsigned track = 0; track < 2; track++) {
-        if (!parse_frame(pos, avail, expected, ri, rq, track, out)) continue;
-        if (crc_matches(out, expected)) return true;
+        size_t len = parse_frame(pos, avail, min_len, max_len, ri, rq, track, out);
+        if (!len) continue;
+        if (crc_matches(out, len)) return len;
         if (crc_error) *crc_error = true;
     }
-    return false;
+    return 0;
 }
 
 /* CTS (ASK C-ticket) reply: ISO14443-B character frames with no SOF/EOF, ending
@@ -185,16 +189,18 @@ static bool try_frame_cts(unsigned pos, unsigned avail, size_t expected, uint8_t
 /* Data + CRC-B; must cover NFCB_TCL_MAX_FRAME_BYTES. */
 #define NFCB_DECODE_MAX_FRAME_BYTES 74u
 
-static bool decode_iq(const uint8_t *samples, size_t count, size_t expected, uint8_t *out,
-        unsigned *offset, bool conjugate, int32_t mean_i, int32_t mean_q, bool *crc_error,
-        bool cts) {
-    if (!samples || !out || !offset || count > 8192 ||
-            (cts ? (expected != 4) : (expected < 3 || expected > NFCB_DECODE_MAX_FRAME_BYTES)))
-        return false;
-    unsigned total = cts ? etu_sample(expected * 10 + 10) : etu_sample(12 + expected * 10 + 10);
-    unsigned longest = total + (expected + 1) * MAX_GAP_SAMPLES;
+/* out must hold max_len bytes. CTS frames are fixed length (max_len). */
+static size_t decode_iq(const uint8_t *samples, size_t count, size_t min_len, size_t max_len,
+        uint8_t *out, unsigned *offset, bool conjugate, int32_t mean_i, int32_t mean_q,
+        bool *crc_error, bool cts) {
+    if (!samples || !out || !offset || count > 8192 || max_len < min_len ||
+            (cts ? (max_len != 4) : (min_len < 3 || max_len > NFCB_DECODE_MAX_FRAME_BYTES)))
+        return 0;
+    unsigned total = cts ? etu_sample(max_len * 10 + 10) : etu_sample(12 + min_len * 10 + 10);
+    unsigned longest = (cts ? total : etu_sample(12 + max_len * 10 + 10)) +
+                       (max_len + 1) * MAX_GAP_SAMPLES;
     if (count < total)
-        return false;
+        return 0;
     hf_iq_prepare();
     build_cosine();
     /* Reversing the oscillator conjugates the recovered Q axis: sin(x) is
@@ -215,22 +221,24 @@ static bool decode_iq(const uint8_t *samples, size_t count, size_t expected, uin
         phase += SUBCARRIER_STEP;
         if (phase >= SUBCARRIER_PERIOD) phase -= SUBCARRIER_PERIOD;
         for (; pos + longest <= n + 1; pos++) {
-            if ((cts ? try_frame_cts(pos, n + 1, expected, out, crc_error)
-                     : try_frame(pos, n + 1, expected, out, crc_error))) {
+            size_t len = cts ? (try_frame_cts(pos, n + 1, max_len, out, crc_error) ? max_len : 0)
+                             : try_frame(pos, n + 1, min_len, max_len, out, crc_error);
+            if (len) {
                 *offset = pos;
-                return true;
+                return len;
             }
         }
     }
     /* Frames near the end of the capture. */
     for (; pos + total <= count; pos++) {
-        if ((cts ? try_frame_cts(pos, count, expected, out, crc_error)
-                 : try_frame(pos, count, expected, out, crc_error))) {
+        size_t len = cts ? (try_frame_cts(pos, count, max_len, out, crc_error) ? max_len : 0)
+                         : try_frame(pos, count, min_len, max_len, out, crc_error);
+        if (len) {
             *offset = pos;
-            return true;
+            return len;
         }
     }
-    return false;
+    return 0;
 }
 
 bool nfcb_decode_iq(const uint8_t *samples, size_t count, size_t expected,
@@ -238,9 +246,9 @@ bool nfcb_decode_iq(const uint8_t *samples, size_t count, size_t expected,
     return nfcb_decode_iq_checked(samples, count, expected, out, offset, NULL);
 }
 
-static bool decode_checked_core(const uint8_t *samples, size_t count, size_t expected,
-        uint8_t *out, unsigned *offset, bool *crc_error, bool cts) {
-    if (!samples || !count || count > 8192) return false;
+static size_t decode_checked_core(const uint8_t *samples, size_t count, size_t min_len,
+        size_t max_len, uint8_t *out, unsigned *offset, bool *crc_error, bool cts) {
+    if (!samples || !count || count > 8192) return 0;
     int32_t sum_i = 0, sum_q = 0;
     for (size_t n = 0; n < count; n++) {
         unsigned sample = samples[n];
@@ -248,23 +256,27 @@ static bool decode_checked_core(const uint8_t *samples, size_t count, size_t exp
         sum_q += (int)((sample & 15u) ^ 8u) - 8;
     }
     int32_t mean_i = mean_q10(sum_i, count), mean_q = mean_q10(sum_q, count);
-    if (decode_iq(samples, count, expected, out, offset, conjugate_first, mean_i, mean_q,
-                  crc_error, cts))
-        return true;
-    if (!decode_iq(samples, count, expected, out, offset, !conjugate_first, mean_i, mean_q,
-                   crc_error, cts))
-        return false;
-    conjugate_first = !conjugate_first;
-    return true;
+    size_t len = decode_iq(samples, count, min_len, max_len, out, offset, conjugate_first,
+                           mean_i, mean_q, crc_error, cts);
+    if (len) return len;
+    len = decode_iq(samples, count, min_len, max_len, out, offset, !conjugate_first,
+                    mean_i, mean_q, crc_error, cts);
+    if (len) conjugate_first = !conjugate_first;
+    return len;
 }
 
 bool nfcb_decode_iq_checked(const uint8_t *samples, size_t count, size_t expected,
         uint8_t *out, unsigned *offset, bool *crc_error) {
-    return decode_checked_core(samples, count, expected, out, offset, crc_error, false);
+    return decode_checked_core(samples, count, expected, expected, out, offset, crc_error, false) != 0;
+}
+
+size_t nfcb_decode_iq_var(const uint8_t *samples, size_t count, size_t min_len, size_t max_len,
+        uint8_t *out, unsigned *offset, bool *crc_error) {
+    return decode_checked_core(samples, count, min_len, max_len, out, offset, crc_error, false);
 }
 
 /* CTS (ASK C-ticket) reply decode: 4 bytes (2 data + 2 CRC-B), no SOF/EOF. */
 bool nfcb_decode_cts(const uint8_t *samples, size_t count, uint8_t *out, unsigned *offset) {
     bool crc_error = false;
-    return decode_checked_core(samples, count, 4, out, offset, &crc_error, true);
+    return decode_checked_core(samples, count, 4, 4, out, offset, &crc_error, true) != 0;
 }
