@@ -32,21 +32,6 @@
 NRF_LOG_MODULE_REGISTER();
 
 #define NFCB_ATQB_BYTES 14u
-/* No buffers of its own: this carves its scratch space out of pskdemod.h's
- * psk_shared_pwm_vals, the PSK LF-emulation PWM table (the single biggest
- * static allocation in this firmware, and otherwise idle here). That pool
- * is only live while the device is in TAG mode emulating a PSK-encoded LF
- * tag (Indala/Keri/NexWatch); before_reader_run() requires READER mode to
- * even start this scan, and a slot's PWM table is rebuilt fresh from tag
- * data every time emulation (re)starts (see indala_modulator() etc.), so
- * there is nothing of value in the pool to lose. ChameleonUnleashed's own
- * 8192-sample window doesn't quite fit in this one pool; 7167 is the most
- * this pool holds while keeping the uint16_t integral arrays 2-byte aligned
- * (7167+1 = 7168, even). NFCB_ATQB_IQ_SAMPLES itself now lives in
- * nfcb_reader.h (nfc_14b_4.c reuses it for the same fixed-length frames). */
-_Static_assert(sizeof(psk_shared_pwm_vals) >=
-                   5u * (NFCB_ATQB_IQ_SAMPLES + 1u) + HF_IQ_COSINE_ENTRIES * 2u,
-               "NFCB_ATQB_IQ_SAMPLES no longer fits in the shared PSK PWM pool");
 #define CPU_CYCLES_PER_US 64u
 #define SPI_TIMEOUT_CYCLES 64000u
 #define READER_RESET_TIMEOUT_CYCLES 640000u
@@ -94,11 +79,18 @@ static uint8_t *nfcb_samples(void) {
     return (uint8_t *)psk_shared_pwm_vals;
 }
 
+/* Q integrals and cosine live outside the pool: it is too small for a long
+ * window, and raw captures would overwrite the cosine table. */
+static uint16_t iq_integral_q[NFCB_LONG_IQ_SAMPLES + 1u];
+static int16_t iq_cosine[HF_IQ_COSINE_ENTRIES];
+
+_Static_assert(3u * (NFCB_LONG_IQ_SAMPLES + 1u) <= sizeof(psk_shared_pwm_vals), "iq pool");
+
 uint8_t *hf_iq_prepare(void) {
     uint8_t *pool = nfcb_samples();
-    hf_iq_integral_i = (uint16_t *)(pool + (NFCB_ATQB_IQ_SAMPLES + 1u));
-    hf_iq_integral_q = hf_iq_integral_i + (NFCB_ATQB_IQ_SAMPLES + 1u);
-    hf_iq_cosine = (int16_t *)((uint8_t *)hf_iq_integral_q + (NFCB_ATQB_IQ_SAMPLES + 1u) * 2u);
+    hf_iq_integral_i = (uint16_t *)(pool + (NFCB_LONG_IQ_SAMPLES + 1u));
+    hf_iq_integral_q = iq_integral_q;
+    hf_iq_cosine = iq_cosine;
     return pool;
 }
 
@@ -180,6 +172,8 @@ static uint32_t dma_started_at;
  * wedged SPI bus). nfcb_pcd_probe_timing() is the one caller that passes a
  * larger value, because its capture is deliberately far longer than
  * anything else here. */
+static void stop_dma(void);
+
 static void end_dma_timeout(uint32_t timeout_cycles) {
     while (!NRF_SPIM0->EVENTS_END) {
         if (DWT->CYCCNT - dma_started_at > timeout_cycles) {
@@ -187,6 +181,11 @@ static void end_dma_timeout(uint32_t timeout_cycles) {
             break;
         }
     }
+    stop_dma();
+}
+
+static void stop_dma(void) {
+    NRF_SPIM0->SHORTS = 0;
     NRF_SPIM0->TASKS_STOP = 1;
     uint32_t start = DWT->CYCCNT;
     while (!NRF_SPIM0->EVENTS_STOPPED && DWT->CYCCNT - start < SPI_TIMEOUT_CYCLES) {}
@@ -493,52 +492,6 @@ bool nfcb_pcd_exchange_cts(const uint8_t *payload, size_t payload_len,
     return pcd_exchange(payload, payload_len, iq_samples, 4, out, true);
 }
 
-/* Variable-length T=CL I-block exchange. The BPSK decoder has to know the
- * expected frame length up front (it anchors on an exact SOF..EOF bit count),
- * so an I-block response of unknown length is recovered by capturing ONCE
- * (the RF/timeslot-expensive part) and then re-running the cheap software
- * decode at each candidate length from max_len down to min_len, accepting
- * the first one whose CRC-B checks out. A wrong candidate length only
- * desyncs the EOF-bit check or the CRC, so false-accepts are not a practical
- * risk at CRC-16 odds.
- *
- * ONE transmission, at whatever ASK depth tx_low already holds -- every
- * caller of this function (nfc_14b_4.c) runs strictly after a successful
- * nfcb_tcl_select(), which already resolved the card's depth via its own
- * REQB/WUPB retry and left tx_low set to it (same depth ATTRIB's single
- * nfcb_pcd_exchange() call then reuses without retrying). An earlier
- * version of this function retried both depths here too, on the theory
- * that the depth wasn't known yet -- it was, and retrying meant sending a
- * SECOND valid command to the card before any reply to the first had a
- * chance to arrive for a slow-answering card (confirmed on hardware,
- * 2026-12-25: a GET CHALLENGE exchange showed two back-to-back
- * transmissions here, then a third from the locate fallback, before the
- * card's real ~15ms reply window had even elapsed once -- and the locate
- * capture that followed found nothing at all, not even noise shaped like
- * a reply, consistent with the card going silent after receiving
- * overlapping out-of-sequence commands). Removed; see nfc_14b_4.h. */
-bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
-        unsigned iq_samples, size_t min_len, size_t max_len,
-        uint8_t *out, size_t *out_len) {
-    if (min_len < 3 || max_len < min_len) return false;
-    if (!pcd_capture(payload, payload_len, iq_samples)) return false;
-    for (size_t expected = max_len; expected >= min_len; expected--) {
-        unsigned offset;
-        bool crc_error = false;
-        bool ok = nfcb_decode_iq_checked(nfcb_samples() + 1, iq_samples, expected,
-                out, &offset, &crc_error);
-#if NFCB_DEBUG
-        if (ok || expected == min_len) pcd_capture_probe(iq_samples, expected, ok, crc_error);
-#endif
-        if (ok) {
-            *out_len = expected;
-            delay_us(SEND_SETTLE_US);
-            return true;
-        }
-    }
-    return false;
-}
-
 #define NFCB_ATTRIB_REPLY_BYTES 3u /* MBLI|CID + CRC-B */
 
 /* ATTRIB with no higher-layer INF: 106 kbit/s both ways, 256-byte PCD frame,
@@ -630,9 +583,8 @@ uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len, uint8_t *out_attr
  * to size out_chunks). */
 #define NFCB_PROBE_DMA_TIMEOUT_CYCLES (NFCB_TIMING_PROBE_SAMPLES * CPU_CYCLES_PER_US * 2u)
 
-/* Shared by nfcb_pcd_probe_timing() and nfcb_pcd_exchange_locate(): TX the
- * frame, then capture `samples` raw bytes (bypassing hf_iq_prepare()'s
- * integral-array carve-out -- neither caller decodes during this capture)
+/* nfcb_pcd_probe_timing(): TX the frame, then capture `samples` raw bytes (no integral arrays,
+ * nothing is decoded)
  * in one timeslot, with a timeout scoped to that sample count rather than
  * the ~10ms end_dma() default. */
 static struct {
@@ -640,9 +592,7 @@ static struct {
     size_t length;
     unsigned samples;
     uint32_t dma_timeout_cycles;
-    unsigned skip_us; /* nfcb_pcd_exchange_locate() always sets this to 0 --
-                        * only nfcb_pcd_probe_timing() ever uses a nonzero
-                        * value, both share this one static struct. */
+    unsigned skip_us; /* probe_timing() only */
     bool ran;
 } raw_xfer;
 
@@ -709,154 +659,148 @@ bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
 }
 
 /* ---------------------------------------------------------------------
- * Locate-then-decode: a slow-answering I-block exchange that the existing
- * ~7ms decode-capable window (nfcb_pcd_exchange_var()) cannot reach, but
- * that does not need the full incremental-decoder rewrite either, because
- * real hardware (2026-12-25, nfcb_pcd_probe_timing() against Niel's
- * passport's GET CHALLENGE) measured the reply arriving around 15ms after
- * TX -- far under the ~154.6ms worst case, but still past the batch
- * decoder's RAM-bound ~7.2ms ceiling (nfcb_decode.c needs ~5 bytes of
- * scratch per decoded sample; a window long enough for 15-17ms would not
- * fit the pool at that cost -- see nfc_14b_4.h).
- *
- * The trick: capture a LONGER window raw-only (cheap, 1 byte/sample, same
- * as nfcb_pcd_probe_timing() -- no integral arrays needed until we know
- * roughly where to look), scan it coarsely for where reply energy first
- * appears (same peak-to-peak technique, cheap, no RF time), then memmove
- * just the needed slice down to the pool's start and run the existing,
- * unmodified nfcb_decode_iq_checked() on it exactly as every other caller
- * here does. One TX, one capture, one timeslot -- not a retry loop, and
- * not the reverted field-held-reopen pattern.
- *
- * NFCB_LOCATE_SAMPLES was 20000 (~20ms) until a clean, complete hardware
- * capture (2026-12-25) of a full BAC session showed why that was not
- * enough: SELECT AID (onset ~3.6ms) and GET CHALLENGE (onset ~13.6ms)
- * both succeeded inside it, but EXTERNAL AUTHENTICATE -- sent moments
- * later in the SAME session -- got "no reply found in 20000us window":
- * zero onset anywhere in the capture, not a decode-range miss past onset.
- * EXTERNAL AUTHENTICATE does real 3DES decrypt+verify+encrypt card-side,
- * unlike GET CHALLENGE's simpler RNG reply, so needing more than 20ms
- * end-to-end is the likely explanation -- not yet hardware-confirmed.
- * Raised to 29000 (~29ms), keeping the total timeslot request (see
- * raw_xfer_window()'s caller below) at 45000us, the same ceiling
- * nfcb_pcd_probe_timing() already exercised successfully on this
- * hardware, rather than extrapolating past it; headroom exists up to
- * the full pool if 29ms still isn't enough. NFCB_LOCATE_THRESHOLD=8
- * is set from the earlier GET CHALLENGE timing measurement: idle noise
- * read ~1, TX-tail ringing read ~4, the real reply read 15 (saturated)
- * -- 8 sits clear of both without being tuned to any one card's signal
- * strength, so treat it as a reasonable first cut, not a calibrated
- * constant.
- *
- * CONFIRMED ON HARDWARE (2026-12-25): the memmove-then-decode step and
- * NFCB_LOCATE_ONSET_MARGIN both work as intended -- SELECT AID and GET
- * CHALLENGE each decoded cleanly (5 and 13 bytes) from a single locate
- * capture. EXTERNAL AUTHENTICATE's own outcome at the new 29ms window
- * is the open question this raise is meant to answer, not this path.
+ * Long-wait receive: SPIM refills a ring of segments while completed ones are
+ * scanned for reply energy, so the wait (up to FWT) is not limited by RAM.
+ * Only TX runs in a timeslot: FWT can exceed the 100ms slot limit.
  */
-#define NFCB_LOCATE_SAMPLES 29000u
-#define NFCB_LOCATE_DMA_TIMEOUT_CYCLES (NFCB_LOCATE_SAMPLES * CPU_CYCLES_PER_US * 2u)
-#define NFCB_LOCATE_SCAN_CHUNK 200u   /* ~0.2ms onset-search resolution */
-#define NFCB_LOCATE_THRESHOLD 8       /* see measurement note above */
-#define NFCB_LOCATE_ONSET_MARGIN 1500u /* back up ~1.5ms before the detected onset, so as not to clip SOF */
+#define NFCB_RING_SEG       4096u     /* 4.1ms at 1MSa/s */
+#define NFCB_RING_SEGS      8u
+#define NFCB_RING_BYTES     (NFCB_RING_SEG * NFCB_RING_SEGS)
+#define NFCB_SCAN_CHUNK     200u      /* onset resolution, ~0.2ms */
+#define NFCB_SCAN_THRESHOLD 8         /* I/Q p-p: idle ~1, TX tail ~4, reply ~15 */
+#define NFCB_ONSET_MARGIN   400u      /* kept before onset; a 74-byte frame needs ~7.2k */
+/* Later than this between buffer switches, a segment may have been reused. */
+#define NFCB_SEG_LATE_CYCLES (NFCB_RING_SEG * 3u / 2u * CPU_CYCLES_PER_US)
+
+_Static_assert(NFCB_RING_BYTES <= sizeof(psk_shared_pwm_vals), "ring");
+
+static uint32_t ring_switched_at;
+
+static bool ring_wait_started(void) {
+    while (!NRF_SPIM0->EVENTS_STARTED) {
+        if (DWT->CYCCNT - ring_switched_at > NFCB_SEG_LATE_CYCLES) return false;
+    }
+    NRF_SPIM0->EVENTS_STARTED = 0;
+    if (DWT->CYCCNT - ring_switched_at > NFCB_SEG_LATE_CYCLES) return false;
+    ring_switched_at = DWT->CYCCNT;
+    return true;
+}
+
+static void ring_xfer_window(void) {
+    prepare_receive();
+    delay_us(FRONTEND_SETTLE_US);
+    if (!spi_ok) return;
+    nfcb_tx(raw_xfer.frame, raw_xfer.length);
+    NRF_SPIM0->EVENTS_STARTED = 0;
+    ring_switched_at = dma_started_at = DWT->CYCCNT;
+    start_dma(NFCB_RING_SEG - 1u); /* MAXCNT = NFCB_RING_SEG */
+    if (!spi_ok) return;
+    if (!ring_wait_started()) {
+        stop_dma();
+        return;
+    }
+    /* PTR is double-buffered: queue segment 1, then chain without a gap. */
+    NRF_SPIM0->RXD.PTR = (uint32_t)(nfcb_samples() + NFCB_RING_SEG);
+    NRF_SPIM0->SHORTS = SPIM_SHORTS_END_START_Msk;
+    raw_xfer.ran = true;
+}
+
+static void reverse_bytes(uint8_t *p, size_t n) {
+    for (size_t i = 0; i < n / 2; i++) {
+        uint8_t t = p[i];
+        p[i] = p[n - 1 - i];
+        p[n - 1 - i] = t;
+    }
+}
+
+static unsigned chunk_swing(const uint8_t *rx, unsigned n) {
+    int imin = 7, imax = -8, qmin = 7, qmax = -8;
+    for (unsigned k = 0; k < n; k++) {
+        unsigned sample = rx[k];
+        int i = (int8_t)sample >> 4;
+        int q = (int)((sample & 15u) ^ 8u) - 8;
+        if (i < imin) imin = i;
+        if (i > imax) imax = i;
+        if (q < qmin) qmin = q;
+        if (q > qmax) qmax = q;
+    }
+    return (imax - imin) > (qmax - qmin) ? imax - imin : qmax - qmin;
+}
+
+/* Run the ring until a reply onset plus one decode window is in RAM, or
+ * wait_us passes. On success the window is moved to the pool base. */
+static bool ring_receive(uint32_t wait_us) {
+    uint8_t *ring = nfcb_samples();
+    uint32_t started_at = dma_started_at;
+    uint32_t done = 0, scanned = 1, onset = 0; /* stream positions; byte 0 is junk */
+    bool found = false, ok = false;
+
+    for (uint32_t seg = 1; ; seg++) {
+        /* Segment `seg` has started, so `seg - 1` is complete. */
+        if (!ring_wait_started()) break;
+        NRF_SPIM0->RXD.PTR = (uint32_t)(ring + ((seg + 1u) % NFCB_RING_SEGS) * NFCB_RING_SEG);
+        done = seg * NFCB_RING_SEG;
+        while (!found && scanned < done) {
+            unsigned offset = scanned % NFCB_RING_BYTES;
+            unsigned n = NFCB_SCAN_CHUNK;
+            if (n > done - scanned) n = done - scanned;
+            if (n > NFCB_RING_BYTES - offset) n = NFCB_RING_BYTES - offset;
+            if (chunk_swing(ring + offset, n) >= NFCB_SCAN_THRESHOLD) {
+                found = true;
+                onset = scanned;
+            }
+            scanned += n;
+        }
+        if (found) {
+            uint32_t first = onset > NFCB_ONSET_MARGIN ? onset - NFCB_ONSET_MARGIN : 1u;
+            if (done >= first + NFCB_LONG_IQ_SAMPLES) {
+                ok = true;
+                break;
+            }
+        } else if (DWT->CYCCNT - started_at > wait_us * CPU_CYCLES_PER_US) {
+            break;
+        }
+    }
+    stop_dma();
+    if (!ok) {
+        if (found) {
+            NRF_LOG_INFO("locate: overrun at %dus", done);
+        } else {
+            NRF_LOG_INFO("locate: no reply in %dus", done);
+        }
+        return false;
+    }
+    NRF_LOG_INFO("locate: onset at %dus", onset);
+
+    uint32_t first = onset > NFCB_ONSET_MARGIN ? onset - NFCB_ONSET_MARGIN : 1u;
+    unsigned shift = first % NFCB_RING_BYTES;
+    reverse_bytes(ring, shift);
+    reverse_bytes(ring + shift, NFCB_RING_BYTES - shift);
+    reverse_bytes(ring, NFCB_RING_BYTES);
+    return true;
+}
 
 bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
-        unsigned decode_samples, size_t min_len, size_t max_len,
+        uint32_t wait_us, size_t min_len, size_t max_len,
         uint8_t *out, size_t *out_len) {
-    /* decode_samples is the RAW capture window handed to nfcb_decode_iq_checked
-     * (thousands of I/Q bytes per decoded bit, e.g. NFCB_ATQB_IQ_SAMPLES --
-     * the same quantity nfcb_pcd_exchange_var() calls iq_samples), NOT the
-     * decoded frame's byte length (min_len/max_len, tens of bytes: data+CRC-B).
-     * Conflating these two was a bug caught here before this ever touched
-     * hardware -- see nfcb_pcd_exchange_var() for the same split done right. */
-    /* hf_iq_prepare()'s integral arrays sit at a FIXED pool offset
-     * (NFCB_ATQB_IQ_SAMPLES+1), not one relative to decode_samples -- a
-     * window bigger than that would have them land inside the just-shifted
-     * raw data and corrupt it mid-decode. Only equal-or-smaller is safe. */
-    if (min_len < 3 || max_len < min_len || decode_samples > NFCB_ATQB_IQ_SAMPLES ||
-            decode_samples + 1u > NFCB_LOCATE_SAMPLES) return false;
+    if (min_len < 3 || max_len < min_len) return false;
     static uint8_t frame[NFCB_PCD_FRAME_BYTES];
     size_t length = raw_xfer_build_frame(frame, sizeof(frame), payload, payload_len);
     if (!length) return false;
     raw_xfer.frame = frame;
     raw_xfer.length = length;
-    raw_xfer.samples = NFCB_LOCATE_SAMPLES;
-    raw_xfer.dma_timeout_cycles = NFCB_LOCATE_DMA_TIMEOUT_CYCLES;
-    raw_xfer.skip_us = 0;
     raw_xfer.ran = false;
-    /* 36000 (1ms settle + up to ~5.5ms TX + 20000us capture + ~9.5ms
-     * slack) was enough for SELECT AID and GET CHALLENGE to both succeed,
-     * but a clean hardware capture (2026-12-25) showed EXTERNAL
-     * AUTHENTICATE getting zero onset in that same 20ms capture -- no
-     * reply detected at all, not a decode-range miss. Rather than guess
-     * a new capture length and a new budget independently, kept the
-     * total timeslot request at 45000us: the same single-timeslot
-     * ceiling nfcb_pcd_probe_timing() already exercised successfully on
-     * this hardware (see its own comment above), just reallocating the
-     * difference into NFCB_LOCATE_SAMPLES (20000->29000, see its own
-     * comment) instead of leaving it as unused slack. This grows every
-     * first-exchange capture uniformly, not just EXTERNAL AUTHENTICATE's
-     * -- harmless for SELECT AID/GET CHALLENGE, since start_dma() runs
-     * the fixed sample count regardless of how early the real reply
-     * lands; each exchange just takes ~9ms longer wall-clock. */
-    request_timeslot(45000u, raw_xfer_window);
-    if (!raw_xfer.ran || !spi_ok) {
-        NRF_LOG_INFO("locate: capture failed (ran=%d spi_ok=%d)", raw_xfer.ran, spi_ok);
-        return false;
-    }
+    /* settle + up to ~9ms TX + one segment switch */
+    request_timeslot(20000u, ring_xfer_window);
+    if (!raw_xfer.ran || !spi_ok || !ring_receive(wait_us)) return false;
 
-    /* Coarse onset scan: first chunk whose peak-to-peak I/Q swing clears
-     * NFCB_LOCATE_THRESHOLD. No decode here, just amplitude -- same
-     * technique as nfcb_pcd_probe_timing(). */
-    const uint8_t *rx = nfcb_samples() + 1;
-    unsigned onset = 0;
-    bool found_onset = false;
-    for (unsigned base = 0; base + NFCB_LOCATE_SCAN_CHUNK <= NFCB_LOCATE_SAMPLES; base += NFCB_LOCATE_SCAN_CHUNK) {
-        int imin = 7, imax = -8, qmin = 7, qmax = -8;
-        for (unsigned n = 0; n < NFCB_LOCATE_SCAN_CHUNK; n++) {
-            unsigned sample = rx[base + n];
-            int i = (int8_t)sample >> 4;
-            int q = (int)((sample & 15u) ^ 8u) - 8;
-            if (i < imin) imin = i;
-            if (i > imax) imax = i;
-            if (q < qmin) qmin = q;
-            if (q > qmax) qmax = q;
-        }
-        int pp = (imax - imin) > (qmax - qmin) ? (imax - imin) : (qmax - qmin);
-        if (pp >= NFCB_LOCATE_THRESHOLD) {
-            onset = base;
-            found_onset = true;
-            break;
-        }
-    }
-    if (!found_onset) {
-        /* 1 sample = 1us at this capture's 1MSa/s rate (same aliasing as
-         * nfcb_pcd_probe_timing()), so NFCB_LOCATE_SAMPLES/1000 is the
-         * window length in ms -- no float formatting needed. */
-        NRF_LOG_INFO("locate: no reply found in %dus window (threshold=%d)",
-                     NFCB_LOCATE_SAMPLES, NFCB_LOCATE_THRESHOLD);
-        return false;
-    }
-    NRF_LOG_INFO("locate: onset at %dus", onset);
-
-    unsigned window_start = (onset > NFCB_LOCATE_ONSET_MARGIN) ? onset - NFCB_LOCATE_ONSET_MARGIN : 0u;
-    if (window_start + decode_samples > NFCB_LOCATE_SAMPLES) {
-        window_start = NFCB_LOCATE_SAMPLES - decode_samples; /* clamp: keep the window in-capture */
-    }
-
-    /* Shift the needed slice down to pool offset 0 -- decode_iq's samples
-     * pointer and hf_iq_prepare()'s fixed integral-array layout both
-     * assume the window starts at the pool's base. memmove handles the
-     * (likely) overlap between source and destination correctly either
-     * direction. */
-    memmove((void *)rx, rx + window_start, decode_samples);
+    const uint8_t *rx = nfcb_samples();
     hf_iq_prepare();
-
     bool any_crc_error = false;
     for (size_t expected = max_len; expected >= min_len; expected--) {
         unsigned offset;
         bool crc_error = false;
-        bool ok = nfcb_decode_iq_checked(rx, decode_samples, expected, out, &offset, &crc_error);
+        bool ok = nfcb_decode_iq_checked(rx, NFCB_LONG_IQ_SAMPLES, expected, out, &offset, &crc_error);
         if (crc_error) any_crc_error = true;
         if (ok) {
             NRF_LOG_INFO("locate: decoded %d bytes at offset %d", (int)expected, offset);
@@ -865,11 +809,6 @@ bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
             return true;
         }
     }
-    /* any_crc_error distinguishes "found a frame-shaped candidate but CRC-B
-     * didn't check out" (bad window alignment, or a genuinely corrupt
-     * reply) from "never even got an SOF match" (onset detected something
-     * that wasn't the T=CL reply at all -- a tag answer other than the
-     * declared payload, or interference). */
     NRF_LOG_INFO("locate: onset found but no candidate length decoded (crc_error_seen=%d)", any_crc_error);
     return false;
 }

@@ -27,6 +27,8 @@
  * and ATTRIB exchanges (nfcb_reader.c); nfc_14b_4.c reuses it for its own
  * select step, which rides the same fixed-length frames. */
 #define NFCB_ATQB_IQ_SAMPLES 7167u
+/* T=CL reply window; decoder limit is 8192. */
+#define NFCB_LONG_IQ_SAMPLES 8191u
 
 /* REQB/WUPB + ATQB, single blocking exchange. Returns STATUS_HF_TAG_OK with
  * *out_len (always 14, NFCB_ATQB_BYTES) bytes of ATQB in out_atqb, or
@@ -61,19 +63,6 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
  * (2 data + 2 CRC-B) in out. See cts_reader.c. */
 bool nfcb_pcd_exchange_cts(const uint8_t *payload, size_t payload_len,
         unsigned iq_samples, uint8_t *out);
-/* Variable-length T=CL I-block exchange, for when expected_bytes isn't known
- * up front: captures iq_samples once, then tries nfcb_decode_iq_checked at
- * every candidate length from max_len down to min_len (inclusive, data+CRC-B
- * bytes), accepting the first whose CRC-B matches. Tries both ASK depths
- * (shallow then deep) since there is no earlier exchange in the same
- * mid-session call to have learned which one this card answers to. On
- * success, *out_len is the accepted length and out holds that many
- * CRC-B-checked bytes (the caller's buffer must hold at least max_len).
- * See nfc_14b_4.h for how a caller sizes iq_samples/min_len/max_len. */
-bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
-        unsigned iq_samples, size_t min_len, size_t max_len,
-        uint8_t *out, size_t *out_len);
-
 /* One-shot hardware timing probe (NOT a normal exchange -- see the big
  * comment above its definition in nfcb_reader.c for what it does and the
  * two hardware limits it works around). TX payload+CRC-B once, then --
@@ -95,11 +84,7 @@ bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
  * budget in one shot: NFCB_PROBE_MAX_SKIP_US is capped so skip_us plus
  * this capture plus TX/settle overhead stays safely under
  * NRF_RADIO_LENGTH_MAX_US (100ms, nrf_soc.h) -- the SoftDevice's own
- * documented ceiling on a single radio timeslot request, independent of
- * and tighter than this pool's buffer-size ceiling. Covering a card's
- * full FWT when it's well past that would need chaining multiple
- * back-to-back timeslot requests (NRF_RADIO_SIGNAL_CALLBACK_ACTION_
- * REQUEST/_EXTEND), not implemented here. */
+ * documented ceiling on a single radio timeslot request. */
 #define NFCB_PROBE_CHUNKS 64u
 /* 50ms: leaves ~5ms margin under NRF_RADIO_LENGTH_MAX_US (100ms) once this
  * capture's own ~37ms and TX/settle overhead (~8ms, same margin the
@@ -108,19 +93,8 @@ bool nfcb_pcd_exchange_var(const uint8_t *payload, size_t payload_len,
 bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
         unsigned skip_us, uint8_t *out_chunks, unsigned *out_chunk_us);
 
-/* Locate-then-decode: for an I-block reply that answers well after
- * nfcb_pcd_exchange_var()'s ~7ms decode-capable window, but far under the
- * card's declared worst-case FWT (built from a real measurement -- see the
- * big comment above its definition in nfcb_reader.c). Captures a longer
- * raw-only window in one timeslot (not a retry loop), coarsely scans it
- * for where reply energy first appears, then shifts the needed slice down
- * to the pool's start and decodes it with the SAME nfcb_decode_iq_checked()
- * every other exchange here uses -- nothing about the decoder itself
- * changes. decode_samples is the raw capture window handed to the decoder
- * (thousands of samples, e.g. NFCB_ATQB_IQ_SAMPLES -- same role as
- * nfcb_pcd_exchange_var()'s iq_samples), NOT the decoded frame's byte
- * length; min_len/max_len is that length's search range, same as
- * nfcb_pcd_exchange_var(). UNVERIFIED ON HARDWARE as of writing. */
+/* Send once and wait up to wait_us for a reply to start, then decode the
+ * onset window. min_len/max_len: decoded frame length incl. CRC-B. */
 bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
-        unsigned decode_samples, size_t min_len, size_t max_len,
+        uint32_t wait_us, size_t min_len, size_t max_len,
         uint8_t *out, size_t *out_len);

@@ -17,6 +17,20 @@ NRF_LOG_MODULE_REGISTER();
  * Type A path (app_cmd.c's tcl_apdu_/cmd_processor_hf14a_4_*). */
 static uint8_t m_blk;
 
+/* Frame waiting time from ATQB FWI; spec default until selected. */
+static uint32_t m_fwt_us = 4833;
+
+#define NFCB_FWT_MARGIN_US 5000u
+#define NFCB_FWT_MAX_US    1300000u /* keeps WTX within the client timeout */
+
+static bool tcl_exchange(const uint8_t *tx, size_t tx_len, uint8_t wtxm,
+        uint8_t *rx, size_t *rx_len) {
+    uint32_t wait = m_fwt_us * (wtxm ? wtxm : 1u);
+    if (wait > NFCB_FWT_MAX_US) wait = NFCB_FWT_MAX_US;
+    return nfcb_pcd_exchange_locate(tx, tx_len, wait + NFCB_FWT_MARGIN_US,
+            3, NFCB_TCL_MAX_FRAME_BYTES, rx, rx_len);
+}
+
 uint16_t nfcb_tcl_select(uint8_t *out_atqb, uint8_t *out_atqb_len) {
     m_blk = 0;
     if (!nfcb_open()) {
@@ -57,6 +71,10 @@ uint16_t nfcb_tcl_select(uint8_t *out_atqb, uint8_t *out_atqb_len) {
         return STATUS_HF_ERR_STAT;
     }
 
+    uint8_t fwi = atqb[11] >> 4;
+    if (fwi == 15) fwi = 4; /* RFU */
+    m_fwt_us = 302u << fwi;
+
     memcpy(out_atqb, atqb, 14);
     *out_atqb_len = 14;
     return STATUS_HF_TAG_OK;
@@ -77,25 +95,8 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
 
     uint8_t rx[NFCB_TCL_MAX_FRAME_BYTES];
     size_t rx_len = 0;
-    /* ONE transmission for this I-block, always via locate's longer window
-     * -- not a fast-path-first-then-fallback. Confirmed on hardware,
-     * 2026-12-25 (twice): trying the ~7ms fast path before locate means the
-     * card receives TWO valid commands before either reply window has
-     * elapsed (the fast path's own TX, then locate's), which this
-     * passport's GET CHALLENGE does not tolerate -- it goes silent rather
-     * than answer either, confirmed by locate's own capture finding zero
-     * reply energy afterward, not just a missed one. A single long capture
-     * (NFCB_ATQB_IQ_SAMPLES window, same decoder, same CRC-B check) still
-     * finds a FAST reply fine -- it just shows up near the start of a
-     * bigger window instead of filling a small one -- so there is no
-     * correctness reason to keep a separate fast path for this exchange,
-     * only a speed one, and speed lost to correctness here. Only this
-     * command's own first exchange is affected: a WTX/R(ACK) follow-up
-     * inside the chaining loop below is answering something the card
-     * already sent, not racing an in-flight reply, so it keeps using the
-     * fast path (nfcb_pcd_exchange_var(), now single-TX, no depth retry). */
-    if (!nfcb_pcd_exchange_locate(tx, tx_len, NFCB_ATQB_IQ_SAMPLES, 3, NFCB_TCL_MAX_FRAME_BYTES,
-            rx, &rx_len)) {
+    /* One transmission only: a repeated command makes some cards go silent. */
+    if (!tcl_exchange(tx, tx_len, 0, rx, &rx_len)) {
         NRF_LOG_INFO("14b-4: apdu exchange failed (no reply / desync)");
         return false;
     }
@@ -118,9 +119,9 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
             if ((resp_pcb & 0xF0u) != 0xF0u) break;
 
             if (dlen > 0u) chain_len -= dlen; /* undo the spurious WTXM byte */
-            uint8_t wtx_ack[2] = { resp_pcb, rx[1] }; /* mirror PCB + WTXM */
-            if (!nfcb_pcd_exchange_var(wtx_ack, sizeof(wtx_ack), NFCB_TCL_IQ_SAMPLES,
-                    3, NFCB_TCL_MAX_FRAME_BYTES, rx, &rx_len)) {
+            uint8_t wtxm = rx[1] & 0x3Fu;
+            uint8_t wtx_ack[2] = { resp_pcb, wtxm };
+            if (!tcl_exchange(wtx_ack, sizeof(wtx_ack), wtxm, rx, &rx_len)) {
                 return false;
             }
             resp_pcb = rx[0];
@@ -137,8 +138,7 @@ bool nfcb_tcl_apdu(const uint8_t *apdu, size_t apdu_len,
          * mirroring it would make the card retransmit the same block
          * forever (same reasoning as the Type A path). */
         uint8_t rack[1] = { (uint8_t)(0xA2u | ((resp_pcb & 0x01u) ^ 1u)) };
-        if (!nfcb_pcd_exchange_var(rack, sizeof(rack), NFCB_TCL_IQ_SAMPLES,
-                3, NFCB_TCL_MAX_FRAME_BYTES, rx, &rx_len)) {
+        if (!tcl_exchange(rack, sizeof(rack), 0, rx, &rx_len)) {
             return false;
         }
         resp_pcb = rx[0];

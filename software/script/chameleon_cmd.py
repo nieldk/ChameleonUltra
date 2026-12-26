@@ -343,7 +343,7 @@ class ChameleonCMD:
         for apdu in apdus:
             apdu = bytes(apdu)
             payload += bytes([len(apdu)]) + apdu
-        resp = self.device.send_cmd_sync(Command.HF14B_4_READER_APDU, payload, timeout=10)
+        resp = self.device.send_cmd_sync(Command.HF14B_4_READER_APDU, payload, timeout=30)
         if resp.status == Status.HF_TAG_OK and len(resp.data) >= 2:
             atqblen = resp.data[0]
             atqb = bytes(resp.data[1:1 + atqblen])
@@ -388,7 +388,7 @@ class ChameleonCMD:
             if len(val) != n:
                 raise ValueError(f"{name} must be {n} bytes, got {len(val)}")
         payload = bytes(kenc) + bytes(kmac) + bytes(rnd_ifd) + bytes(k_ifd)
-        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_BAC, payload, timeout=10)
+        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_BAC, payload, timeout=30)
         if resp.status == Status.HF_TAG_OK and len(resp.data) >= 1:
             atqblen = resp.data[0]
             offset = 1 + atqblen
@@ -444,7 +444,7 @@ class ChameleonCMD:
             raise ValueError(f"oid must be at most 20 bytes, got {len(oid)}")
         payload = (bytes(kpi) + bytes([password_ref, 1 if has_param else 0, param_id, len(oid)])
                    + bytes(oid))
-        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_PACE, payload, timeout=10)
+        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_PACE, payload, timeout=30)
         if resp.status == Status.HF_TAG_OK and len(resp.data) >= 1:
             atqblen = resp.data[0]
             offset = 1 + atqblen
@@ -507,7 +507,7 @@ class ChameleonCMD:
             raise ValueError(f"oid must be at most 20 bytes, got {len(oid)}")
         payload = (bytes([password_ref, 1 if has_param else 0, param_id, len(oid)]) + bytes(oid)
                    + bytes([skip_us & 0xFF, (skip_us >> 8) & 0xFF]))
-        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_PACE_PROBE_GA1, payload, timeout=10)
+        resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_PACE_PROBE_GA1, payload, timeout=30)
         if resp.status == Status.HF_TAG_OK and len(resp.data) >= 1:
             atqblen = resp.data[0]
             offset = 1 + atqblen
