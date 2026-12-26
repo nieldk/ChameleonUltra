@@ -3,6 +3,8 @@
 import datetime
 import hashlib
 
+import emrtd_sod
+
 DG_NAMES = {
     1: "Details recorded in MRZ", 2: "Encoded Face", 3: "Encoded Finger(s)",
     4: "Encoded Eye(s)", 5: "Displayed Portrait", 6: "Reserved for Future Use",
@@ -34,7 +36,6 @@ _HASH_OIDS = {
     bytes.fromhex("608648016503040202"): "sha384",
     bytes.fromhex("608648016503040203"): "sha512",
 }
-_LDS_SO_OID = bytes.fromhex("0606678108010101")  # 2.23.136.1.1.1
 
 
 def tlvs(buf):
@@ -75,6 +76,8 @@ def body(data):
 
 
 def field(label, value):
+    # card data: no terminal control characters
+    value = "".join(c if c.isprintable() else "?" for c in str(value))
     print(f"  {label + ' ':.<26} {value}")
 
 
@@ -234,15 +237,78 @@ def print_image(data):
     return found
 
 
+_GENDER = {1: "male", 2: "female"}
+_EYES = {1: "black", 2: "blue", 3: "brown", 4: "grey", 5: "green",
+         6: "multi-coloured", 7: "pink"}
+_HAIR = {1: "bald", 2: "black", 3: "blonde", 4: "brown", 5: "grey",
+         6: "white", 7: "red"}
+_FEATURES = ("glasses", "moustache", "beard", "teeth visible", "blink",
+             "mouth open", "left eye patch", "right eye patch",
+             "dark glasses", "distorting medical condition")
+_EXPRESSIONS = {1: "neutral", 2: "smile, mouth closed", 3: "smile, mouth open",
+                4: "raised eyebrows", 5: "eyes looking away", 6: "squinting",
+                7: "frowning"}
+_IMAGE_TYPES = {0: "basic", 1: "full frontal", 2: "token frontal"}
+_SOURCES = {1: "static photo", 2: "digital still camera", 3: "scanner",
+            4: "video frame", 5: "analogue video", 6: "digital video"}
+
+
+def _angle(code):
+    # ISO 19794-5: 0 unspecified, else degrees / 2 with negatives from 181 down
+    if not 0 < code <= 180:
+        return None
+    return (code - 1) * 2 if code <= 91 else (code - 181) * 2
+
+
+def face_info(data):
+    """[(label, value)] from the ISO 19794-5 header in DG2, first face only.
+    Unspecified values are left out."""
+    i = data.find(b"FAC\x00010\x00")
+    if i < 0 or i + 34 > len(data):
+        return []
+    block = data[i + 14:]
+    points = int.from_bytes(block[4:6], "big")
+    info_at = 20 + 8 * points
+    if info_at + 12 > len(block):
+        return []
+    out = []
+
+    def add(label, value):
+        if value:
+            out.append((label, value))
+
+    add("Gender", _GENDER.get(block[6]))
+    add("Eye colour", _EYES.get(block[7]))
+    add("Hair colour", _HAIR.get(block[8]))
+    mask = int.from_bytes(block[9:12], "big")
+    if mask & 1:
+        add("Features", ", ".join(n for b, n in enumerate(_FEATURES, 1) if mask >> b & 1) or "none")
+    add("Expression", _EXPRESSIONS.get(int.from_bytes(block[12:14], "big")))
+    angles = [(n, _angle(c)) for n, c in zip(("yaw", "pitch", "roll"), block[14:17])]
+    add("Pose", ", ".join(f"{n} {a}" for n, a in angles if a is not None))
+    add("Feature points", " ".join(
+        f"{p[1] >> 4}.{p[1] & 15}@{int.from_bytes(p[2:4], 'big')},{int.from_bytes(p[4:6], 'big')}"
+        for p in (block[20 + 8 * n:28 + 8 * n] for n in range(points))))
+    info = block[info_at:info_at + 12]
+    add("Photo type", _IMAGE_TYPES.get(info[0]))
+    add("Capture source", _SOURCES.get(info[7]))
+    device = int.from_bytes(info[8:10], "big")
+    add("Capture device", f"ID {device:04X}" if device else None)
+    return out
+
+
+def print_face_info(data):
+    for label, value in face_info(data):
+        field(label, value)
+
+
 def sod_hashes(sod):
     """(hash name, {dg number: digest}) from EF.SOD's LDSSecurityObject, or
-    None. The signature over it is not checked."""
-    i = sod.find(_LDS_SO_OID)
-    if i < 0:
+    None. Read from the same content the signature covers."""
+    parsed = emrtd_sod.parse(sod)
+    if parsed is None:
         return None
-    wrapped = first(sod[i + len(_LDS_SO_OID):], 0xA0)
-    octets = first(wrapped, 0x04) if wrapped is not None else None
-    lds = first(octets, 0x30) if octets is not None else None
+    lds = first(parsed["content"], 0x30)
     if lds is None:
         return None
     seqs = [v for t, v in tlvs(lds) if t == 0x30]
@@ -276,4 +342,21 @@ def print_hash_check(sod, files):
             field(f"EF_DG{number}", "hash MISMATCH")
     for number in sorted(set(files) - set(hashes)):
         field(f"EF_DG{number}", "no hash in SOD")
-    print("  SOD signature not verified")
+    print_signature(sod)
+
+
+def print_signature(sod):
+    parsed = emrtd_sod.parse(sod)
+    ok, detail, cert = emrtd_sod.check_signature(parsed)
+    result = {True: "OK", False: "BAD", None: "not checked"}[ok]
+    field("SOD signature", f"{result} ({detail})")
+    if cert is None and parsed["certs"]:
+        cert = parsed["certs"][0]
+    if cert:
+        field("Signer", cert["subject"])
+        field("Issued by", cert["issuer"])
+        field("Valid", f"{cert['not_before']} to {cert['not_after']}")
+        field("Serial", cert["serial"])
+        field("Signer key", emrtd_sod.key_type(cert))
+    if ok:
+        print("  signer not checked against a CSCA certificate")

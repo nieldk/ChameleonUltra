@@ -464,6 +464,8 @@ def _show_dg(number, data, dump_dir):
         lds.print_dg1(data)
     elif number in (2, 5, 7):
         image = lds.print_image(data)
+        if number == 2:
+            lds.print_face_info(data)
         if image and dump_dir:
             _save(dump_dir, f"{ {2: 'face', 5: 'portrait', 7: 'signature'}[number]}.{image[0]}",
                   image[1])
