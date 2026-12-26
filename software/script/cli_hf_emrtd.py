@@ -43,7 +43,7 @@ from cli_core import (
     hf_emrtd,
 )
 
-SELECT_AID_MRTD = bytes.fromhex("00A4040007A0000002471001")
+SELECT_AID_MRTD = bytes.fromhex("00A4040C07A0000002471001")
 EF_CARDACCESS = 0x011C  # PACE SecurityInfos, lives on the MF (ICAO 9303-11)
 EF_COM = 0x011E         # header/DG presence list, lives under the LDS1 AID
 
@@ -327,7 +327,8 @@ def _read_ef(cmd, prefix_apdus, file_id):
         return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "data": None, "truncated": False}
     chunk0 = responses[n_prefix + 1]
     data0, read_sw = chunk0[:-2], _sw(chunk0)
-    if read_sw != b"\x90\x00" or not data0:
+    # 6282: the file ended before Le
+    if read_sw not in (b"\x90\x00", b"\x62\x82") or not data0:
         return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
                 "data": None, "truncated": False}
 
@@ -347,7 +348,8 @@ def _read_ef(cmd, prefix_apdus, file_id):
     n_more = -(-remaining // _CHUNK)  # ceil div
     truncated = n_more > _MAX_CHUNKS
     n_more = min(n_more, _MAX_CHUNKS)
-    more_apdus = [_read_binary(len(data0) + i * _CHUNK, _CHUNK) for i in range(n_more)]
+    more_apdus = [_read_binary(off, min(_CHUNK, total_len - off))
+                  for off in range(len(data0), len(data0) + n_more * _CHUNK, _CHUNK)]
     try:
         resp2 = cmd.hf14b_4_reader_apdu(prefix_apdus + [_select_ef(file_id)] + more_apdus)
     except (UnexpectedResponseError, TimeoutError):
@@ -605,8 +607,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                             line += f"  param {info['param_id']}"
                         print(line)
                 if pace["truncated"]:
-                    print(f"  {CY}(file is longer than the {_MAX_CHUNKS * _CHUNK}-byte "
-                          f"read cap -- raise _MAX_CHUNKS if a real document needs it){C0}")
+                    print(f"  {CY}only {len(pace['data'])} bytes of the file could be read{C0}")
 
         mrz_info = None
         if args.mrz:
@@ -624,6 +625,10 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
             mrz_info = _kmrz(args.doc, args.dob, args.expiry)
 
         can = args.can.strip() if args.can else None
+        # an incomplete EF.CardAccess may hide a PACE offer: don't go on to BAC
+        if pace_security_infos is None and pace["data"] and pace["truncated"]:
+            return
+
         offered = [i for i in pace_security_infos or [] if i["protocol"] == "PACE"]
         have_creds = mrz_info is not None or can is not None
 
