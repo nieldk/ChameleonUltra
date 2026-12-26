@@ -471,7 +471,8 @@ class ChameleonCMD:
         """
         Secure messaging on the session hf14b_4_emrtd_pace(keep=True) left
         open. op: 0 close, 1 select the eMRTD application, 2 read a file
-        (offset 0 also selects it), at most 1024 bytes per call.
+        (offset 0 also selects it), at most 1024 bytes per call,
+        3 read the last reply capture (offset, length <= 512).
 
         :return: parsed = {'ok': bool, 'sw': int, 'data': bytes};
                  ok False means the session is closed. HF_TAG_NO: no session.
@@ -479,6 +480,8 @@ class ChameleonCMD:
         payload = bytes([op])
         if op == 2:
             payload += struct.pack('!HHH', file_id, offset, length)
+        elif op == 3:
+            payload += struct.pack('!HH', offset, length)
         resp = self.device.send_cmd_sync(Command.HF14B_4_EMRTD_SM, payload, timeout=15)
         if resp.status == Status.HF_TAG_OK and len(resp.data) >= 3:
             resp.parsed = {'ok': resp.data[0] == 1,
