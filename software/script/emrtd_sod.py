@@ -102,6 +102,22 @@ def _time(item):
     return f"{text[:4]}-{text[4:6]}-{text[6:8]}"
 
 
+def _key_ids(fields):
+    """(subject key id, authority key id), None where absent."""
+    ski = aki = None
+    for tag, value, _ in fields:
+        if tag != 0xA3:
+            continue
+        for _, ext, _ in _seq(value):
+            parts = _items(ext)
+            oid, body = _oid(parts[0][1]), parts[-1][1]
+            if oid == "2.5.29.14":
+                ski = _items(body)[0][1]
+            elif oid == "2.5.29.35":
+                aki = next((v for t, v, _ in _seq(body) if t == 0x80), None)
+    return ski, aki
+
+
 def certificate(raw):
     tbs, sig_alg, sig = _seq(raw)[:3]
     fields = _items(tbs[1])
@@ -111,7 +127,11 @@ def certificate(raw):
     algorithm, key = _items(spki[1])[:2]
     oid, params = _algorithm(algorithm)
     not_before, not_after = _items(validity[1])[:2]
-    return {"serial": serial[1].hex().upper(), "issuer": _name(issuer[1]),
+    try:
+        ski, aki = _key_ids(fields[6:])
+    except (ValueError, IndexError):
+        ski = aki = None
+    return {"ski": ski, "aki": aki, "serial": serial[1].hex().upper(), "issuer": _name(issuer[1]),
             "subject": _name(subject[1]), "not_before": _time(not_before),
             "not_after": _time(not_after), "key_oid": oid,
             "key_params": params, "key": key[1][1:],
@@ -395,6 +415,11 @@ def check_chain(cert, anchors):
     named = [a for a in anchors if a["subject"].casefold() == cert["issuer"].casefold()]
     if not named:
         return None, "no CSCA for this issuer in the file", None
+    if cert["aki"]:  # one CSCA name is reused across key generations
+        named = [a for a in named if a["ski"] in (None, cert["aki"])]
+        if not named:
+            wanted = cert["aki"].hex().upper()
+            return None, f"file lacks the CSCA with key id {wanted}", None
     unsupported = None
     for anchor in named:
         try:
