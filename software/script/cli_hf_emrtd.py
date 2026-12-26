@@ -634,6 +634,9 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                 # PACE support unknown: don't go on to BAC
                 print(f"  {CR}SELECT got no reply (desync){C0}")
                 return
+            elif not pace["data"] and "read_sw" not in pace and pace["select_sw"] == b"\x90\x00":
+                print(f"  {CR}READ BINARY got no reply (desync){C0}")
+                return
             elif pace["select_sw"] != b"\x90\x00":
                 print(f"  {CY}not present (SW={pace['select_sw'].hex().upper()}){C0} "
                       "-- PACE not offered, this document is BAC-only")
