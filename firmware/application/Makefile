@@ -807,7 +807,8 @@ $(foreach o,$(STANDALONE_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os))
 # -O3 costs tens of KB here. Card emulation and RF paths keep -O3.
 FLASH_SIZE_OBJS := app_cmd logflash wiegand dfc_reader dfc_credential \
                    nfc_14b_4 nfc_14b_emrtd_bac nfc_14b_emrtd_pace nfc_14b_emrtd_sm \
-                   nfc_14a_tcl emrtd_link nfc_emrtd_ec ec
+                   nfc_14a_tcl emrtd_link nfc_emrtd_ec ec uECC \
+                   gdb_rsp mode_gdb_gateway
 # -fgnu89-inline: some sources rely on plain `inline` emitting a symbol.
 # -U: mf1_crapto1.h only inlines filter() when the whole build is not -Os.
 $(foreach o,$(FLASH_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os -fgnu89-inline -U__OPTIMIZE_SIZE__))
