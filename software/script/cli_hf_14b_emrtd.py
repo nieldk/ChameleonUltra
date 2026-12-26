@@ -22,7 +22,9 @@ worked example before any of this was wired up.
 """
 
 import argparse
+import contextlib
 import hashlib
+import io
 import os
 import time
 
@@ -31,11 +33,13 @@ import emrtd_lds as lds
 from cli_core import (
     ArgumentParserNoExit,
     C0,
+    CC,
     CG,
     CR,
     CY,
     ReaderRequiredUnit,
     UnexpectedResponseError,
+    _box,
     hf_14b_emrtd,
 )
 
@@ -406,9 +410,23 @@ def _sm_read_file(cmd, file_id, progress=False):
         data += _sm_read(cmd, file_id, len(data), min(_SM_CHUNK, total - len(data)))
         if progress:
             print(f"\r  {len(data)}/{total} bytes", end="", flush=True)
-    if progress and total > _SM_HEAD:
-        print()
+    if progress:
+        print("\r" + " " * 40 + "\r", end="", flush=True)
     return bytes(data[:total])
+
+
+@contextlib.contextmanager
+def _framed(title):
+    """Collect what the block prints and show it in the CLI's usual box."""
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            yield
+    finally:
+        lines = [line[2:] if line.startswith("  ") else line
+                 for line in buf.getvalue().strip("\n").split("\n")]
+        for line in _box(title, lines, color=CC, min_width=34):
+            print(line)
 
 
 def _com_dgs(com):
@@ -452,10 +470,6 @@ def _show_dg(number, data, dump_dir):
         lds.field("Size", f"{len(data)} bytes")
 
 
-def _section(title):
-    print(f"\n--- {title} " + "-" * max(3, 50 - len(title)))
-
-
 def _dump_document(cmd, dump_dir, fast=False):
     """Read and print every file that needs no EAC, then check the hashes."""
     start = time.monotonic()
@@ -469,37 +483,38 @@ def _dump_document(cmd, dump_dir, fast=False):
 
     com = _sm_read_file(cmd, EF_COM)
     dgs = _com_dgs(com)
-    _section("EF_COM")
-    for n in dgs:
-        lds.field(f"EF_DG{n}", lds.DG_NAMES[n])
-    if dump_dir:
-        _save(dump_dir, "EF_COM.bin", com)
+    with _framed("EF_COM"):
+        for n in dgs:
+            lds.field(f"EF_DG{n}", lds.DG_NAMES[n])
+        if dump_dir:
+            _save(dump_dir, "EF_COM.bin", com)
 
     sod = _sm_read_file(cmd, EF_SOD)
-    if dump_dir:
-        _save(dump_dir, "EF_SOD.bin", sod)
 
     files = {}
     for n in sorted(dgs):
-        _section(f"EF_DG{n}  {lds.DG_NAMES[n]}")
-        if n in _DG_EAC:
-            print("  not read, needs Terminal Authentication (EAC)")
-            continue
-        if fast and n in _DG_SLOW:
-            print("  skipped (--fast)")
+        title = f"EF_DG{n}  {lds.DG_NAMES[n]}"
+        if n in _DG_EAC or (fast and n in _DG_SLOW):
+            with _framed(title):
+                print("not read, needs Terminal Authentication (EAC)"
+                      if n in _DG_EAC else "skipped (--fast)")
             continue
         t0 = time.monotonic()
         data = _sm_read_file(cmd, 0x0100 + n, progress=n in _DG_SLOW)
+        elapsed = time.monotonic() - t0
         files[n] = data
-        _show_dg(n, data, dump_dir)
-        if n in _DG_SLOW:
-            lds.field("Read time", f"{time.monotonic() - t0:.1f} s")
-        if dump_dir:
-            _save(dump_dir, f"EF_DG{n}.bin", data)
+        with _framed(title):
+            _show_dg(n, data, dump_dir)
+            if n in _DG_SLOW:
+                lds.field("Read time", f"{elapsed:.1f} s")
+            if dump_dir:
+                _save(dump_dir, f"EF_DG{n}.bin", data)
 
-    _section("EF_SOD  Document Security Object")
-    lds.print_hash_check(sod, files)
-    print(f"\n  read in {time.monotonic() - start:.1f} s")
+    with _framed("EF_SOD  Document Security Object"):
+        lds.print_hash_check(sod, files)
+        if dump_dir:
+            _save(dump_dir, "EF_SOD.bin", sod)
+        lds.field("Total read time", f"{time.monotonic() - start:.1f} s")
 
 
 @hf_14b_emrtd.command("info")
@@ -562,34 +577,34 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
 
         pace_security_infos = None
 
-        print("EF_CardAccess (PACE):")
-        if pace["select_sw"] is None:
-            # PACE support unknown: don't go on to BAC
-            print(f"  {CR}SELECT got no reply (desync){C0}")
-            return
-        elif pace["select_sw"] != b"\x90\x00":
-            print(f"  {CY}not present (SW={pace['select_sw'].hex().upper()}){C0} "
-                  "-- PACE not offered, this document is BAC-only")
-        elif not pace["data"]:
-            print(f"  {CR}present but unreadable (SW={pace.get('read_sw', b'').hex().upper()}){C0}")
-        else:
-            infos = _parse_security_infos(pace["data"])
-            if not infos:
-                print(f"  {CR}present but could not be parsed as SecurityInfos "
-                      f"({len(pace['data'])} bytes){C0}")
+        with _framed("EF_CardAccess (PACE)"):
+            if pace["select_sw"] is None:
+                # PACE support unknown: don't go on to BAC
+                print(f"  {CR}SELECT got no reply (desync){C0}")
+                return
+            elif pace["select_sw"] != b"\x90\x00":
+                print(f"  {CY}not present (SW={pace['select_sw'].hex().upper()}){C0} "
+                      "-- PACE not offered, this document is BAC-only")
+            elif not pace["data"]:
+                print(f"  {CR}present but unreadable (SW={pace.get('read_sw', b'').hex().upper()}){C0}")
             else:
-                pace_security_infos = infos
-                for info in infos:
-                    label = info["protocol"] or "unrecognized protocol"
-                    line = f"  {CG}{label}{C0}  OID {info['oid']}"
-                    if info["version"] is not None:
-                        line += f"  version {info['version']}"
-                    if info["param_id"] is not None:
-                        line += f"  param {info['param_id']}"
-                    print(line)
-            if pace["truncated"]:
-                print(f"  {CY}(file is longer than the {_MAX_CHUNKS * _CHUNK}-byte "
-                      f"read cap -- raise _MAX_CHUNKS if a real document needs it){C0}")
+                infos = _parse_security_infos(pace["data"])
+                if not infos:
+                    print(f"  {CR}present but could not be parsed as SecurityInfos "
+                          f"({len(pace['data'])} bytes){C0}")
+                else:
+                    pace_security_infos = infos
+                    for info in infos:
+                        label = info["protocol"] or "unrecognized protocol"
+                        line = f"  {CG}{label}{C0}  OID {info['oid']}"
+                        if info["version"] is not None:
+                            line += f"  version {info['version']}"
+                        if info["param_id"] is not None:
+                            line += f"  param {info['param_id']}"
+                        print(line)
+                if pace["truncated"]:
+                    print(f"  {CY}(file is longer than the {_MAX_CHUNKS * _CHUNK}-byte "
+                          f"read cap -- raise _MAX_CHUNKS if a real document needs it){C0}")
 
         mrz_info = None
         if args.mrz:
@@ -612,40 +627,39 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
 
         # PACE runs from the MF: don't select the LDS1 application first
         if not (offered and have_creds):
-            print()
-            print("EF_COM (under the LDS1 application):")
-            com = _read_ef(self.cmd, [SELECT_AID_MRTD], EF_COM)
-            if not com["found"]:
-                print(f"  {CR}tag lost between the two probes -- retry{C0}")
-                return
-            if com["prefix_sw"] is None:
-                print(f"  {CR}SELECT AID got no reply (desync){C0}")
-            elif com["prefix_sw"] != b"\x90\x00":
-                print(f"  {CR}SELECT AID failed (SW={com['prefix_sw'].hex().upper()}) "
-                      f"-- not an ISO14443-4 eMRTD application{C0}")
-            elif com["select_sw"] is None:
-                print(f"  {CR}SELECT EF_COM got no reply (desync){C0}")
-            elif com["select_sw"] != b"\x90\x00":
-                # Confirmed on hardware 2026-12-25: this card gates SELECT EF
-                # itself, not just READ BINARY -- same "need BAC/PACE first"
-                # condition as the read_sw case below, just caught one step
-                # earlier. Previously misreported as an AID/application failure
-                # (it was actually responses[n_prefix], this file's own SELECT
-                # EF, not the prefix AID select -- see _read_ef()).
-                print(f"  {CG}access-protected at SELECT EF (SW={com['select_sw'].hex().upper()}){C0} "
-                      "-- BAC/PACE required before reading data groups, as expected")
-            elif com.get("read_sw") is None:
-                print(f"  {CR}READ BINARY got no reply (desync){C0}")
-            elif com["read_sw"] != b"\x90\x00" and com["data"] is None:
-                print(f"  {CG}access-protected (SW={com['read_sw'].hex().upper()}){C0} "
-                      "-- BAC/PACE required before reading data groups, as expected")
-            elif com["data"]:
-                print(f"  {CY}readable without authentication{C0} "
-                      f"({len(com['data'])} bytes) -- unusual for a real ePassport:")
-                print(f"  {com['data'].hex().upper()}")
-            else:
-                print(f"  {CR}SELECT ok but READ BINARY returned nothing (SW="
-                      f"{com.get('read_sw', b'').hex().upper()}){C0}")
+            with _framed("EF_COM (under the LDS1 application)"):
+                com = _read_ef(self.cmd, [SELECT_AID_MRTD], EF_COM)
+                if not com["found"]:
+                    print(f"  {CR}tag lost between the two probes -- retry{C0}")
+                    return
+                if com["prefix_sw"] is None:
+                    print(f"  {CR}SELECT AID got no reply (desync){C0}")
+                elif com["prefix_sw"] != b"\x90\x00":
+                    print(f"  {CR}SELECT AID failed (SW={com['prefix_sw'].hex().upper()}) "
+                          f"-- not an ISO14443-4 eMRTD application{C0}")
+                elif com["select_sw"] is None:
+                    print(f"  {CR}SELECT EF_COM got no reply (desync){C0}")
+                elif com["select_sw"] != b"\x90\x00":
+                    # Confirmed on hardware 2026-12-25: this card gates SELECT EF
+                    # itself, not just READ BINARY -- same "need BAC/PACE first"
+                    # condition as the read_sw case below, just caught one step
+                    # earlier. Previously misreported as an AID/application failure
+                    # (it was actually responses[n_prefix], this file's own SELECT
+                    # EF, not the prefix AID select -- see _read_ef()).
+                    print(f"  {CG}access-protected at SELECT EF (SW={com['select_sw'].hex().upper()}){C0} "
+                          "-- BAC/PACE required before reading data groups, as expected")
+                elif com.get("read_sw") is None:
+                    print(f"  {CR}READ BINARY got no reply (desync){C0}")
+                elif com["read_sw"] != b"\x90\x00" and com["data"] is None:
+                    print(f"  {CG}access-protected (SW={com['read_sw'].hex().upper()}){C0} "
+                          "-- BAC/PACE required before reading data groups, as expected")
+                elif com["data"]:
+                    print(f"  {CY}readable without authentication{C0} "
+                          f"({len(com['data'])} bytes) -- unusual for a real ePassport:")
+                    print(f"  {com['data'].hex().upper()}")
+                else:
+                    print(f"  {CR}SELECT ok but READ BINARY returned nothing (SW="
+                          f"{com.get('read_sw', b'').hex().upper()}){C0}")
 
         if not have_creds:
             return
@@ -665,35 +679,34 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                 kpi, password_ref = _derive_pace_kpi_can(can), 2
             param_id = pace_info["param_id"]
 
-            print()
-            print("PACE authentication:")
-            has_param = param_id is not None
-            try:
-                p = self.cmd.hf14b_4_emrtd_pace(
-                    kpi, pace_info["oid_bytes"], password_ref,
-                    has_param=has_param, param_id=param_id or 0, keep=True)
-            except (UnexpectedResponseError, TimeoutError):
-                print(f"  {CR}device call failed{C0}")
-                return
-            if p is None:
-                print(f"  {CR}tag lost since the probe above -- retry{C0}")
-                return
+            with _framed("PACE authentication"):
+                has_param = param_id is not None
+                try:
+                    p = self.cmd.hf14b_4_emrtd_pace(
+                        kpi, pace_info["oid_bytes"], password_ref,
+                        has_param=has_param, param_id=param_id or 0, keep=True)
+                except (UnexpectedResponseError, TimeoutError):
+                    print(f"  {CR}device call failed{C0}")
+                    return
+                if p is None:
+                    print(f"  {CR}tag lost since the probe above -- retry{C0}")
+                    return
 
-            result = p["result"]
-            if result != _PACE_OK:
-                if result in _PACE_SW_FIELD:
-                    sw = p[_PACE_SW_FIELD[result]]
-                elif result in _PACE_GA_SW_INDEX:
-                    sw = p["ga_sw"][_PACE_GA_SW_INDEX[result]]
-                else:
-                    sw = None
-                step = _PACE_FAILURE_STEPS.get(result, f"unknown result code {result}")
-                if sw is not None:
-                    step = step.format(sw=sw.hex().upper())
-                print(f"  {CR}failed at {step}{C0}")
-                return
+                result = p["result"]
+                if result != _PACE_OK:
+                    if result in _PACE_SW_FIELD:
+                        sw = p[_PACE_SW_FIELD[result]]
+                    elif result in _PACE_GA_SW_INDEX:
+                        sw = p["ga_sw"][_PACE_GA_SW_INDEX[result]]
+                    else:
+                        sw = None
+                    step = _PACE_FAILURE_STEPS.get(result, f"unknown result code {result}")
+                    if sw is not None:
+                        step = step.format(sw=sw.hex().upper())
+                    print(f"  {CR}failed at {step}{C0}")
+                    return
 
-            print(f"  {CG}authenticated{C0}")
+                print(f"  {CG}authenticated{C0}")
             try:
                 _dump_document(self.cmd, args.dump, args.fast)
             except (_SMError, UnexpectedResponseError, TimeoutError, OSError) as e:
@@ -712,37 +725,36 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                   f"BAC.{C0}")
             return
 
-        print()
-        print("BAC authentication:")
-        kenc, kmac = _derive_bac_keys(mrz_info)
-        rnd_ifd = os.urandom(8)
-        k_ifd = os.urandom(16)
-        try:
-            p = self.cmd.hf14b_4_emrtd_bac(kenc, kmac, rnd_ifd, k_ifd)
-        except (UnexpectedResponseError, TimeoutError):
-            print(f"  {CR}device call failed{C0}")
-            return
-        if p is None:
-            print(f"  {CR}tag lost since the probe above -- retry{C0}")
-            return
+        with _framed("BAC authentication"):
+            kenc, kmac = _derive_bac_keys(mrz_info)
+            rnd_ifd = os.urandom(8)
+            k_ifd = os.urandom(16)
+            try:
+                p = self.cmd.hf14b_4_emrtd_bac(kenc, kmac, rnd_ifd, k_ifd)
+            except (UnexpectedResponseError, TimeoutError):
+                print(f"  {CR}device call failed{C0}")
+                return
+            if p is None:
+                print(f"  {CR}tag lost since the probe above -- retry{C0}")
+                return
 
-        result = p["result"]
-        if result != _BAC_OK:
-            sw_by_result = {1: p["select_aid_sw"], 3: p["get_challenge_sw"], 5: p["ext_auth_sw"]}
-            step = _BAC_FAILURE_STEPS.get(result, f"unknown result code {result}")
-            if result in sw_by_result:
-                step = step.format(sw=sw_by_result[result].hex().upper())
-            print(f"  {CR}failed at {step}{C0}")
-            return
+            result = p["result"]
+            if result != _BAC_OK:
+                sw_by_result = {1: p["select_aid_sw"], 3: p["get_challenge_sw"], 5: p["ext_auth_sw"]}
+                step = _BAC_FAILURE_STEPS.get(result, f"unknown result code {result}")
+                if result in sw_by_result:
+                    step = step.format(sw=sw_by_result[result].hex().upper())
+                print(f"  {CR}failed at {step}{C0}")
+                return
 
-        k_icc = p["k_icc"]
-        kseed_session = bytes(a ^ b for a, b in zip(k_ifd, k_icc))
-        ks_enc = _deskey(kseed_session, 1)
-        ks_mac = _deskey(kseed_session, 2)
-        ssc = p["rnd_ic"][4:8] + rnd_ifd[4:8]
-        print(f"  {CG}authenticated{C0}")
-        print(f"  KSenc: {ks_enc.hex().upper()}")
-        print(f"  KSmac: {ks_mac.hex().upper()}")
-        print(f"  SSC:   {ssc.hex().upper()}")
-        print(f"  {CY}(session keys only -- secure messaging for BAC (3DES) "
-              f"is not implemented){C0}")
+            k_icc = p["k_icc"]
+            kseed_session = bytes(a ^ b for a, b in zip(k_ifd, k_icc))
+            ks_enc = _deskey(kseed_session, 1)
+            ks_mac = _deskey(kseed_session, 2)
+            ssc = p["rnd_ic"][4:8] + rnd_ifd[4:8]
+            print(f"  {CG}authenticated{C0}")
+            print(f"  KSenc: {ks_enc.hex().upper()}")
+            print(f"  KSmac: {ks_mac.hex().upper()}")
+            print(f"  SSC:   {ssc.hex().upper()}")
+            print(f"  {CY}(session keys only -- secure messaging for BAC (3DES) "
+                  f"is not implemented){C0}")
