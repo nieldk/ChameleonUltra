@@ -31,7 +31,7 @@ static bool tcl_exchange(const uint8_t *tx, size_t tx_len, uint8_t wtxm,
             3, NFCB_TCL_MAX_FRAME_BYTES, rx, rx_len);
 }
 
-#define NFCB_TCL_RETRIES 2
+#define NFCB_TCL_RETRIES 6
 
 /* ISO14443-4 error recovery: after a lost reply, send `again` (the same
  * R(ACK) while the card chains, R(NAK) otherwise). */
