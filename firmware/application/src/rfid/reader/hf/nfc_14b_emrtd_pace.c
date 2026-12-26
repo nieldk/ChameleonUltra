@@ -15,6 +15,8 @@
 #include "nfc_14b_emrtd_pace.h"
 #include "nfc_14b_4.h"
 #include "nfcb_reader.h"
+#include "nrf_drv_rng.h"
+#include "nrf_delay.h"
 #include <mbedtls/aes.h>
 #include <aes_cmac.h> /* DESFIRE_DIR/src is already on INC_FOLDERS for ChameleonUltra builds */
 #include <uECC.h>
@@ -23,6 +25,24 @@
 #define NRF_LOG_MODULE_NAME nfc14bpace
 #include "nrf_log.h"
 NRF_LOG_MODULE_REGISTER();
+
+/* uECC's default RNG needs nrf_crypto initialised; use the RNG driver, which
+ * returns only what its pool holds. */
+static int pace_rng(uint8_t *dest, unsigned size) {
+    for (unsigned spin = 0; size && spin < 2000; spin++) {
+        uint8_t n = 0;
+        nrf_drv_rng_bytes_available(&n);
+        if (!n) {
+            nrf_delay_us(50);
+            continue;
+        }
+        if (n > size) n = (uint8_t)size;
+        if (nrf_drv_rng_rand(dest, n) != NRF_SUCCESS) return 0;
+        dest += n;
+        size -= n;
+    }
+    return size == 0;
+}
 
 /* ---------------------------------------------------------------------
  * SHA-1 (FIPS 180-4). Only used for PACE's KDF (ICAO 9303-11 9.7.1.1) --
@@ -371,6 +391,7 @@ bool nfcb_emrtd_pace(const uint8_t *kpi16, const uint8_t *oid, size_t oid_len,
         nfcb_pace_outcome_t *out) {
     memset(out, 0, sizeof(*out));
     uECC_Curve curve = uECC_secp256r1();
+    uECC_set_rng(pace_rng);
 
     if (!mse_set_at(oid, oid_len, password_ref, has_param, param_id, out)) {
         return false; /* result already set by mse_set_at() */
@@ -431,7 +452,9 @@ bool nfcb_emrtd_pace(const uint8_t *kpi16, const uint8_t *oid, size_t oid_len,
         return false;
     }
     uint8_t sg[64];
-    if (!uECC_compute_public_key(s, sg, curve)) {
+    uint8_t s_scalar[PACE_CURVE_BYTES] = { 0 }; /* uECC reads 32 bytes, s is 16 */
+    memcpy(&s_scalar[PACE_CURVE_BYTES - sizeof(s)], s, sizeof(s));
+    if (!uECC_compute_public_key(s_scalar, sg, curve)) {
         NRF_LOG_INFO("pace: step 2 s*G failed");
         out->result = NFCB_PACE_ERR_MAPPING_FAILED;
         return false;
