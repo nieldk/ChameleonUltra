@@ -791,6 +791,14 @@ STANDALONE_SIZE_OBJS := mode_authtrace mode_emultrace mode_hf14a_tap_sniff \
                         mode_esb mode_esb_promisc mode_u2f mode_autoclone
 $(foreach o,$(STANDALONE_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os))
 
+# Host-command and reader-side code: USB/BLE or reader paced, not per bit.
+# -O3 costs tens of KB here. Card emulation and RF paths keep -O3.
+FLASH_SIZE_OBJS := app_cmd logflash wiegand dfc_reader dfc_credential \
+                   nfc_14b_4 nfc_14b_emrtd_bac nfc_14b_emrtd_pace nfc_14b_emrtd_sm
+# -fgnu89-inline: some sources rely on plain `inline` emitting a symbol.
+# -U: mf1_crapto1.h only inlines filter() when the whole build is not -Os.
+$(foreach o,$(FLASH_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os -fgnu89-inline -U__OPTIMIZE_SIZE__))
+
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
 # emulator->credential->num_files` over a DFC_MAX_FILES-sized array. Every
 # site that increments num_files (dfc_der.c's decoder, dfc_credential.c's
@@ -850,7 +858,7 @@ endif
 # subset of this and remain in effect either way.
 OPT_SIZE ?= 0
 ifeq ($(strip $(OPT_SIZE)),1)
-OPT = -Os -g3
+OPT = -Os -g3 -fgnu89-inline
 else
 OPT = -O3 -g3
 endif
