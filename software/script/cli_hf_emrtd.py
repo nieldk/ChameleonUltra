@@ -584,9 +584,35 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
             help="After PACE, check the document signer against these CSCA "
                  "certificates (PEM, DER or master list .ml).",
         )
+        parser.add_argument(
+            "--capture", type=str, default=None, metavar="<file>",
+            help="Diagnostics: save the raw samples of the last reply.",
+        )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
+        try:
+            self._info(args)
+        finally:
+            if args.capture:
+                self._save_capture(os.path.expanduser(args.capture))
+
+    def _save_capture(self, path):
+        data = bytearray()
+        try:
+            while len(data) < 8191:
+                r = self.cmd.hf14b_4_emrtd_sm(3, offset=len(data),
+                                              length=min(512, 8191 - len(data)))
+                if not r or not r["data"]:
+                    break
+                data += r["data"]
+            with open(path, "wb") as f:
+                f.write(data)
+            print(f"  capture: {len(data)} bytes to {path}")
+        except (UnexpectedResponseError, TimeoutError, OSError) as e:
+            print(f"  {CR}capture failed: {e}{C0}")
+
+    def _info(self, args: argparse.Namespace):
         anchors = None
         if args.csca:
             try:

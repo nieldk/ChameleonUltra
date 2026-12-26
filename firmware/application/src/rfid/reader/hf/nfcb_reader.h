@@ -27,6 +27,9 @@
  * and ATTRIB exchanges (nfcb_reader.c); nfc_14b_4.c reuses it for its own
  * select step, which rides the same fixed-length frames. */
 #define NFCB_ATQB_IQ_SAMPLES 7167u
+/* Samples of the last reply capture, NFCB_LONG_IQ_SAMPLES bytes. */
+const uint8_t *nfcb_last_capture(void);
+
 /* T=CL reply window; decoder limit is 8192. */
 #define NFCB_LONG_IQ_SAMPLES 8191u
 

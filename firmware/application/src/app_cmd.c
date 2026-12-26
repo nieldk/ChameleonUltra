@@ -951,8 +951,20 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t 
  */
 #define EMRTD_SM_MAX_LEN 1024u
 static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_sm(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    if (length < 1 || (data[0] == 2 && length != 7) || data[0] > 2) {
+    if (length < 1 || (data[0] == 2 && length != 7) || (data[0] == 3 && length != 5) || data[0] > 3) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    if (data[0] == 3) { /* diag: read the last reply capture */
+        uint16_t off = (uint16_t)((data[1] << 8) | data[2]);
+        uint16_t len = (uint16_t)((data[3] << 8) | data[4]);
+        if (len > 512 || (uint32_t)off + len > NFCB_LONG_IQ_SAMPLES) {
+            return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+        }
+        m_reply[0] = 1;
+        m_reply[1] = 0x90;
+        m_reply[2] = 0x00;
+        memcpy(&m_reply[3], nfcb_last_capture() + off, len);
+        return data_frame_make(cmd, STATUS_HF_TAG_OK, (uint16_t)(3 + len), m_reply);
     }
     if (data[0] == 0) {
         nfcb_sm_stop();

@@ -87,6 +87,10 @@ static int16_t iq_cosine[HF_IQ_COSINE_ENTRIES];
 
 _Static_assert(3u * (NFCB_LONG_IQ_SAMPLES + 1u) <= sizeof(psk_shared_pwm_vals), "iq pool");
 
+const uint8_t *nfcb_last_capture(void) {
+    return nfcb_samples();
+}
+
 uint8_t *hf_iq_prepare(void) {
     uint8_t *pool = nfcb_samples();
     hf_iq_integral_i = (uint16_t *)(pool + (NFCB_LONG_IQ_SAMPLES + 1u));
