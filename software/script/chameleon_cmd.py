@@ -369,7 +369,7 @@ class ChameleonCMD:
         matching decrypt + MAC check of the card's reply) happen in
         firmware -- see nfc_14b_emrtd_bac.h for why. Key derivation from
         the MRZ (SHA-1 + DES parity) and the session-key derivation from
-        this call's k_icc both stay here in cli_hf_14b_emrtd.py, verified
+        this call's k_icc both stay here in cli_hf_emrtd.py, verified
         there against the ICAO 9303 Appendix D worked example.
 
         :param kenc: 16-byte BAC encryption key (host-derived from the MRZ)
@@ -420,7 +420,7 @@ class ChameleonCMD:
         runs in firmware, not just one piece of it -- see
         nfc_14b_emrtd_pace.h for why. Only K_pi's own derivation (from the
         MRZ or CAN, SHA-1-based KDF, no live-card dependency) stays here in
-        cli_hf_14b_emrtd.py, verified there against the ICAO 9303-11
+        cli_hf_emrtd.py, verified there against the ICAO 9303-11
         Appendix G worked example.
 
         :param kpi: 16-byte PACE password key (host-derived, K_pi = KDF(K, 3))

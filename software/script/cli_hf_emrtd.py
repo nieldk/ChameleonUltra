@@ -1,5 +1,5 @@
-"""cli_hf_14b_emrtd — ePassport (ICAO 9303) identification and Basic
-Access Control (hf 14b emrtd ...).
+"""cli_hf_emrtd — ePassport (ICAO 9303) identification and Basic
+Access Control (hf emrtd ...).
 
 The unauthenticated "info" probe is PM3-style: no BAC/PACE keys, just what
 a document will tell a reader before any authentication. Built entirely
@@ -40,7 +40,7 @@ from cli_core import (
     ReaderRequiredUnit,
     UnexpectedResponseError,
     _box,
-    hf_14b_emrtd,
+    hf_emrtd,
 )
 
 SELECT_AID_MRTD = bytes.fromhex("00A4040007A0000002471001")
@@ -311,6 +311,7 @@ def _read_ef(cmd, prefix_apdus, file_id):
     if resp is None:
         return dict(empty)
     responses = resp["responses"]
+    atqb = resp["atqb"]  # empty on Type A
     # Last prefix APDU's own status (e.g. the AID select before this file's
     # SELECT EF) -- kept separate from select_sw below so a prefix failure
     # and this file's own SELECT EF failure are never conflated under one
@@ -318,28 +319,28 @@ def _read_ef(cmd, prefix_apdus, file_id):
     # "SELECT AID failed" (confirmed on hardware 2026-12-25, SW=6982).
     prefix_sw = _sw(responses[n_prefix - 1]) if n_prefix and len(responses) >= n_prefix else None
     if len(responses) <= n_prefix:
-        return {"found": True, "prefix_sw": prefix_sw, "select_sw": None, "data": None, "truncated": False}
+        return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": None, "data": None, "truncated": False}
     select_sw = _sw(responses[n_prefix])
     if select_sw != b"\x90\x00":
-        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "data": None, "truncated": False}
+        return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "data": None, "truncated": False}
     if len(responses) <= n_prefix + 1:
-        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "data": None, "truncated": False}
+        return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "data": None, "truncated": False}
     chunk0 = responses[n_prefix + 1]
     data0, read_sw = chunk0[:-2], _sw(chunk0)
     if read_sw != b"\x90\x00" or not data0:
-        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+        return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
                 "data": None, "truncated": False}
 
     header = _der_header(data0, 0)
     if header is None:
         # Not even the length encoding fit in one chunk, or not DER at all
         # -- hand back what we got rather than guess a length to chase.
-        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+        return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
                 "data": data0, "truncated": False}
     _, content_len, header_len = header
     total_len = header_len + content_len
     if total_len <= len(data0):
-        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+        return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
                 "data": data0[:total_len], "truncated": False}
 
     remaining = total_len - len(data0)
@@ -350,14 +351,14 @@ def _read_ef(cmd, prefix_apdus, file_id):
     try:
         resp2 = cmd.hf14b_4_reader_apdu(prefix_apdus + [_select_ef(file_id)] + more_apdus)
     except (UnexpectedResponseError, TimeoutError):
-        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+        return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
                 "data": data0, "truncated": True}
     if resp2 is None:
-        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+        return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
                 "data": data0, "truncated": True}
     responses2 = resp2["responses"]
     if len(responses2) <= n_prefix or _sw(responses2[n_prefix]) != b"\x90\x00":
-        return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+        return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
                 "data": data0, "truncated": True}
 
     data = bytearray(data0)
@@ -366,7 +367,7 @@ def _read_ef(cmd, prefix_apdus, file_id):
             truncated = True
             break
         data += r[:-2]
-    return {"found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
+    return {"atqb": atqb, "found": True, "prefix_sw": prefix_sw, "select_sw": select_sw, "read_sw": read_sw,
             "data": bytes(data[:total_len]), "truncated": truncated or len(data) < total_len}
 
 
@@ -517,7 +518,7 @@ def _dump_document(cmd, dump_dir, fast=False):
         lds.field("Total read time", f"{time.monotonic() - start:.1f} s")
 
 
-@hf_14b_emrtd.command("info")
+@hf_emrtd.command("info")
 class HF14BEmrtdInfo(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
@@ -572,12 +573,13 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
     def on_exec(self, args: argparse.Namespace):
         pace = _read_ef(self.cmd, [], EF_CARDACCESS)
         if not pace["found"]:
-            print("ISO14443-4 Type B tag not found (or not ISO14443-4)")
+            print("No ISO14443-4 tag found (14A or 14B)")
             return
 
         pace_security_infos = None
 
         with _framed("EF_CardAccess (PACE)"):
+            lds.field("Interface", "ISO14443-B" if pace["atqb"] else "ISO14443-A")
             if pace["select_sw"] is None:
                 # PACE support unknown: don't go on to BAC
                 print(f"  {CR}SELECT got no reply (desync){C0}")

@@ -14,6 +14,7 @@
  */
 #include "nfc_14b_emrtd_pace.h"
 #include "nfc_14b_4.h"
+#include "emrtd_link.h"
 #include "nfcb_reader.h"
 #include "nrf_drv_rng.h"
 #include "nrf_delay.h"
@@ -228,7 +229,7 @@ static bool tlv_find(const uint8_t *buf, size_t buflen, uint8_t wanted,
 }
 
 /* Unwraps the outer 7C and finds `wanted` inside it, in one response
- * buffer that still has its trailing 2-byte SW (nfcb_tcl_apdu()'s own
+ * buffer that still has its trailing 2-byte SW (emrtd_link_apdu()'s own
  * convention, same as BAC's file) -- resp_len must already exclude
  * nothing, this strips the SW itself. */
 static bool ga_response_get(const uint8_t *resp, size_t resp_len, uint8_t wanted,
@@ -315,7 +316,7 @@ static bool mse_set_at(const uint8_t *oid, size_t oid_len, uint8_t password_ref,
 
     uint8_t resp[16];
     size_t resp_len = 0;
-    if (!nfcb_tcl_apdu(cmd, 5 + o, resp, sizeof(resp), &resp_len) || resp_len < 2) {
+    if (!emrtd_link_apdu(cmd, 5 + o, resp, sizeof(resp), &resp_len) || resp_len < 2) {
         NRF_LOG_INFO("pace: MSE:Set AT transport failed");
         out->result = NFCB_PACE_ERR_MSE_SET_AT_TRANSPORT;
         return false;
@@ -333,7 +334,7 @@ static bool mse_set_at(const uint8_t *oid, size_t oid_len, uint8_t password_ref,
  * as 7C<len><inner_tag><len><payload>, or an empty 7C 00 if inner_tag==0
  * (step 1's nonce request). `more`=true sets CLA=0x10 (ISO7816-4 command
  * chaining -- an unrelated protocol layer from T=CL's own PCB chaining
- * bit, which nfcb_tcl_apdu() already handles transparently; see the file
+ * bit, which emrtd_link_apdu() already handles transparently; see the file
  * header). Returns the step's expected response tag's value via
  * out_val/out_len (pointing into resp_buf, valid only until the next
  * call). */
@@ -370,7 +371,7 @@ static bool ga_step(const char *name, bool more, uint8_t inner_tag,
     cmd[5 + dlen] = 0x00; /* Le */
 
     size_t resp_len = 0;
-    if (!nfcb_tcl_apdu(cmd, 5 + dlen + 1, resp_buf, resp_cap, &resp_len) || resp_len < 2) {
+    if (!emrtd_link_apdu(cmd, 5 + dlen + 1, resp_buf, resp_cap, &resp_len) || resp_len < 2) {
         NRF_LOG_INFO("pace: %s transport failed", name);
         return false;
     }

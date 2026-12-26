@@ -1,4 +1,4 @@
-"""ICAO 9303-10 LDS parsing and printing for hf 14b emrtd info."""
+"""ICAO 9303-10 LDS parsing and printing for hf emrtd info."""
 
 import datetime
 import hashlib

@@ -1,7 +1,7 @@
 /* See nfc_14b_emrtd_sm.h. Layout follows Proxmark3's emrtd_sm. */
 #include "nfc_14b_emrtd_sm.h"
 #include "nfc_14b_4.h"
-#include "nfcb_reader.h"
+#include "emrtd_link.h"
 #include "app_timer.h"
 #include <mbedtls/aes.h>
 #include <aes_cmac.h>
@@ -53,7 +53,7 @@ void nfcb_sm_stop(void) {
     memset(m_ks_enc, 0, sizeof(m_ks_enc));
     memset(m_ks_mac, 0, sizeof(m_ks_mac));
     memset(m_ssc, 0, sizeof(m_ssc));
-    nfcb_close();
+    emrtd_link_close();
 }
 
 bool nfcb_sm_active(void) {
@@ -121,7 +121,7 @@ static bool sm_exchange(const uint8_t header[4], const uint8_t *dos, size_t dos_
     o += 8;
     apdu[o++] = 0x00;
 
-    return nfcb_tcl_apdu(apdu, o, m_resp, sizeof(m_resp), resp_len);
+    return emrtd_link_apdu(apdu, o, m_resp, sizeof(m_resp), resp_len);
 }
 
 /* Verify DO'8E' and locate DO'87'. m_ssc must already be the response SSC. */

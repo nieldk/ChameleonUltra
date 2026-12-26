@@ -44,6 +44,7 @@
 #if CONFIG_ENABLE_HF14B_SCAN
 #include "nfcb_reader.h"
 #include "nfc_14b_4.h"
+#include "emrtd_link.h"
 #include "nfc_14b_emrtd_bac.h"
 #include "nfc_14b_emrtd_pace.h"
 #include "nfc_14b_emrtd_sm.h"
@@ -769,9 +770,9 @@ static data_frame_tx_t *cmd_processor_hf14b_4_reader_apdu(uint16_t cmd, uint16_t
 
     uint8_t atqb[14];
     uint8_t atqb_len = 0;
-    status = nfcb_tcl_select(atqb, &atqb_len);
+    status = emrtd_link_select(atqb, &atqb_len);
     if (status != STATUS_HF_TAG_OK) {
-        nfcb_close();
+        emrtd_link_close();
         return data_frame_make(cmd, status, 0, NULL);
     }
 
@@ -790,7 +791,7 @@ static data_frame_tx_t *cmd_processor_hf14b_4_reader_apdu(uint16_t cmd, uint16_t
 
         uint8_t resp[NFCB_TCL_MAX_FRAME_BYTES];
         size_t resp_len = 0;
-        if (!nfcb_tcl_apdu(&data[off], apdu_len, resp, sizeof(resp), &resp_len)) break;
+        if (!emrtd_link_apdu(&data[off], apdu_len, resp, sizeof(resp), &resp_len)) break;
         off += apdu_len;
 
         if (out_len + 2u + resp_len > CMD_REPLY_SIZE) break;
@@ -802,7 +803,7 @@ static data_frame_tx_t *cmd_processor_hf14b_4_reader_apdu(uint16_t cmd, uint16_t
     }
     out[num_done_pos] = num_done;
 
-    nfcb_close();
+    emrtd_link_close();
     return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
 }
 
@@ -812,7 +813,7 @@ static data_frame_tx_t *cmd_processor_hf14b_4_reader_apdu(uint16_t cmd, uint16_t
  * session via nfcb_emrtd_bac() (nfc_14b_emrtd_bac.c). See that file's
  * header for why the two challenge-dependent crypto steps live in
  * firmware while every other eMRTD computation (key derivation, session
- * keys) stays in cli_hf_14b_emrtd.py.
+ * keys) stays in cli_hf_emrtd.py.
  *
  * payload: kenc(16) kmac(16) rnd_ifd(8) k_ifd(16) -- 56 bytes, all
  *   host-derived from the MRZ; see nfc_14b_emrtd_bac.h.
@@ -839,15 +840,15 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_bac(uint16_t cmd, uint16_t s
 
     uint8_t atqb[14];
     uint8_t atqb_len = 0;
-    status = nfcb_tcl_select(atqb, &atqb_len);
+    status = emrtd_link_select(atqb, &atqb_len);
     if (status != STATUS_HF_TAG_OK) {
-        nfcb_close();
+        emrtd_link_close();
         return data_frame_make(cmd, status, 0, NULL);
     }
 
     nfcb_bac_outcome_t outcome;
     nfcb_emrtd_bac(kenc, kmac, rnd_ifd, k_ifd, &outcome);
-    nfcb_close();
+    emrtd_link_close();
 
     uint8_t *const out = m_reply;
     uint16_t out_len = 0;
@@ -900,9 +901,9 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t 
 
     uint8_t atqb[14];
     uint8_t atqb_len = 0;
-    status = nfcb_tcl_select(atqb, &atqb_len);
+    status = emrtd_link_select(atqb, &atqb_len);
     if (status != STATUS_HF_TAG_OK) {
-        nfcb_close();
+        emrtd_link_close();
         return data_frame_make(cmd, status, 0, NULL);
     }
 
@@ -914,7 +915,7 @@ static data_frame_tx_t *cmd_processor_hf14b_4_emrtd_pace(uint16_t cmd, uint16_t 
     if (keep && outcome.result == NFCB_PACE_OK) {
         nfcb_sm_start(outcome.ks_enc, outcome.ks_mac);
     } else {
-        nfcb_close();
+        emrtd_link_close();
     }
 
     uint8_t *const out = m_reply;

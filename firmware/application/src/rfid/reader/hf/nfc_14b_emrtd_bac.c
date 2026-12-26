@@ -9,6 +9,7 @@
  */
 #include "nfc_14b_emrtd_bac.h"
 #include "nfc_14b_4.h"
+#include "emrtd_link.h"
 #include <mbedtls/des.h>
 #include <string.h>
 #define NRF_LOG_MODULE_NAME nfc14bbac
@@ -86,7 +87,7 @@ bool nfcb_emrtd_bac(const uint8_t *kenc16, const uint8_t *kmac16,
     uint8_t resp[NFCB_BAC_RESP_BYTES];
     size_t resp_len = 0;
 
-    if (!nfcb_tcl_apdu(SELECT_AID_MRTD, sizeof(SELECT_AID_MRTD), resp, sizeof(resp), &resp_len)
+    if (!emrtd_link_apdu(SELECT_AID_MRTD, sizeof(SELECT_AID_MRTD), resp, sizeof(resp), &resp_len)
             || resp_len < 2) {
         NRF_LOG_INFO("bac: SELECT AID transport failed");
         out->result = NFCB_BAC_ERR_SELECT_AID_TRANSPORT;
@@ -99,7 +100,7 @@ bool nfcb_emrtd_bac(const uint8_t *kenc16, const uint8_t *kmac16,
         return false;
     }
 
-    if (!nfcb_tcl_apdu(GET_CHALLENGE, sizeof(GET_CHALLENGE), resp, sizeof(resp), &resp_len)) {
+    if (!emrtd_link_apdu(GET_CHALLENGE, sizeof(GET_CHALLENGE), resp, sizeof(resp), &resp_len)) {
         NRF_LOG_INFO("bac: GET CHALLENGE transport failed");
         out->result = NFCB_BAC_ERR_GET_CHALLENGE_TRANSPORT;
         return false;
@@ -142,7 +143,7 @@ bool nfcb_emrtd_bac(const uint8_t *kenc16, const uint8_t *kmac16,
     memcpy(&cmd[5 + 32], m_ifd, 8);
     cmd[5 + 40] = 40;
 
-    if (!nfcb_tcl_apdu(cmd, sizeof(cmd), resp, sizeof(resp), &resp_len)) {
+    if (!emrtd_link_apdu(cmd, sizeof(cmd), resp, sizeof(resp), &resp_len)) {
         NRF_LOG_INFO("bac: EXTERNAL AUTHENTICATE transport failed");
         out->result = NFCB_BAC_ERR_EXT_AUTH_TRANSPORT;
         return false;
