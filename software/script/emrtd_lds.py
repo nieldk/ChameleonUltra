@@ -325,7 +325,7 @@ def sod_hashes(sod):
     return name, hashes
 
 
-def print_hash_check(sod, files):
+def print_hash_check(sod, files, anchors=None):
     """files: {dg number: raw file}. Compares each against EF.SOD."""
     parsed = sod_hashes(sod)
     if parsed is None:
@@ -342,10 +342,10 @@ def print_hash_check(sod, files):
             field(f"EF_DG{number}", "hash MISMATCH")
     for number in sorted(set(files) - set(hashes)):
         field(f"EF_DG{number}", "no hash in SOD")
-    print_signature(sod)
+    print_signature(sod, anchors)
 
 
-def print_signature(sod):
+def print_signature(sod, anchors=None):
     parsed = emrtd_sod.parse(sod)
     ok, detail, cert = emrtd_sod.check_signature(parsed)
     result = {True: "OK", False: "BAD", None: "not checked"}[ok]
@@ -358,5 +358,15 @@ def print_signature(sod):
         field("Valid", f"{cert['not_before']} to {cert['not_after']}")
         field("Serial", cert["serial"])
         field("Signer key", emrtd_sod.key_type(cert))
-    if ok:
-        print("  signer not checked against a CSCA certificate")
+    if anchors is None:
+        if ok:
+            print("  signer not checked against a CSCA certificate (--csca)")
+    elif not ok:
+        field("CSCA", "not checked (SOD signature not OK)")
+    else:
+        chain, detail, csca = emrtd_sod.check_chain(cert, anchors)
+        result = {True: "OK", False: "BAD", None: "not checked"}[chain]
+        field("CSCA", result if chain else f"{result} ({detail})")
+        if csca:
+            field("CSCA valid", f"{csca['not_before']} to {csca['not_after']}")
+            print("  revocation (CRL) not checked")

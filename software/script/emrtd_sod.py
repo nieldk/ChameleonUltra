@@ -4,6 +4,7 @@ Pure Python: passport certificates carry explicit EC parameters, which the
 common libraries reject. Verification only, all inputs are public.
 """
 
+import base64
 import hashlib
 
 _OID_DATA_HASH = {
@@ -102,7 +103,8 @@ def _time(item):
 
 
 def certificate(raw):
-    fields = _items(_seq(raw)[0][1])
+    tbs, sig_alg, sig = _seq(raw)[:3]
+    fields = _items(tbs[1])
     if fields[0][0] == 0xA0:
         fields = fields[1:]
     serial, _, issuer, validity, subject, spki = fields[:6]
@@ -112,7 +114,8 @@ def certificate(raw):
     return {"serial": serial[1].hex().upper(), "issuer": _name(issuer[1]),
             "subject": _name(subject[1]), "not_before": _time(not_before),
             "not_after": _time(not_after), "key_oid": oid,
-            "key_params": params, "key": key[1][1:]}
+            "key_params": params, "key": key[1][1:],
+            "tbs": tbs[2], "sig_alg": _algorithm(sig_alg), "sig": sig[1][1:]}
 
 
 def key_type(cert):
@@ -349,21 +352,82 @@ def check_signature(parsed):
         return None, "could not parse", None
 
 
+# CSCA trust anchor
+
+_MASTER_LIST = "2.23.136.1.1.2"
+
+
+def load_csca(data):
+    """Certificates from a PEM file, one DER certificate, or an ICAO/BSI
+    CSCA master list. ValueError if there are none. The file is the trust
+    anchor: a master list's own signature is not checked."""
+    raws = []
+    if b"-----BEGIN CERTIFICATE-----" in data:
+        for chunk in data.split(b"-----BEGIN CERTIFICATE-----")[1:]:
+            raws.append(base64.b64decode(chunk.split(b"-----END")[0]))
+    else:
+        try:
+            outer = _seq(data)
+            if outer[0][0] != 0x06:
+                raws = [data]
+            else:
+                encap = _items(_seq(outer[1][1])[2][1])
+                if _oid(encap[0][1]) != _MASTER_LIST:
+                    raise ValueError("not a CSCA master list")
+                listing = _seq(_items(encap[1][1])[0][1])
+                raws = [raw for _, _, raw in _items(listing[1][1])]
+        except IndexError:
+            raise ValueError("not a certificate or master list") from None
+    certs = []
+    for raw in raws:
+        try:
+            certs.append(certificate(raw))
+        except (ValueError, IndexError, KeyError):
+            pass  # one odd entry must not spoil the list
+    if not certs:
+        raise ValueError("no certificates found")
+    return certs
+
+
+def check_chain(cert, anchors):
+    """(True/False/None, detail, CSCA certificate or None) for a document
+    signer against the anchors. None = not checked."""
+    named = [a for a in anchors if a["subject"].casefold() == cert["issuer"].casefold()]
+    if not named:
+        return None, "no CSCA for this issuer in the file", None
+    unsupported = None
+    for anchor in named:
+        try:
+            if _verify(anchor, cert["sig_alg"], None, cert["sig"], cert["tbs"]):
+                return True, f"{len(named)} candidate(s)", anchor
+        except Unsupported as e:
+            unsupported = f"unsupported: {e}"
+        except (ValueError, IndexError, KeyError):
+            pass
+    if unsupported:
+        return None, unsupported, None
+    return False, "signer is not signed by any CSCA of this name", None
+
+
 def main(argv):
     """Offline report on a `hf emrtd info --dump` directory."""
     import pathlib
 
     import emrtd_lds as lds
 
-    if len(argv) != 2:
-        print(f"usage: {argv[0]} <dump dir>")
+    anchors = None
+    if len(argv) == 4 and argv[2] == "--csca":
+        anchors = load_csca(pathlib.Path(argv[3]).read_bytes())
+    elif len(argv) != 2:
+        print(f"usage: {argv[0]} <dump dir> [--csca <file>]")
         return 1
     files = {}
     for path in pathlib.Path(argv[1]).glob("EF_DG*.bin"):
         files[int(path.stem[5:])] = path.read_bytes()
     if 2 in files:
         lds.print_face_info(files[2])
-    lds.print_hash_check((pathlib.Path(argv[1]) / "EF_SOD.bin").read_bytes(), files)
+    lds.print_hash_check((pathlib.Path(argv[1]) / "EF_SOD.bin").read_bytes(), files,
+                         anchors)
     return 0
 
 

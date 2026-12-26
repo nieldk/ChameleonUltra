@@ -29,6 +29,7 @@ import os
 import time
 
 import emrtd_lds as lds
+import emrtd_sod
 
 from cli_core import (
     ArgumentParserNoExit,
@@ -481,7 +482,7 @@ def _show_dg(number, data, dump_dir):
         lds.field("Size", f"{len(data)} bytes")
 
 
-def _dump_document(cmd, dump_dir, fast=False):
+def _dump_document(cmd, dump_dir, fast=False, anchors=None):
     """Read and print every file that needs no EAC, then check the hashes."""
     start = time.monotonic()
     r = cmd.hf14b_4_emrtd_sm(1)
@@ -522,7 +523,7 @@ def _dump_document(cmd, dump_dir, fast=False):
                 _save(dump_dir, f"EF_DG{n}.bin", data)
 
     with _framed("EF_SOD  Document Security Object"):
-        lds.print_hash_check(sod, files)
+        lds.print_hash_check(sod, files, anchors)
         if dump_dir:
             _save(dump_dir, "EF_SOD.bin", sod)
         lds.field("Total read time", f"{time.monotonic() - start:.1f} s")
@@ -578,9 +579,22 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
             "--fast", action="store_true",
             help="After PACE, skip the image data groups (DG2, DG5, DG7).",
         )
+        parser.add_argument(
+            "--csca", type=str, default=None, metavar="<file>",
+            help="After PACE, check the document signer against these CSCA "
+                 "certificates (PEM, DER or master list .ml).",
+        )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
+        anchors = None
+        if args.csca:
+            try:
+                with open(os.path.expanduser(args.csca), "rb") as f:
+                    anchors = emrtd_sod.load_csca(f.read())
+            except (OSError, ValueError) as e:
+                print(f"{CR}--csca: {e}{C0}")
+                return
         pace = _read_ef(self.cmd, [], EF_CARDACCESS)
         if not pace["found"]:
             print("No ISO14443-4 tag found (14A or 14B)")
@@ -726,7 +740,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
 
                 print(f"  {CG}authenticated{C0}")
             try:
-                _dump_document(self.cmd, args.dump, args.fast)
+                _dump_document(self.cmd, args.dump, args.fast, anchors)
             except (_SMError, UnexpectedResponseError, TimeoutError, OSError) as e:
                 print(f"\n  {CR}read failed: {e}{C0}")
             finally:
