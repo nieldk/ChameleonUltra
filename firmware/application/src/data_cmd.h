@@ -131,10 +131,8 @@
 #define DATA_CMD_ST25TB_SCAN                     (2025)  /* SELECT+UID+block dump, same software BPSK path as HF14B_SCAN; read-only */
 #define DATA_CMD_HF14B_CTS_DUMP                  (2026)  /* ASK CTS / C-ticket (CTS256B/CTS512B) dump, same 14B PHY; read-only */
 #define DATA_CMD_HF14B_4_READER_APDU             (2027)  /* select (REQB/ATTRIB) + batch of raw T=CL APDUs, one firmware call; see nfc_14b_4.h */
-#define DATA_CMD_HF14B_4_PROBE_TIMING            (2028)  /* select + one-shot ~37ms raw timing probe for one APDU; see nfcb_pcd_probe_timing() */
 #define DATA_CMD_HF14B_4_EMRTD_BAC               (2029)  /* select + SELECT AID/GET CHALLENGE/EXTERNAL AUTHENTICATE, one firmware call; see nfc_14b_emrtd_bac.h */
 #define DATA_CMD_HF14B_4_EMRTD_PACE              (2030)  /* select + MSE:Set AT/General Authenticate 1-4, one firmware call; see nfc_14b_emrtd_pace.h */
-#define DATA_CMD_HF14B_4_EMRTD_PACE_PROBE_GA1    (2031)  /* diagnostic: select + MSE:Set AT + raw timing probe for GA step 1; see nfcb_emrtd_pace_probe_ga1() */
 #define DATA_CMD_HF14B_4_EMRTD_SM                (2032)  /* secure messaging reads on the PACE session */
 
 #define DATA_CMD_HF14A_SET_FIELD_ON             (2100)

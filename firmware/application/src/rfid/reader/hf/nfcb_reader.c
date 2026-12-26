@@ -166,25 +166,6 @@ static void start_dma(unsigned count) {
 
 static uint32_t dma_started_at;
 
-/* timeout_cycles is how long to wait for EVENTS_END before giving up on the
- * transfer as stalled (spi_ok=false) -- normal callers use the fixed
- * NFCB_DMA_TIMEOUT_CYCLES (end_dma(), ~10ms: any real capture this driver
- * normally does is far under that, so it only ever fires on a genuinely
- * wedged SPI bus). nfcb_pcd_probe_timing() is the one caller that passes a
- * larger value, because its capture is deliberately far longer than
- * anything else here. */
-static void stop_dma(void);
-
-static void end_dma_timeout(uint32_t timeout_cycles) {
-    while (!NRF_SPIM0->EVENTS_END) {
-        if (DWT->CYCCNT - dma_started_at > timeout_cycles) {
-            spi_ok = false;
-            break;
-        }
-    }
-    stop_dma();
-}
-
 static void stop_dma(void) {
     NRF_SPIM0->SHORTS = 0;
     NRF_SPIM0->TASKS_STOP = 1;
@@ -201,8 +182,15 @@ static void stop_dma(void) {
     NRF_SPI0->ENABLE = SPI_ENABLE_ENABLE_Enabled;
 }
 
+/* NFCB_DMA_TIMEOUT_CYCLES only expires on a wedged SPI bus. */
 static void end_dma(void) {
-    end_dma_timeout(NFCB_DMA_TIMEOUT_CYCLES);
+    while (!NRF_SPIM0->EVENTS_END) {
+        if (DWT->CYCCNT - dma_started_at > NFCB_DMA_TIMEOUT_CYCLES) {
+            spi_ok = false;
+            break;
+        }
+    }
+    stop_dma();
 }
 
 static void sample_dma(unsigned count) {
@@ -534,84 +522,14 @@ uint16_t nfcb_reader_scan(uint8_t *out_atqb, uint8_t *out_len, uint8_t *out_attr
     return status;
 }
 
-/* ---------------------------------------------------------------------
- * One-shot hardware timing probe. NOT part of any normal exchange path --
- * does not touch nfcb_pcd_exchange()/_var()/_cts() or their field-held
- * repeat pattern (see nfc_14b_4.h's note on why that pattern was reverted).
- * Built to answer one question without needing a scope: how long does a
- * slow-to-answer command (e.g. ePassport GET CHALLENGE) actually take on
- * real hardware, versus the ~154.6ms worst case its ATQB/FWI declares.
- *
- * TX the CRC-B-framed payload once, then capture as much of the shared
- * pool as will fit as RAW bytes -- bypassing hf_iq_prepare()'s integral-
- * array carve-out entirely, since nothing here decodes bits, only measures
- * when a reply's subcarrier energy first appears. That raises the capture
- * from ~7167 samples (~7.2ms, the decode path's RAM ceiling) to the whole
- * pool, ~36863 samples (~36.9ms) -- one single timeslot, one single DMA
- * transfer, not a retry loop.
- *
- * skip_us (see nfcb_reader.h) silently delays arming that capture after TX,
- * sliding this same ~37ms window out later instead of widening it -- added
- * 2026-12-25 when PACE GA step 1 (a much higher FWI than GET CHALLENGE)
- * stayed dead silent across the un-skipped window. It cannot reach a card's
- * full FWT on its own: see NFCB_PROBE_MAX_SKIP_US's comment for the harder,
- * independent ceiling that caps it.
- *
- * Two things had to be worked around to get even that far, both discovered
- * on this specific hardware while building this probe, not assumed:
- *   - NFCB_DMA_TIMEOUT_CYCLES (end_dma()) aborts any DMA transfer past
- *     ~10ms as presumed-stalled; a ~37ms capture needs its own longer
- *     timeout, scoped to this call only (end_dma_timeout()).
- *   - request_timeslot() here asks for ~45ms in ONE call. The longest
- *     single timeslot this firmware has hardware-proven safe before this
- *     is ~25ms (NFCB_ATQB_IQ_SAMPLES's 7167-sample ATQB capture). Whether
- *     a ~45ms single slot is itself safe for BLE coexistence is NOT
- *     verified from here -- it is a different risk than the reverted
- *     back-to-back-reopen bug (this is one slot, not many), but still an
- *     extrapolation past anything proven on this hardware. Treat a first
- *     run of this probe with the same caution as any first hardware test.
- *
- * out_chunks[NFCB_PROBE_CHUNKS] gets each chunk's peak-to-peak I/Q swing
- * (0-7ish; idle noise floor vs. a real reply's swing is visibly different
- * in practice -- same metric pcd_capture_probe() already uses for this).
- * *out_chunk_us gets each chunk's duration in microseconds (samples are
- * 1 MSa/s, so this is just chunk_samples), so chunk index * *out_chunk_us
- * is that chunk's start time relative to the end of TX. Returns false only
- * if the timeslot never ran or the SPI bus dropped out -- a false reading
- * everywhere in out_chunks (no swing at all) is a valid, meaningful result
- * (no reply within the capture), not a failure.
- */
-#define NFCB_TIMING_PROBE_SAMPLES ((unsigned)sizeof(psk_shared_pwm_vals) - 1u)
-/* NFCB_PROBE_CHUNKS is declared in nfcb_reader.h (the caller needs it too,
- * to size out_chunks). */
-#define NFCB_PROBE_DMA_TIMEOUT_CYCLES (NFCB_TIMING_PROBE_SAMPLES * CPU_CYCLES_PER_US * 2u)
-
-/* nfcb_pcd_probe_timing(): TX the frame, then capture `samples` raw bytes (no integral arrays,
- * nothing is decoded)
- * in one timeslot, with a timeout scoped to that sample count rather than
- * the ~10ms end_dma() default. */
+/* Frame handed to the ring receive's TX timeslot. */
 static struct {
     const uint8_t *frame;
     size_t length;
-    unsigned samples;
-    uint32_t dma_timeout_cycles;
-    unsigned skip_us; /* probe_timing() only */
     bool ran;
 } raw_xfer;
 
-static void raw_xfer_window(void) {
-    prepare_receive();
-    delay_us(FRONTEND_SETTLE_US);
-    if (!spi_ok) return;
-    nfcb_tx(raw_xfer.frame, raw_xfer.length);
-    if (raw_xfer.skip_us) delay_us(raw_xfer.skip_us);
-    dma_started_at = DWT->CYCCNT;
-    start_dma(raw_xfer.samples);
-    end_dma_timeout(raw_xfer.dma_timeout_cycles);
-    raw_xfer.ran = true;
-}
-
-/* Builds the CRC-B-framed TX buffer once for both raw-capture callers. */
+/* Builds the CRC-B-framed TX buffer. */
 static size_t raw_xfer_build_frame(uint8_t *frame, size_t frame_cap,
         const uint8_t *payload, size_t payload_len) {
     if (payload_len + 2u > frame_cap) return 0;
@@ -620,45 +538,6 @@ static size_t raw_xfer_build_frame(uint8_t *frame, size_t frame_cap,
     frame[payload_len] = (uint8_t)crc;
     frame[payload_len + 1] = (uint8_t)(crc >> 8);
     return payload_len + 2u;
-}
-
-bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
-        unsigned skip_us, uint8_t *out_chunks, unsigned *out_chunk_us) {
-    if (skip_us > NFCB_PROBE_MAX_SKIP_US) return false;
-    static uint8_t frame[NFCB_PCD_FRAME_BYTES];
-    size_t length = raw_xfer_build_frame(frame, sizeof(frame), payload, payload_len);
-    if (!length) return false;
-    raw_xfer.frame = frame;
-    raw_xfer.length = length;
-    raw_xfer.samples = NFCB_TIMING_PROBE_SAMPLES;
-    raw_xfer.dma_timeout_cycles = NFCB_PROBE_DMA_TIMEOUT_CYCLES;
-    raw_xfer.skip_us = skip_us;
-    raw_xfer.ran = false;
-    /* 45000us already covers TX+settle+the ~36.9ms capture with margin
-     * (see the big comment above) -- skip_us rides on top of that same
-     * budget, kept under the SoftDevice's 100ms single-timeslot ceiling by
-     * NFCB_PROBE_MAX_SKIP_US (see nfcb_reader.h). */
-    request_timeslot(45000u + skip_us, raw_xfer_window);
-    if (!raw_xfer.ran || !spi_ok) return false;
-
-    unsigned chunk_samples = NFCB_TIMING_PROBE_SAMPLES / NFCB_PROBE_CHUNKS;
-    const uint8_t *rx = nfcb_samples() + 1;
-    for (unsigned c = 0; c < NFCB_PROBE_CHUNKS; c++) {
-        int imin = 7, imax = -8, qmin = 7, qmax = -8;
-        for (unsigned n = 0; n < chunk_samples; n++) {
-            unsigned sample = rx[c * chunk_samples + n];
-            int i = (int8_t)sample >> 4;
-            int q = (int)((sample & 15u) ^ 8u) - 8;
-            if (i < imin) imin = i;
-            if (i > imax) imax = i;
-            if (q < qmin) qmin = q;
-            if (q > qmax) qmax = q;
-        }
-        int ipp = imax - imin, qpp = qmax - qmin;
-        out_chunks[c] = (uint8_t)(ipp > qpp ? ipp : qpp);
-    }
-    *out_chunk_us = chunk_samples; /* 1 MSa/s: 1 sample == 1us */
-    return true;
 }
 
 /* ---------------------------------------------------------------------

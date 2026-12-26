@@ -63,36 +63,6 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
  * (2 data + 2 CRC-B) in out. See cts_reader.c. */
 bool nfcb_pcd_exchange_cts(const uint8_t *payload, size_t payload_len,
         unsigned iq_samples, uint8_t *out);
-/* One-shot hardware timing probe (NOT a normal exchange -- see the big
- * comment above its definition in nfcb_reader.c for what it does and the
- * two hardware limits it works around). TX payload+CRC-B once, then --
- * after an optional silent skip_us delay -- capture ~36.9ms raw
- * (NFCB_TIMING_PROBE_SAMPLES) in one timeslot, chunk it into
- * NFCB_PROBE_CHUNKS pieces of *out_chunk_us each and report each chunk's
- * peak-to-peak I/Q swing in out_chunks (caller allocates NFCB_PROBE_CHUNKS
- * bytes). Chunk 0 starts skip_us after TX, not at TX -- add skip_us to
- * (chunk index * *out_chunk_us) to get each chunk's true time since TX.
- * Returns false only on timeslot/SPI failure, or skip_us over
- * NFCB_PROBE_MAX_SKIP_US; all-quiet chunks is a valid result (no reply
- * within the capture), not a failure.
- *
- * skip_us exists to slide this ~37ms window out further than one timeslot
- * could otherwise see, for a card whose FWT (ATQB) is much longer than
- * ~37ms -- confirmed necessary on hardware 2026-12-25 (PACE GA step 1,
- * this document's FWI=9 => ~154.66ms declared FWT, dead silence across
- * the un-skipped 0-37ms window). It is NOT a way to reach that whole
- * budget in one shot: NFCB_PROBE_MAX_SKIP_US is capped so skip_us plus
- * this capture plus TX/settle overhead stays safely under
- * NRF_RADIO_LENGTH_MAX_US (100ms, nrf_soc.h) -- the SoftDevice's own
- * documented ceiling on a single radio timeslot request. */
-#define NFCB_PROBE_CHUNKS 64u
-/* 50ms: leaves ~5ms margin under NRF_RADIO_LENGTH_MAX_US (100ms) once this
- * capture's own ~37ms and TX/settle overhead (~8ms, same margin the
- * un-skipped probe already runs with) are added on top. */
-#define NFCB_PROBE_MAX_SKIP_US 50000u
-bool nfcb_pcd_probe_timing(const uint8_t *payload, size_t payload_len,
-        unsigned skip_us, uint8_t *out_chunks, unsigned *out_chunk_us);
-
 /* Send once and wait up to wait_us for a reply to start, then decode the
  * onset window. min_len/max_len: decoded frame length incl. CRC-B. */
 bool nfcb_pcd_exchange_locate(const uint8_t *payload, size_t payload_len,
