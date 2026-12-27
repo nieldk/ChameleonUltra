@@ -662,7 +662,7 @@ class HF14AScan(ReaderRequiredUnit):
         self._sak = int_sak
         self._has_ats = len(data_tag.get("ats", b"")) > 0
 
-    def _recommend(self, prng_type=None, magic_gen=None):
+    def _recommend(self, prng_type=None, magic_gen=None, type_flags=0):
         """Print a single 'what would I run next' suggestion. Only fires for
         cases this scan can actually tell apart; stays silent rather than
         guess when the SAK/ATS are ambiguous (e.g. SAK 0x20 covers Plus EV,
@@ -679,6 +679,16 @@ class HF14AScan(ReaderRequiredUnit):
                   f"(default pwd 00000000 unless set otherwise)")
             return
         if prng_type is not None:
+            print(f"  # {CY}Recommended:{C0} hf mf autopwn")
+            return
+        # type_flags lets a caller that skipped the PRNG/magic device probe
+        # (e.g. hf 14a enum -i with more than one tag present, which can't
+        # safely run that probe -- see on_exec above) still give a real
+        # recommendation from the SAK/ATQA/ATS-based type match alone: any
+        # MIFARE Classic family hit means `hf mf autopwn` regardless of
+        # which PRNG variant it turns out to be, since autopwn itself tries
+        # static/weak/hard in turn.
+        if type_flags & hf14a_info.MTCLASSIC:
             print(f"  # {CY}Recommended:{C0} hf mf autopwn")
             return
         sak = getattr(self, "_sak", None)
@@ -869,7 +879,7 @@ class HF14AEnum(HF14AScan):
                         'ats': card.get('ats', b"")}
             if args.info:
                 print(f"--- Tag {i} ---")
-                self._print_basic(data_tag)
+                type_flags = self._print_basic(data_tag)
                 if data_tag['ats']:
                     self._print_ats_deep(data_tag['ats'])
                 elif card['sak'][0] & 0x20:
@@ -888,10 +898,13 @@ class HF14AEnum(HF14AScan):
                     # reimplemented or worked around here.
                     self.check_mf1_nt()
                 else:
-                    print(f"{CY}Skipping magic-card/PRNG probe for this tag{C0} "
+                    print(f"{CY}Note:{C0} magic-card/PRNG probe skipped for this tag "
                           f"({len(cards)} tags present -- those probes can't "
                           f"target one specific tag, same as `hf 14a scan --deep`)")
-                    self._recommend()
+                    # type_flags (from the type match above, not a device
+                    # probe) still gets a real recommendation out for the
+                    # common case -- see _recommend()'s MTCLASSIC branch.
+                    self._recommend(type_flags=type_flags)
             else:
                 note = hf14a_info.uid_type(card['uid'])
                 line = f"  {i} | UID {card['uid'].hex().upper()}"
