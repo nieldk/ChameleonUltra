@@ -1488,6 +1488,7 @@ class HFMFAutopwn(ReaderRequiredUnit):
         uid_int = int(uid_hex, 16)
         print(f" {CG}[+]{C0}  Nested dictionary check on {len(missing)} open slot(s).. "
               f"(press Enter or Ctrl-C to skip)")
+        resolved = no_acquire = empty_shortlist = no_confirm = 0
         try:
             for slot_num, slot_type in missing.items():
                 if slot_num in current_keys_found:
@@ -1499,12 +1500,14 @@ class HFMFAutopwn(ReaderRequiredUnit):
                 target_block = self._first_block_of_sector(slot_num // 2)
                 samples = self._nested_samples(kblock, ktype, kkey, target_block, slot_type)
                 if not samples:
+                    no_acquire += 1
                     continue
                 shortlist = [
                     dk for dk in extra
                     if Crypto1.nested_key_fits(uid_int, dk, samples)
                 ]
                 if not shortlist:
+                    empty_shortlist += 1
                     continue
                 _, mb = self.mask_from_keys({slot_num})
                 mask = self.neg_bytes(mb)
@@ -1513,9 +1516,15 @@ class HFMFAutopwn(ReaderRequiredUnit):
                         current_keys_found, self.try_key(bytes.fromhex(dk), mask)
                     )
                     if slot_num in current_keys_found:
+                        resolved += 1
                         break
+                else:
+                    no_confirm += 1
         except KeyboardInterrupt:
             print(f"\n {CY}[!]{C0}  Nested dictionary check stopped by user")
+        print(f" {CG}[+]{C0}  Nested dictionary check: resolved {resolved}/{len(missing)} "
+              f"(no nested-auth: {no_acquire}, no dict key fit: {empty_shortlist}, "
+              f"fit but didn't confirm: {no_confirm})")
         return current_keys_found
 
     def run_senested(self, current_keys_found, max_sectors_num):
