@@ -707,21 +707,37 @@ static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, 
  * which isn't something a bare "enumerate and request ATQA" pass can
  * do. See the per-tag loop below for how this command does it instead.
  *
- * request: want_info(1) -- when nonzero, for each tag found:
- *   1) select it (full known UID) and HLTA it -- every OTHER already-
- *      found tag is left exactly as the main enumeration above left it
- *      (READY/ACTIVE, from having answered/been selected during the
- *      anticollision walk), and a READY/ACTIVE tag does not answer a
- *      WUPA, only an IDLE or HALTed one does;
- *   2) WUPA -- now only this one tag (freshly HALTed) is capable of
- *      answering, so its ATQA response is unambiguous;
- *   3) re-select it (full UID, reusing pcd_14a_reader_fast_select the
- *      same way pcd_14a_reader_scan_once does for a single tag) and,
- *      if its SAK claims ISO14443-4 support, RATS it for its ATS.
+ * The first cut of this (want_info reading each tag's ATQA by assuming
+ * every OTHER tag was left READY/ACTIVE by the main enumeration above)
+ * was wrong in practice: which pass last touched a given tag leaves it
+ * in a mix of READY/ACTIVE/HALT, not one uniform state, so one tag's
+ * isolating WUPA could still collide with another that happened to be
+ * HALT already. Fixed by establishing a known-uniform baseline first
+ * (drop and re-raise the field -- every tag's own power-up IDLE state,
+ * no dependency on its prior history -- then one WUPA brings all of
+ * them to READY together) and by having each tag's own turn leave
+ * every tag, itself included, back in that same READY state before the
+ * next tag's turn starts. HLTA has no UID field -- it always acts on
+ * whichever tag is presently ACTIVE -- which is only safe because this
+ * loop never lets more than one tag be ACTIVE at a time.
+ *
+ * request: want_info(1) -- when nonzero, for each tag found, in turn
+ *   (every tag, this one included, is READY going in):
+ *   1) select it (full known UID, reusing pcd_14a_reader_fast_select
+ *      the same way pcd_14a_reader_scan_once does for a single tag) --
+ *      it alone becomes ACTIVE; every other tag is untouched (a non-
+ *      matching SELECT doesn't affect a tag that doesn't match), so it
+ *      stays READY;
+ *   2) HLTA -- safe to be addressless here: this tag is the only one
+ *      ACTIVE;
+ *   3) WUPA -- only this tag (just HALTed) can answer, so its ATQA is
+ *      unambiguous; it's READY again afterwards;
+ *   4) re-select it and, if its SAK claims ISO14443-4 support, RATS it
+ *      for its ATS;
+ *   5) HLTA then WUPA it again, closing its turn back in READY --
+ *      the same state the next tag's turn expects of every tag.
  *   A single tag's steps failing only zeroes that tag's atqa/ats and
- *   moves to the next -- it does not abort the rest of the batch, and
- *   it does not disturb any tag whose turn hasn't come yet (steps 1-3
- *   only ever touch the current tag; every other tag is left alone).
+ *   moves to the next -- it does not abort the rest of the batch.
  * payload: count(1) flags(1)
  *   [uidlen(1) uid(uidlen) sak(1) atqa(2) atslen(1) ats(atslen)] * count
  *   atqa is 00 00 and atslen is 0 when want_info was false or this
@@ -737,6 +753,20 @@ static data_frame_tx_t *cmd_processor_hf14a_enum(uint16_t cmd, uint16_t status, 
     if (status != STATUS_HF_TAG_OK) {
         return data_frame_make(cmd, status, 0, NULL);
     }
+
+    if (want_info && result.count > 0) {
+        // Drop and re-raise the field: every tag goes through its own
+        // power-up IDLE state regardless of what the main enumeration
+        // above left it in, then this one WUPA brings all of them to a
+        // known-uniform READY together. Same reset+antenna_on+delay
+        // idiom cmd_processor_mf1_magic_auth already uses for a clean field.
+        pcd_14a_reader_reset();
+        pcd_14a_reader_antenna_on();
+        bsp_delay_ms(8);
+        uint8_t wake_resp[8];
+        pcd_14a_reader_atqa_request(wake_resp, NULL, U8ARR_BIT_LEN(wake_resp));
+    }
+
     uint8_t payload[2 + HF14A_ENUM_MAXTAGS * (1 + sizeof(result.cards[0].uid) + 1 + 2 + 1 + 0xFF)];
     uint16_t offset = 0;
     payload[offset++] = result.count;
@@ -754,27 +784,38 @@ static data_frame_tx_t *cmd_processor_hf14a_enum(uint16_t cmd, uint16_t status, 
             picc_14a_tag_t sel = {0};
             sel.cascade = (uint8_t)((card->uidlen - 1) / 3);
             memcpy(sel.uid, card->uid, card->uidlen);
+            // Baseline entering this tag's turn: every tag is READY (set up
+            // above for the first tag; closed out this way by every prior
+            // tag's own turn below). Selecting it here is unambiguous and
+            // leaves it the only ACTIVE tag.
             if (pcd_14a_reader_fast_select(&sel) == STATUS_HF_TAG_OK) {
                 pcd_14a_reader_fast_halt_tag();
                 // Only this tag (just HALTed) can answer -- every other
-                // already-found tag is still READY/ACTIVE from the main
-                // enumeration above and WUPA does not reach those states.
+                // tag is still READY, which doesn't answer WUPA either.
                 if (pcd_14a_reader_atqa_request(atqa, NULL, U8ARR_BIT_LEN(atqa)) != STATUS_HF_TAG_OK) {
                     atqa[0] = atqa[1] = 0;
                 }
-                // Re-select by full UID: unambiguous regardless of how many
-                // other tags are powered, since it addresses by UID content.
-                if (pcd_14a_reader_fast_select(&sel) == STATUS_HF_TAG_OK && (card->sak & 0x20)) {
-                    uint8_t ats_buf[0xFF];
-                    uint16_t ats_size = 0;
-                    // Same call shape and CRC-trim as pcd_14a_reader_scan_once;
-                    // unlike there, a bad/oversized ATS here just means this
-                    // one card gets ats_len=0 rather than failing the batch.
-                    if (pcd_14a_reader_ats_request(ats_buf, &ats_size, 0xFF * 8) == STATUS_HF_TAG_OK
-                            && ats_size >= 2 && ats_size - 2 <= 0xFF) {
-                        ats_len = (uint8_t)(ats_size - 2);
-                        memcpy(&payload[offset + 2 + 1], ats_buf, ats_len);
+                // Re-select (the WUPA above put it back in READY).
+                if (pcd_14a_reader_fast_select(&sel) == STATUS_HF_TAG_OK) {
+                    if (card->sak & 0x20) {
+                        uint8_t ats_buf[0xFF];
+                        uint16_t ats_size = 0;
+                        // Same call shape and CRC-trim as pcd_14a_reader_scan_once;
+                        // unlike there, a bad/oversized ATS here just means this
+                        // one card gets ats_len=0 rather than failing the batch.
+                        if (pcd_14a_reader_ats_request(ats_buf, &ats_size, 0xFF * 8) == STATUS_HF_TAG_OK
+                                && ats_size >= 2 && ats_size - 2 <= 0xFF) {
+                            ats_len = (uint8_t)(ats_size - 2);
+                            memcpy(&payload[offset + 2 + 1], ats_buf, ats_len);
+                        }
                     }
+                    // Close this tag's turn the same way it opened: HLTA it
+                    // (still the only ACTIVE tag) then WUPA it straight back
+                    // to READY, so the next tag's turn starts from the same
+                    // uniform baseline this one did.
+                    pcd_14a_reader_fast_halt_tag();
+                    uint8_t discard[2];
+                    pcd_14a_reader_atqa_request(discard, NULL, U8ARR_BIT_LEN(discard));
                 }
             }
         }
