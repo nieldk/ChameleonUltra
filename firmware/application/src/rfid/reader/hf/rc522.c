@@ -880,11 +880,35 @@ static bool     g_enum_aborted;
 *           enum_reset_to_level() (RRG proxmark3 PR #4124).
 */
 static bool enum_reset_to_level(uint8_t level, uint8_t casc[][3]) {
-    picc_14a_tag_t scratch = { .cascade = level };
-    for (uint8_t l = 0; l < level; l++) {
-        memcpy(scratch.uid + l * 3, casc[l], 3);
+    uint8_t resp[8] = {0};
+    uint16_t len = 0;
+
+    // Wake everyone, including tags left HALTed by an earlier pass.
+    if (pcd_14a_reader_atqa_request(resp, NULL, U8ARR_BIT_LEN(resp)) != STATUS_HF_TAG_OK) {
+        return false;
     }
-    return pcd_14a_reader_fast_select(&scratch) == STATUS_HF_TAG_OK;
+
+    // Re-select every prior level with its known 3-byte segment. These are
+    // ALWAYS intermediate (CT-prefixed, 0x88) segments: resolving to probe
+    // `level` means the tag has at least level+1 cascade levels, so none of
+    // these `level` prior ones can be the final one. (pcd_14a_reader_fast_select
+    // is the wrong tool here -- it decides CT-prefixing by comparing against
+    // its *own* tag->cascade as a total level count, i.e. it assumes its last
+    // segment is final; that's correct for re-selecting a fully-known tag,
+    // but wrong for this "resolve N prior, probe level N" use.)
+    for (uint8_t l = 0; l < level; l++) {
+        uint8_t sel[9] = {
+            (uint8_t)(PICC_ANTICOLL1 + l * 2), 0x70,
+            0x88, casc[l][0], casc[l][1], casc[l][2], 0, 0, 0
+        };
+        sel[6] = (uint8_t)(sel[2] ^ sel[3] ^ sel[4] ^ sel[5]);
+        crc_14a_append(sel, 7);
+        uint8_t status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel, sizeof(sel), resp, &len, U8ARR_BIT_LEN(resp));
+        if (status != STATUS_HF_TAG_OK || len == 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /**
