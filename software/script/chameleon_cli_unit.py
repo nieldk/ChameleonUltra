@@ -878,7 +878,7 @@ class HF14AEnum(HF14AScan):
                         'atqa': atqa if atqa != b"\x00\x00" else None,
                         'ats': card.get('ats', b"")}
             if args.info:
-                print(f"--- Tag {i} ---")
+                print(f"--- Tag {i + 1} ---")
                 type_flags = self._print_basic(data_tag)
                 if data_tag['ats']:
                     self._print_ats_deep(data_tag['ats'])
@@ -901,7 +901,7 @@ class HF14AEnum(HF14AScan):
                     self._recommend(type_flags=type_flags)
             else:
                 note = hf14a_info.uid_type(card['uid'])
-                line = f"  {i} | UID {card['uid'].hex().upper()}"
+                line = f"  {i + 1} | UID {card['uid'].hex().upper()}"
                 if note:
                     line += f" {note}"
                 if len(card['uid']) > 4:
