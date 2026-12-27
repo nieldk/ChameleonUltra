@@ -711,7 +711,12 @@ class HF14AScan(ReaderRequiredUnit):
     def _types(self, tag, hw=None):
         """Offline pm3-style identification. Returns (types, flags)."""
         uid, sak = tag["uid"], tag["sak"][0]
-        atqa = int.from_bytes(tag["atqa"], byteorder="little")
+        # atqa is None for a tag found via `hf 14a enum`: with more than one
+        # tag in the field, WUPA's shared response can't be attributed to a
+        # single card, so it's never collected there. detect_types()/
+        # multi_uid_types() degrade gracefully to SAK/ATS-only with atqa=0.
+        atqa_bytes = tag.get("atqa")
+        atqa = int.from_bytes(atqa_bytes, byteorder="little") if atqa_bytes else 0
         ats = tag.get("ats", b"")
         hist = b""
         if ats:
@@ -732,8 +737,13 @@ class HF14AScan(ReaderRequiredUnit):
     def _print_basic(self, data_tag, hw=None):
         uid = data_tag["uid"]
         lines = [f"UID   {uid.hex().upper()} {hf14a_info.uid_type(uid)}".rstrip()]
-        atqa_le = int.from_bytes(data_tag["atqa"], byteorder="little")
-        lines.append(f"ATQA  {data_tag['atqa'].hex().upper()} (0x{atqa_le:04x})")
+        atqa_bytes = data_tag.get("atqa")
+        if atqa_bytes:
+            atqa_le = int.from_bytes(atqa_bytes, byteorder="little")
+            lines.append(f"ATQA  {atqa_bytes.hex().upper()} (0x{atqa_le:04x})")
+        else:
+            # not available from `hf 14a enum` -- see _types()
+            lines.append("ATQA  n/a (multi-tag enum)")
         lines.append(f"SAK   {data_tag['sak'].hex().upper()}")
         if len(uid) > 4:
             lines.append(f"Mfr   {CY}{hf14a_info.manufacturer(uid[0])}{C0}")
@@ -819,22 +829,28 @@ class HF14AScan(ReaderRequiredUnit):
 
 
 @hf_14a.command("enum")
-class HF14AEnum(ReaderRequiredUnit):
+class HF14AEnum(HF14AScan):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
             "Multi-tag ISO14443-A anticollision enumeration: finds every UID "
-            "live in the field (no RATS), resolving bit-level collisions "
-            "instead of giving up like `hf 14a scan` does with more than one "
-            "tag present. Mirrors PM3's `hf 14a enum` (RRG proxmark3 PR #4124)."
+            "live in the field, resolving bit-level collisions instead of "
+            "giving up like `hf 14a scan` does with more than one tag "
+            "present. Mirrors PM3's `hf 14a enum` (RRG proxmark3 PR #4124)."
         )
+        parser.add_argument("-i", "--info", action="store_true",
+                             help="also RATS each ISO14443-4 tag found and print full "
+                                  "per-tag info (type, ATS decode), like `hf 14a info` -- "
+                                  "reuses that same decode, it isn't reimplemented here. "
+                                  "ATQA stays unavailable per-tag even with this flag (see "
+                                  "below), so type detection is SAK/ATS-based only.")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         # @expect_response unwraps to resp.parsed, not the response object
         # itself (see hf14b_scan / _scan_14b for the same pattern) -- parsed
         # is None when the firmware returned HF_TAG_NO.
-        parsed = self.cmd.hf14a_enum()
+        parsed = self.cmd.hf14a_enum(want_ats=args.info)
         if parsed is None:
             print("ISO14443-A Tag no found")
             return
@@ -842,23 +858,33 @@ class HF14AEnum(ReaderRequiredUnit):
         flags = parsed['flags']
         print(f"found {len(cards)} tag(s) in the field")
         for i, card in enumerate(cards):
-            uid = card['uid']
-            sak = card['sak'][0]
-            note = hf14a_info.uid_type(uid)
-            line = f"  {i} | UID {uid.hex().upper()}"
-            if note:
-                line += f" {note}"
-            if len(uid) > 4:
-                line += f" {CY}{hf14a_info.manufacturer(uid[0])}{C0}"
-            line += f" | SAK {sak:02X}"
-            # No RATS/ATQA here (this command doesn't do either, matching
-            # PM3's "hf 14a enum" scope), so detect_types only sees SAK --
-            # coarser than `hf 14a scan`'s type guess, but still identifies
-            # the common cases (Classic/Plus/Ultralight/DESFire) correctly.
-            types, _ = hf14a_info.detect_types(sak, 0, False, b"")
-            if types:
-                line += f" | {CY}{', '.join(types)}{C0}"
-            print(line)
+            # atqa is deliberately absent: with more than one tag in the
+            # field, WUPA's response is shared by all of them and can't be
+            # attributed to a single card, so it's never collected here --
+            # _types()/_print_basic() degrade to SAK/ATS-only (atqa=0),
+            # same as a real atqa=0000 reading would, just without one.
+            data_tag = {'uid': card['uid'], 'sak': card['sak'], 'ats': card.get('ats', b"")}
+            if args.info:
+                print(f"--- Tag {i} ---")
+                self._print_basic(data_tag)
+                if data_tag['ats']:
+                    self._print_ats_deep(data_tag['ats'])
+                elif card['sak'][0] & 0x20:
+                    print("ISO14443-4 claimed by SAK but RATS failed/NAKd for this tag")
+                else:
+                    print("Proprietary non iso14443-4 card found, RATS not supported")
+            else:
+                note = hf14a_info.uid_type(card['uid'])
+                line = f"  {i} | UID {card['uid'].hex().upper()}"
+                if note:
+                    line += f" {note}"
+                if len(card['uid']) > 4:
+                    line += f" {CY}{hf14a_info.manufacturer(card['uid'][0])}{C0}"
+                line += f" | SAK {card['sak'][0]:02X}"
+                types, _ = self._types(data_tag)
+                if types:
+                    line += f" | {CY}{', '.join(types)}{C0}"
+                print(line)
         if flags & 0x02:
             print(f"{CR}Warning: UID set never converged (possible randomized-UID or unstable tag){C0}")
         if flags & 0x01:

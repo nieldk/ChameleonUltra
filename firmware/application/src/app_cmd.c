@@ -689,29 +689,63 @@ static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, 
 }
 
 /**
- * Multi-tag ISO14443-A anticollision enumeration (no RATS). Mirrors PM3's
- * "hf 14a enum" (RRG proxmark3 PR #4124): resolves bit-level collisions
- * instead of giving up like hf14a_scan does when more than one tag is
- * in the field. See pcd_14a_reader_enum_tags()/iso14a_enum_t in rc522.c/.h.
+ * Multi-tag ISO14443-A anticollision enumeration (no RATS by default).
+ * Mirrors PM3's "hf 14a enum" (RRG proxmark3 PR #4124): resolves
+ * bit-level collisions instead of giving up like hf14a_scan does when
+ * more than one tag is in the field. See
+ * pcd_14a_reader_enum_tags()/iso14a_enum_t in rc522.c/.h.
  *
- * payload: count(1) flags(1) [uidlen(1) uid(uidlen) sak(1)] * count
+ * request: want_ats(1) -- when nonzero, re-selects each tag found
+ *   (by its now-fully-known UID, reusing pcd_14a_reader_fast_select the
+ *   same way pcd_14a_reader_scan_once does for a single tag) and, for
+ *   any that claim ISO14443-4 support (SAK bit 0x20), performs RATS to
+ *   fetch its ATS -- the same per-tag deep info `hf 14a scan`/`hf 14a
+ *   info` already decode client-side, now available per enumerated tag
+ *   instead of reinventing that decode logic here.
+ * payload: count(1) flags(1)
+ *   [uidlen(1) uid(uidlen) sak(1) atslen(1) ats(atslen)] * count
+ *   atslen is 0 when want_ats was false, the tag's SAK didn't claim
+ *   ISO14443-4 support, or RATS failed/NAKd for that tag -- a single
+ *   tag's RATS failing does not abort the rest of the batch.
  */
 static data_frame_tx_t *cmd_processor_hf14a_enum(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     iso14a_enum_t result;
-    bool verbose = (length > 0) ? (data[0] != 0) : false;
-    status = pcd_14a_reader_enum_tags(verbose, &result);
+    bool want_ats = (length > 0) ? (data[0] != 0) : false;
+    status = pcd_14a_reader_enum_tags(false, &result);
     if (status != STATUS_HF_TAG_OK) {
         return data_frame_make(cmd, status, 0, NULL);
     }
-    uint8_t payload[2 + HF14A_ENUM_MAXTAGS * (1 + sizeof(result.cards[0].uid) + 1)];
+    uint8_t payload[2 + HF14A_ENUM_MAXTAGS * (1 + sizeof(result.cards[0].uid) + 1 + 1 + 0xFF)];
     uint16_t offset = 0;
     payload[offset++] = result.count;
     payload[offset++] = result.flags;
     for (uint8_t i = 0; i < result.count; i++) {
-        payload[offset++] = result.cards[i].uidlen;
-        memcpy(&payload[offset], result.cards[i].uid, result.cards[i].uidlen);
-        offset += result.cards[i].uidlen;
-        payload[offset++] = result.cards[i].sak;
+        iso14a_enum_card_t *card = &result.cards[i];
+        payload[offset++] = card->uidlen;
+        memcpy(&payload[offset], card->uid, card->uidlen);
+        offset += card->uidlen;
+        payload[offset++] = card->sak;
+
+        uint8_t ats_len = 0;
+        if (want_ats && (card->sak & 0x20)) {
+            picc_14a_tag_t sel = {0};
+            sel.cascade = (uint8_t)((card->uidlen - 1) / 3);
+            memcpy(sel.uid, card->uid, card->uidlen);
+            if (pcd_14a_reader_fast_select(&sel) == STATUS_HF_TAG_OK) {
+                uint8_t ats_buf[0xFF];
+                uint16_t ats_size = 0;
+                // Same call shape and CRC-trim as pcd_14a_reader_scan_once;
+                // unlike there, a bad/oversized ATS here just means this one
+                // card gets ats_len=0 rather than failing the whole command.
+                if (pcd_14a_reader_ats_request(ats_buf, &ats_size, 0xFF * 8) == STATUS_HF_TAG_OK
+                        && ats_size >= 2 && ats_size - 2 <= 0xFF) {
+                    ats_len = (uint8_t)(ats_size - 2);
+                    memcpy(&payload[offset + 1], ats_buf, ats_len);
+                }
+            }
+        }
+        payload[offset++] = ats_len;
+        offset += ats_len;
     }
     return data_frame_make(cmd, STATUS_HF_TAG_OK, offset, payload);
 }
