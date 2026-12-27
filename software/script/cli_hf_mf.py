@@ -20,6 +20,8 @@ import json
 from pathlib import Path
 from multiprocessing import Pool, cpu_count
 
+from crypto1 import Crypto1
+
 from cli_core import (
     _box,
     _run_mfkey32v2,
@@ -1441,6 +1443,81 @@ class HFMFAutopwn(ReaderRequiredUnit):
         bstr = "".join(field)
         return bstr, bytes(int(bstr[i : i + 8], 2) for i in range(0, total_bits, 8))
 
+    def _first_block_of_sector(self, sector):
+        return sector * 4 if sector < 32 else 128 + (sector - 32) * 16
+
+    def _nested_samples(self, block_known, type_known, key_known, block_target, type_target, n=10):
+        """Collect n nested-auth (nt_enc, par3) samples for the offline
+        dictionary sieve. Returns [] on any failure (NAK, lost card, card
+        doesn't support nested auth, ...) so the caller can fall back to the
+        plain online dictionary sweep for that slot."""
+        samples = []
+        calls = 0
+        while len(samples) < n and calls < n:
+            calls += 1
+            try:
+                items = self.cmd.mf1_nested_acquire(
+                    block_known, type_known, key_known, block_target, type_target
+                )
+            except Exception:
+                return []
+            if not items:
+                return []
+            for it in items:
+                samples.append((it["nt_enc"], it["par"] & 0x7))
+        return samples[:n] if len(samples) >= n else []
+
+    def _nested_dict_sieve(self, current_keys_found, max_sectors_num, extra, uid_hex):
+        """
+        Offline nested-dictionary check (ported from PM3's chk_nested_key_fits,
+        see crypto1.Crypto1.nested_key_fits): for each still-unknown sector,
+        acquire a handful of nested-auth samples using an already-known key,
+        then test the dictionary against them without a live auth per key.
+        Candidates that fit are confirmed with one real auth before being
+        accepted -- this can only speed up the dictionary pass, never make it
+        wrong: a sector this sieve can't resolve (no known key yet to pivot
+        from, nested auth NAKed, no dictionary key fits, or no fit actually
+        authenticates) is left for the caller's existing exhaustive sweep.
+        """
+        if not extra or not current_keys_found:
+            return current_keys_found
+        total = max_sectors_num * 2
+        missing = self.find_missing_keys(current_keys_found, total)
+        if not missing:
+            return current_keys_found
+        uid_int = int(uid_hex, 16)
+        print(f" {CG}[+]{C0}  Nested dictionary check on {len(missing)} open slot(s).. "
+              f"(press Enter or Ctrl-C to skip)")
+        try:
+            for slot_num, slot_type in missing.items():
+                if slot_num in current_keys_found:
+                    continue
+                if _enter_pressed():
+                    print(f" {CY}[!]{C0}  Nested dictionary check skipped by user")
+                    break
+                kblock, kkey, ktype = self.choose_random_known_key(current_keys_found)
+                target_block = self._first_block_of_sector(slot_num // 2)
+                samples = self._nested_samples(kblock, ktype, kkey, target_block, slot_type)
+                if not samples:
+                    continue
+                shortlist = [
+                    dk for dk in extra
+                    if Crypto1.nested_key_fits(uid_int, dk, samples)
+                ]
+                if not shortlist:
+                    continue
+                _, mb = self.mask_from_keys({slot_num})
+                mask = self.neg_bytes(mb)
+                for dk in shortlist:
+                    current_keys_found = self.merge_found_sector_keys(
+                        current_keys_found, self.try_key(bytes.fromhex(dk), mask)
+                    )
+                    if slot_num in current_keys_found:
+                        break
+        except KeyboardInterrupt:
+            print(f"\n {CY}[!]{C0}  Nested dictionary check stopped by user")
+        return current_keys_found
+
     def run_senested(self, current_keys_found, max_sectors_num):
         # static nested (rf08s) needs a static-nonce backdoor card; on anything
         # else the acquire just returns HF tag auth fail
@@ -1589,6 +1666,10 @@ class HFMFAutopwn(ReaderRequiredUnit):
         # user-supplied dictionary (--dict): try each key across all still-unknown
         # sectors, only if some remain (the FF check above may already have them)
         extra = getattr(self, "_extra_dict", None) or []
+        if extra and len(current_keys_found) < max_sectors_num * 2:
+            current_keys_found = self._nested_dict_sieve(
+                current_keys_found, max_sectors_num, extra, uid
+            )
         if extra and len(current_keys_found) < max_sectors_num * 2:
             print(f" {CG}[+]{C0}  Trying {len(extra)} dictionary keys across unknown sectors.. "
                   f"(press Enter or Ctrl-C to skip)")

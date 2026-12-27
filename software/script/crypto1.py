@@ -129,3 +129,46 @@ class Crypto1:
         result = ar == Crypto1.prng_next(nt, 64)
         # print(f'uid: {hex(uid)}, nt: {hex(nt)}, nrEnc: {hex(nrEnc)}, arEnc: {hex(arEnc)}, key: {key}, result = {result}')
         return result
+
+    @staticmethod
+    def nested_key_fits(
+        uid: int, key_hex: str, samples: list, max_miss: int = 1
+    ) -> bool:
+        """
+        Nested-auth dictionary check (ported from Proxmark3 chk_nested_key_fits).
+
+        samples: list of (nt_enc, par3) from a nested auth to one sector, done
+        with a different, already-known key. nt_enc is the 4-byte reply to the
+        nested AUTH request, as a big-endian int (byte 0 = first byte sent).
+        par3 bit i (i=0,1,2) is 1 if byte i's wire parity bit differs from
+        oddparity8(nt_enc byte i); byte 3 carries no parity bit here.
+
+        Decrypts nt_enc byte-by-byte as if key_hex were the sector's real key,
+        and checks the parity bit each byte would have produced. A wrong key
+        fails with ~7/8 per byte, so one miss in max_miss samples is still a
+        strong filter even with 3 of the 4 bytes checked.
+
+        This is a filter, not a verdict: always confirm a surviving key with a
+        real auth before treating it as found.
+        """
+        base = Crypto1()
+        base.key = key_hex
+        base_lfsr = base.lfsr48
+        miss = 0
+        for nt_enc, par3 in samples:
+            state = Crypto1(base_lfsr)
+            fits = True
+            for i, b in enumerate((3, 2, 1)):
+                enc = (nt_enc >> (8 * b)) & 0xFF
+                uid_byte = (uid >> (8 * b)) & 0xFF
+                dec = state.lfsr48_u8(enc ^ uid_byte, True) ^ enc
+                expected = state.lfsr48_filter() ^ odd_parity_u8(dec)
+                wire_bit = odd_parity_u8(enc) ^ ((par3 >> i) & 1)
+                if expected != wire_bit:
+                    fits = False
+                    break
+            if not fits:
+                miss += 1
+                if miss > max_miss:
+                    return False
+        return True
