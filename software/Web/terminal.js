@@ -1302,6 +1302,41 @@ hf14a.command("scan", "Scan 14a tag, print UID/ATQA/SAK/ATS (see `hf 14a info` f
   return lines;
 });
 
+// count(1) flags(1) [uidlen(1) uid(uidlen) sak(1)]*count (app_cmd.c
+// cmd_processor_hf14a_enum). No RATS/ATQA (matches PM3's "hf 14a enum"
+// scope), so type detection below only sees SAK -- coarser than `hf 14a
+// scan`'s guess but still identifies the common families.
+hf14a.command("enum", "Multi-tag ISO14443-A anticollision enumeration: finds every UID live in the field (no RATS), resolving bit-level collisions instead of giving up like `hf 14a scan` does with more than one tag present. Mirrors PM3's `hf 14a enum` (RRG proxmark3 PR #4124).", [], async () => {
+  await needReader();
+  const f = await request(CU.HF14A_ENUM, [0]);
+  if(!OK_STATUSES.has(f.status)) return ["ISO14443-A Tag No Found."];
+  const d = f.data;
+  const count = d[0];
+  const flags = d[1];
+  let off = 2;
+  const lines = ["found "+count+" tag(s) in the field"];
+  for(let i=0;i<count;i++){
+    const uidLen = d[off]; off += 1;
+    const uid = d.slice(off, off+uidLen); off += uidLen;
+    const sak = d[off]; off += 1;
+    let line = "  "+i+" | UID "+bhex(uid);
+    if(typeof Hf14aInfo !== "undefined"){
+      const note = Hf14aInfo.uidType(uid);
+      if(note) line += " "+note;
+      if(uid.length > 4) line += " "+Hf14aInfo.manufacturer(uid[0]);
+    }
+    line += " | SAK "+bhex([sak]);
+    if(typeof Hf14aInfo !== "undefined"){
+      const [types] = Hf14aInfo.detectTypes(sak, 0, false, new Uint8Array(0));
+      if(types && types.length) line += " | "+types.join(", ");
+    }
+    lines.push(line);
+  }
+  if(flags & 0x02) lines.push("Warning: UID set never converged (possible randomized-UID or unstable tag)");
+  if(flags & 0x01) lines.push("Warning: truncated, more tags may be present");
+  return lines;
+});
+
 // PM3-style top-level search; firmware is ISO14443-A only, full identify like hf 14a info.
 hf.command("search", "Search for a supported HF tag and identify it (ISO14443-A, PM3-style full identify)", [], async () => {
   await needReader();

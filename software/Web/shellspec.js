@@ -138,6 +138,7 @@ window.SHELL_SPEC = {
   MF0_ULC_WRITE:              ["key:hex16 page:u8 data:hex4", ""],
   MF0_ULC_SET_KEY:            ["old_key:hex16 new_key:hex16", ""],
   HF14A_PASSIVE_RECV:         ["?timeout_ms:u16 (default 100)", "err:u8 rx_bits:u16 frame:hex", "listen-only, card->reader frame under an external field"],
+  HF14A_ENUM:                 ["verbose:bool", "count:u8 flags:u8 [uid:lv sak:hex1]", "multi-tag anticollision enum, no RATS (PM3 'hf 14a enum'); flags b0 truncated, b1 unstable/no-converge"],
   HF14B_SCAN:                 ["", "atqb:lv ?attrib_mbli_cid:hex1"],
   ST25TB_SCAN:                ["", "uid:hex8 chip_id:hex1 known:bool total_blocks:u8 [block:hex4]"],
   HF14A_SET_FIELD_ON:         ["", ""],
