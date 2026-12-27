@@ -229,6 +229,10 @@ pre { margin-top:8px; padding:16px; border:1px solid var(--border); border-radiu
 .result { margin-top:10px; font-family:var(--mono); font-size:12.5px; color:var(--text-mid); overflow-wrap:anywhere; white-space:pre-wrap; }
 .result.err { color:var(--red); }
 .result.ok { color:var(--green); }
+.pp-ok { color:var(--green); }
+.pp-err { color:var(--red); }
+.pp-img { display:block; max-width:min(100%,320px); height:auto; margin-top:10px; border:1px solid var(--border2); }
+.pp-file { font-family:var(--mono); font-size:11px; color:var(--cyan); border:1px solid var(--border2); border-radius:4px; padding:4px 10px; text-decoration:none; }
 table.tbl { width:100%; border-collapse:collapse; margin-top:10px; font-family:var(--mono); font-size:12px; }
 table.tbl th, table.tbl td { border:1px solid var(--border); padding:6px 10px; text-align:left; color:var(--text-mid); }
 table.tbl th { color:var(--text-bright); background:var(--bg-code); font-weight:500; }
@@ -372,6 +376,7 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
         <button class="tabbtn" data-tab="mfu">MF0 / NTAG</button>
         <button class="tabbtn" data-tab="desfire">DESFire</button>
         <button class="tabbtn" data-tab="emv">EMV</button>
+        <button class="tabbtn" data-tab="passport">Passport</button>
         <button class="tabbtn" data-tab="other">Other tags</button>
         <button class="tabbtn" data-tab="shell">Shell</button>
         <button class="tabbtn" data-tab="terminal">Terminal</button>
@@ -1302,6 +1307,37 @@ AABBCCDDEEFF</textarea></label>
     </div>
   </section>
 
+  <!-- ================= PASSPORT (hf emrtd info) ================= -->
+  <section class="tabpanel" id="tab-passport">
+    <div class="card card-amber">
+      <div class="card-label">Note</div>
+      <p>Port of this fork's <code>hf emrtd info</code> CLI command (PACE, secure messaging, data groups, <code>EF.SOD</code> check). Everything is decoded in this browser and nothing is stored. Without MRZ or CAN only the unauthenticated probe runs. Reading is disabled during a remote session.</p>
+    </div>
+    <h2><span class="sec-num">P1</span>Read passport</h2>
+    <div class="block">
+      <div class="row">
+        <label class="cfgf wide">MRZ line 2 (44 characters)<input id="pp_mrz" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60"></label>
+      </div>
+      <div class="det">or the three fields:</div>
+      <div class="row">
+        <label class="cfgf">Document no.<input id="pp_doc" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+        <label class="cfgf">Born (YYMMDD)<input id="pp_dob" autocomplete="off" inputmode="numeric" maxlength="6"></label>
+        <label class="cfgf">Expires (YYMMDD)<input id="pp_exp" autocomplete="off" inputmode="numeric" maxlength="6"></label>
+        <label class="cfgf">CAN<input id="pp_can" autocomplete="off" inputmode="numeric"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="cfgf wide">CSCA certificates (PEM, DER or .ml, optional)<input id="pp_csca" type="file" accept=".pem,.der,.cer,.crt,.ml"></label>
+      </div>
+      <div class="ctl">
+        <label class="det"><input type="checkbox" id="pp_fast"> skip images (fast)</label>
+        <button class="small" id="pp_read">Read passport</button>
+        <button class="ghost small" id="pp_clear">Clear</button>
+      </div>
+      <div class="result" id="pp_status" aria-live="polite"></div>
+    </div>
+    <div id="pp_result"></div>
+  </section>
+
   <!-- ================= Other tags: SEOS / ST25TA / MIFARE Plus ================= -->
   <section class="tabpanel" id="tab-other">
     <h2><span class="sec-num">O1</span>SEOS emulation</h2>
@@ -1419,16 +1455,19 @@ AABBCCDDEEFF</textarea></label>
 
 <script src="canary.js?v=29"></script>
 <script src="aid_database.js?v=1"></script>
-<script src="button_capabilities.js?v=1"></script>
+<script src="button_capabilities.js?v=2"></script>
 <script src="disasm_thumb.js?v=1"></script>
 <script src="hf14ainfo.js?v=1"></script>
 <script src="plot.js?v=1"></script>
 <script src="logic.js?v=1"></script>
 <script src="shellspec.js?v=1"></script>
 <script src="dfu.js?v=1"></script>
-<script src="fullcmd.js?v=28"></script>
+<script src="fullcmd.js?v=29"></script>
 <script src="logic_tab.js?v=1"></script>
 <script src="terminal.js?v=26"></script>
+<script src="emrtd_sod.js?v=1"></script>
+<script src="emrtd.js?v=1"></script>
+<script src="emrtd_tab.js?v=1"></script>
 <script src="dfu-ui.js?v=1"></script>
 </body>
 </html>

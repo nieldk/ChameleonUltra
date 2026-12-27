@@ -7,6 +7,7 @@
  * is supported -- the unsupported branch, if picked, still fails cleanly
  * via request()'s own gating in canary.js. */
 const BUTTON_OPCODES = {
+  "pp_read": ["HF14B_4_EMRTD_PACE"],
   "clearFor": ["STANDALONE_CLEAR_RESULT_FOR"],
   "d_addr": ["GET_DEVICE_ADDRESS"],
   "d_battery": ["GET_BATTERY_INFO"],
