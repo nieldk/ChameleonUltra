@@ -320,6 +320,13 @@ static uint8_t t55xx_manch_period(uint8_t iv) {
     return 3;
 }
 
+// No edges this long after the command: no tag, stop early.
+#define T55XX_NO_EDGE_MS 100
+
+static bool t55xx_capturing(autotimer *p_at, uint32_t timeout_ms) {
+    return NO_TIMEOUT_1MS(p_at, timeout_ms) && (t55xx_edges || NO_TIMEOUT_1MS(p_at, T55XX_NO_EDGE_MS));
+}
+
 /**
  * @brief Capture from a T55xx.
  *
@@ -392,7 +399,7 @@ uint16_t t55xx_read(uint8_t rf_n, uint8_t mode, uint8_t modulation, uint8_t down
     autotimer *p_at = bsp_obtain_timer(0);
 
     if (mode == 1) {
-        while (n < max_out && NO_TIMEOUT_1MS(p_at, timeout_ms)) {
+        while (n < max_out && t55xx_capturing(p_at, timeout_ms)) {
             uint16_t iv = 0;
             if (!cb_pop_front(&t55xx_g_cb, &iv)) {
                 continue;
@@ -406,7 +413,7 @@ uint16_t t55xx_read(uint8_t rf_n, uint8_t mode, uint8_t modulation, uint8_t down
             .boundary = true,
             .rp       = t55xx_manch_period,
         };
-        while (n < max_out && NO_TIMEOUT_1MS(p_at, timeout_ms)) {
+        while (n < max_out && t55xx_capturing(p_at, timeout_ms)) {
             uint16_t iv = 0;
             if (!cb_pop_front(&t55xx_g_cb, &iv)) {
                 continue;
@@ -427,7 +434,7 @@ uint16_t t55xx_read(uint8_t rf_n, uint8_t mode, uint8_t modulation, uint8_t down
             .sync = true,
             .rp   = t55xx_manch_period,
         };
-        while (n < max_out && NO_TIMEOUT_1MS(p_at, timeout_ms)) {
+        while (n < max_out && t55xx_capturing(p_at, timeout_ms)) {
             uint16_t iv = 0;
             if (!cb_pop_front(&t55xx_g_cb, &iv)) {
                 continue;

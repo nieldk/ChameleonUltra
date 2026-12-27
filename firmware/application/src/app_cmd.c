@@ -1649,20 +1649,14 @@ static data_frame_tx_t *cmd_processor_lf_search(uint16_t cmd, uint16_t status, u
     uint16_t out_len = 0;
     uint8_t  st = STATUS_LF_TAG_NO_FOUND;
 
-    LF_SEARCH_STAGE("start [diag4]");
+    LF_SEARCH_STAGE("start");
     set_scan_tag_timeout(LF_SEARCH_PER_PROTO_MS);
 
-    // DIAGNOSTIC: Indala moved to run FIRST in the sweep, before anything
-    // else gets a turn, to test whether failure is specifically caused by
-    // running after other protocol scans within this same command, or
-    // happens regardless of position. Not a proposed permanent fix.
-    set_scan_tag_timeout(LF_SEARCH_DEFAULT_MS);
     LF_SEARCH_STAGE("indala");
     if (st != STATUS_LF_TAG_OK && scan_indala(buf + 2) == STATUS_LF_TAG_OK) {
         buf[0] = (uint8_t)(TAG_TYPE_INDALA >> 8); buf[1] = (uint8_t)TAG_TYPE_INDALA;
         out_len = 2 + LF_INDALA_TAG_ID_SIZE; st = STATUS_LF_TAG_OK;
     }
-    set_scan_tag_timeout(LF_SEARCH_PER_PROTO_MS);
 
     /* --- readers that already prefix [tag_type, id] --- */
 #if defined(PROJECT_CHAMELEON_ULTRA)
