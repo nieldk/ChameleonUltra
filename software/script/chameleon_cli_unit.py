@@ -842,6 +842,30 @@ class HF14AScan(ReaderRequiredUnit):
         self.scan()
 
 
+def _type_banner_color(flags: int) -> str:
+    """Banner background for a tag, by detected family. Fixed precedence
+    for ties (SAK20/ATQA04 sets both MTSEOS and MTEMV at once) -- picking
+    a color doesn't resolve the ambiguity, it's display only."""
+    h = hf14a_info
+    if flags & (h.MTDESFIRE | h.MT424):
+        return BGGREEN
+    if flags & h.MTPLUS:
+        return BGMAGENTA
+    if flags & (h.MTCLASSIC | h.MTMINI):
+        return BGBLUE
+    if flags & h.MTULTRALIGHT:
+        return BGCYAN
+    if flags & h.MTFUDAN:
+        return BGRED
+    if flags & h.MTEMV:
+        return BGYELLOW
+    if flags & h.MTSEOS:
+        return BGLIGHTMAGENTA
+    if flags & h.MTISO18092:
+        return BGLIGHTBLUE
+    return BGGREY  # MTOTHER, or nothing matched
+
+
 @hf_14a.command("enum")
 class HF14AEnum(HF14AScan):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -882,7 +906,9 @@ class HF14AEnum(HF14AScan):
                         'atqa': atqa if atqa != b"\x00\x00" else None,
                         'ats': card.get('ats', b"")}
             if args.info:
-                print(_tag_banner(i + 1, len(cards), card['uid'].hex().upper()))
+                _, banner_flags = self._types(data_tag)
+                print(_tag_banner(i + 1, len(cards), card['uid'].hex().upper(),
+                                  bg=_type_banner_color(banner_flags)))
                 type_flags = self._print_basic(data_tag)
                 ats_flags = {}
                 if data_tag['ats']:

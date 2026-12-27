@@ -50,7 +50,11 @@ from chameleon_utils import (
 )
 
 from chameleon_utils import CLITree
-from chameleon_utils import CR, CG, CB, CC, CY, CM, C0, BGBLUE, BGYELLOW, color_string
+from chameleon_utils import CR, CG, CB, CC, CY, CM, C0, color_string
+from chameleon_utils import (
+    BGBLUE, BGYELLOW, BGGREEN, BGMAGENTA, BGCYAN, BGRED,
+    BGLIGHTMAGENTA, BGLIGHTBLUE, BGGREY,
+)
 from chameleon_utils import print_mem_dump
 from chameleon_enum import Command, Status, SlotNumber, TagSenseType, TagSpecificType
 from chameleon_enum import (
@@ -259,12 +263,15 @@ def _box(title: str, lines: list, color: str = CC, min_width: int = 16) -> list:
     return out
 
 
-def _tag_banner(index: int, total: int, uid_hex: str) -> str:
+def _tag_banner(index: int, total: int, uid_hex: str, bg: str = None) -> str:
     """Full-width solid-color bar for one tag of a multi-tag listing, e.g.
-    `hf 14a enum -i`: 'Tag 1 / 3  |  UID 6D35E673'. Background alternates
-    blue/yellow by tag position so consecutive tags are visually distinct
-    in a long scroll of output."""
-    bg = BGBLUE if index % 2 == 1 else BGYELLOW
+    `hf 14a enum -i`: 'Tag 1 / 3  |  UID 6D35E673'. `bg` is the caller's
+    chosen background (e.g. by detected tag type, so same-family tags
+    group visually); falls back to alternating blue/yellow by position
+    when the caller has no type-based color to give (unidentified tag,
+    or a caller that doesn't classify types at all)."""
+    if bg is None:
+        bg = BGBLUE if index % 2 == 1 else BGYELLOW
     text = f"  Tag {index} / {total}  |  UID {uid_hex}"
     width = max(_vlen(text), _term_width())
     return f"{bg}{_vpad(text, width)}{C0}"

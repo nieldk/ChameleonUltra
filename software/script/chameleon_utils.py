@@ -25,9 +25,18 @@ CC = colorama.Fore.CYAN
 CY = colorama.Fore.YELLOW
 CM = colorama.Fore.MAGENTA
 C0 = colorama.Style.RESET_ALL
-# solid background bars (per-tag banners in multi-tag output)
+# solid background bars (per-tag banners in multi-tag output), one per
+# detected tag family so same-type tags are visually grouped in a long
+# `hf 14a enum -i` listing
 BGBLUE = colorama.Back.BLUE + colorama.Fore.WHITE
 BGYELLOW = colorama.Back.YELLOW + colorama.Fore.BLACK
+BGGREEN = colorama.Back.GREEN + colorama.Fore.BLACK
+BGMAGENTA = colorama.Back.MAGENTA + colorama.Fore.WHITE
+BGCYAN = colorama.Back.CYAN + colorama.Fore.BLACK
+BGRED = colorama.Back.RED + colorama.Fore.WHITE
+BGLIGHTMAGENTA = colorama.Back.LIGHTMAGENTA_EX + colorama.Fore.BLACK
+BGLIGHTBLUE = colorama.Back.LIGHTBLUE_EX + colorama.Fore.BLACK
+BGGREY = colorama.Back.LIGHTBLACK_EX + colorama.Fore.WHITE
 
 
 def get_resource_dir(relative_path: str):
