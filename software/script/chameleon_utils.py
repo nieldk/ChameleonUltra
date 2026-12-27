@@ -25,6 +25,9 @@ CC = colorama.Fore.CYAN
 CY = colorama.Fore.YELLOW
 CM = colorama.Fore.MAGENTA
 C0 = colorama.Style.RESET_ALL
+# solid background bars (per-tag banners in multi-tag output)
+BGBLUE = colorama.Back.BLUE + colorama.Fore.WHITE
+BGYELLOW = colorama.Back.YELLOW + colorama.Fore.BLACK
 
 
 def get_resource_dir(relative_path: str):

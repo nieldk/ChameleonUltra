@@ -878,7 +878,7 @@ class HF14AEnum(HF14AScan):
                         'atqa': atqa if atqa != b"\x00\x00" else None,
                         'ats': card.get('ats', b"")}
             if args.info:
-                print(f"--- Tag {i + 1} ---")
+                print(_tag_banner(i + 1, len(cards), card['uid'].hex().upper()))
                 type_flags = self._print_basic(data_tag)
                 ats_flags = {}
                 if data_tag['ats']:

@@ -50,7 +50,7 @@ from chameleon_utils import (
 )
 
 from chameleon_utils import CLITree
-from chameleon_utils import CR, CG, CB, CC, CY, CM, C0, color_string
+from chameleon_utils import CR, CG, CB, CC, CY, CM, C0, BGBLUE, BGYELLOW, color_string
 from chameleon_utils import print_mem_dump
 from chameleon_enum import Command, Status, SlotNumber, TagSenseType, TagSpecificType
 from chameleon_enum import (
@@ -257,6 +257,17 @@ def _box(title: str, lines: list, color: str = CC, min_width: int = 16) -> list:
         out.append(f"{color}│{C0} {_vpad(l, inner_w)} {color}│{C0}")
     out.append(bot)
     return out
+
+
+def _tag_banner(index: int, total: int, uid_hex: str) -> str:
+    """Full-width solid-color bar for one tag of a multi-tag listing, e.g.
+    `hf 14a enum -i`: 'Tag 1 / 3  |  UID 6D35E673'. Background alternates
+    blue/yellow by tag position so consecutive tags are visually distinct
+    in a long scroll of output."""
+    bg = BGBLUE if index % 2 == 1 else BGYELLOW
+    text = f"  Tag {index} / {total}  |  UID {uid_hex}"
+    width = max(_vlen(text), _term_width())
+    return f"{bg}{_vpad(text, width)}{C0}"
 
 
 def _hjoin(boxes: list, gap: int = 1) -> list:
