@@ -876,6 +876,22 @@ class HF14AEnum(HF14AScan):
                     print("ISO14443-4 claimed by SAK but RATS failed/NAKd for this tag")
                 else:
                     print("Proprietary non iso14443-4 card found, RATS not supported")
+                self.sak_info(data_tag)
+                if len(cards) == 1:
+                    # mf1_detect_support/_prng and identify_magic_gen all have
+                    # the device do its own fresh pcd_14a_reader_scan_auto()
+                    # internally -- they have no way to target a specific
+                    # already-enumerated UID, so with more than one tag still
+                    # powered they'd probe whichever one answers that scan,
+                    # not necessarily this one. Same restriction `hf 14a scan
+                    # --deep` already has for this exact reason -- not
+                    # reimplemented or worked around here.
+                    self.check_mf1_nt()
+                else:
+                    print(f"{CY}Skipping magic-card/PRNG probe for this tag{C0} "
+                          f"({len(cards)} tags present -- those probes can't "
+                          f"target one specific tag, same as `hf 14a scan --deep`)")
+                    self._recommend()
             else:
                 note = hf14a_info.uid_type(card['uid'])
                 line = f"  {i} | UID {card['uid'].hex().upper()}"
