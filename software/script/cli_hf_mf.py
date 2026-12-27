@@ -1488,10 +1488,15 @@ class HFMFAutopwn(ReaderRequiredUnit):
         uid_int = int(uid_hex, 16)
         print(f" {CG}[+]{C0}  Nested dictionary check on {len(missing)} open slot(s).. "
               f"(press Enter or Ctrl-C to skip)")
-        resolved = no_acquire = empty_shortlist = no_confirm = 0
+        resolved = no_acquire = empty_shortlist = no_confirm = free_ride = 0
         try:
             for slot_num, slot_type in missing.items():
                 if slot_num in current_keys_found:
+                    # resolved as a side effect of an earlier slot in this same
+                    # pass: the firmware reads key B straight off an
+                    # authenticated trailer once key A is confirmed, so a key
+                    # A hit can silently settle key B's slot too
+                    free_ride += 1
                     continue
                 if _enter_pressed():
                     print(f" {CY}[!]{C0}  Nested dictionary check skipped by user")
@@ -1523,8 +1528,8 @@ class HFMFAutopwn(ReaderRequiredUnit):
         except KeyboardInterrupt:
             print(f"\n {CY}[!]{C0}  Nested dictionary check stopped by user")
         print(f" {CG}[+]{C0}  Nested dictionary check: resolved {resolved}/{len(missing)} "
-              f"(no nested-auth: {no_acquire}, no dict key fit: {empty_shortlist}, "
-              f"fit but didn't confirm: {no_confirm})")
+              f"(+{free_ride} free via key-B trailer read, no nested-auth: {no_acquire}, "
+              f"no dict key fit: {empty_shortlist}, fit but didn't confirm: {no_confirm})")
         return current_keys_found
 
     def run_senested(self, current_keys_found, max_sectors_num):
