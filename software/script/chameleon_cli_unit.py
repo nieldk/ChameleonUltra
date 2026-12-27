@@ -880,8 +880,9 @@ class HF14AEnum(HF14AScan):
             if args.info:
                 print(f"--- Tag {i + 1} ---")
                 type_flags = self._print_basic(data_tag)
+                ats_flags = {}
                 if data_tag['ats']:
-                    self._print_ats_deep(data_tag['ats'])
+                    ats_flags = self._print_ats_deep(data_tag['ats'])
                 elif card['sak'][0] & 0x20:
                     print("ISO14443-4 claimed by SAK but RATS failed/NAKd for this tag")
                 else:
@@ -899,6 +900,9 @@ class HF14AEnum(HF14AScan):
                     self.check_mf1_nt()
                 else:
                     self._recommend(type_flags=type_flags)
+                # SAK/ATS-only, no device round-trip -- safe for N>1 same as
+                # _recommend(type_flags=...) above, unlike check_mf1_nt().
+                self._hints(type_flags, ats_flags, data_tag)
             else:
                 note = hf14a_info.uid_type(card['uid'])
                 line = f"  {i + 1} | UID {card['uid'].hex().upper()}"
