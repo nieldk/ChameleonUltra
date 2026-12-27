@@ -829,6 +829,10 @@ class HF14AScan(ReaderRequiredUnit):
             hints.append("hf mfplus info")
         if ats_flags.get("desfire"):
             hints.append("hf des info")
+        if flags & h.MTEMV:
+            hints.append("emv scan")  # our equivalent of pm3's "emv reader"
+        # MTSEOS/MTFUDAN/MT424: no reader-mode command exists yet in this
+        # CLI (hf seos only has eview/eload/keys, emulator-side), so no hint.
         if len(uid) > 4 and uid[0] == 0x02:
             hints.append("hf st25ta info" if tag["ats"] else "hf mfu version")
         for hint in dict.fromkeys(hints):
