@@ -242,41 +242,47 @@ class ChameleonCMD:
         return resp
 
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
-    def hf14a_enum(self, want_ats: bool = False):
+    def hf14a_enum(self, want_info: bool = False):
         """
         Multi-tag ISO14443-A anticollision enumeration: finds every UID
-        live in the field (no RATS by default), resolving bit-level
+        live in the field (no RATS/ATQA by default), resolving bit-level
         collisions instead of giving up like hf14a_scan does with more
         than one tag present. Mirrors PM3's "hf 14a enum" (RRG proxmark3
-        PR #4124).
+        PR #4124), which has the same "no per-tag ATQA" limitation as
+        this command without want_info (checked against the current
+        upstream armsrc/iso14443a.c EnumerateIso14443a: it requests WUPA
+        per probe too, but discards the ATQA and never isolates a tag to
+        read its own).
 
-        :param want_ats: also re-select each found tag and perform RATS
-            (ISO14443-4 tags only) to fetch its ATS, so the caller can run
-            it through the same deep-decode logic hf14a_scan/hf14a_info
-            already use, instead of duplicating that logic here. ATQA is
-            still unavailable per-tag (a true multi-tag WUPA response
-            can't be attributed to one card), so type detection from the
-            result is SAK/ATS-based only, same as this command without
-            want_ats.
+        :param want_info: for each tag found, HALT it alone (every other
+            already-found tag is left READY/ACTIVE from the main
+            enumeration, which does not answer WUPA) then WUPA to read
+            that tag's own unambiguous ATQA, then re-select it and, if
+            its SAK claims ISO14443-4 support, RATS it for its ATS --
+            so the caller can run the result through the same deep-
+            decode logic hf14a_scan/hf14a_info already use, instead of
+            duplicating that logic here. A tag whose select/halt/RATS
+            fails just gets atqa=0000/ats=b"" and does not affect the
+            others.
         :return:
         """
-        data = struct.pack('!B', 1 if want_ats else 0)
+        data = struct.pack('!B', 1 if want_info else 0)
         resp = self.device.send_cmd_sync(Command.HF14A_ENUM, data)
         if resp.status == Status.HF_TAG_OK:
-            # count[1]|flags[1]|[uidlen[1]|uid[uidlen]|sak[1]|atslen[1]|ats[atslen]] * count
+            # count[1]|flags[1]|[uidlen[1]|uid[uidlen]|sak[1]|atqa[2]|atslen[1]|ats[atslen]] * count
             count, flags = struct.unpack_from('!BB', resp.data, 0)
             offset = struct.calcsize('!BB')
             cards = []
             for _ in range(count):
                 uidlen, = struct.unpack_from('!B', resp.data, offset)
                 offset += struct.calcsize('!B')
-                uid, sak = struct.unpack_from(f'!{uidlen}s1s', resp.data, offset)
-                offset += struct.calcsize(f'!{uidlen}s1s')
+                uid, sak, atqa = struct.unpack_from(f'!{uidlen}s1s2s', resp.data, offset)
+                offset += struct.calcsize(f'!{uidlen}s1s2s')
                 atslen, = struct.unpack_from('!B', resp.data, offset)
                 offset += struct.calcsize('!B')
                 ats, = struct.unpack_from(f'!{atslen}s', resp.data, offset)
                 offset += struct.calcsize(f'!{atslen}s')
-                cards.append({'uid': uid, 'sak': sak, 'ats': ats})
+                cards.append({'uid': uid, 'sak': sak, 'atqa': atqa, 'ats': ats})
             resp.parsed = {'flags': flags, 'cards': cards}
         return resp
 

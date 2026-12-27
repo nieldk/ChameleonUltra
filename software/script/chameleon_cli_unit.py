@@ -839,18 +839,19 @@ class HF14AEnum(HF14AScan):
             "present. Mirrors PM3's `hf 14a enum` (RRG proxmark3 PR #4124)."
         )
         parser.add_argument("-i", "--info", action="store_true",
-                             help="also RATS each ISO14443-4 tag found and print full "
-                                  "per-tag info (type, ATS decode), like `hf 14a info` -- "
-                                  "reuses that same decode, it isn't reimplemented here. "
-                                  "ATQA stays unavailable per-tag even with this flag (see "
-                                  "below), so type detection is SAK/ATS-based only.")
+                             help="for each tag found: HALT it alone (every other tag is "
+                                  "left in a state that can't answer WUPA), WUPA to read "
+                                  "its own unambiguous ATQA, then re-select it and RATS it "
+                                  "if ISO14443-4, and print full per-tag info (type, ATS "
+                                  "decode) like `hf 14a info` -- reuses that same decode, "
+                                  "it isn't reimplemented here.")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         # @expect_response unwraps to resp.parsed, not the response object
         # itself (see hf14b_scan / _scan_14b for the same pattern) -- parsed
         # is None when the firmware returned HF_TAG_NO.
-        parsed = self.cmd.hf14a_enum(want_ats=args.info)
+        parsed = self.cmd.hf14a_enum(want_info=args.info)
         if parsed is None:
             print("ISO14443-A Tag no found")
             return
@@ -858,12 +859,14 @@ class HF14AEnum(HF14AScan):
         flags = parsed['flags']
         print(f"found {len(cards)} tag(s) in the field")
         for i, card in enumerate(cards):
-            # atqa is deliberately absent: with more than one tag in the
-            # field, WUPA's response is shared by all of them and can't be
-            # attributed to a single card, so it's never collected here --
-            # _types()/_print_basic() degrade to SAK/ATS-only (atqa=0),
-            # same as a real atqa=0000 reading would, just without one.
-            data_tag = {'uid': card['uid'], 'sak': card['sak'], 'ats': card.get('ats', b"")}
+            # 0000 is firmware's "not captured/failed" placeholder, never a
+            # real ATQA (no ISO14443-A PICC sends all-zero ATQA -- same
+            # convention pcd_14a_reader_atqa_request itself uses) -- treat
+            # it as absent rather than a real reading of zero.
+            atqa = card.get('atqa', b"\x00\x00")
+            data_tag = {'uid': card['uid'], 'sak': card['sak'],
+                        'atqa': atqa if atqa != b"\x00\x00" else None,
+                        'ats': card.get('ats', b"")}
             if args.info:
                 print(f"--- Tag {i} ---")
                 self._print_basic(data_tag)
