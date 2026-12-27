@@ -1433,6 +1433,147 @@ hfMf.command("fchk", "Mifare Classic fast key check on sectors", [
   return lines;
 });
 
+// --- autopwn (dictionary-only subset) ---------------------------------
+// Mirrors cli_hf_mf.py's autopwn, but ONLY the parts that don't need an
+// external solver: FFFFFFFFFFFF check, the nested-dictionary-check sieve
+// (crypto1.js), then an fchk-style exhaustive dictionary sweep for whatever
+// neither resolved. Unlike the Python CLI this never escalates to darkside/
+// nested/hardnested cryptanalysis for a truly dictionary-unresolvable
+// sector -- that math stays out of this page by design (see the file-top
+// comment); such sectors are reported so you can run `hf mf nested`/
+// `hardnested`/`darkside` by hand against them.
+function firstBlockOfSector(sector){ return sector<32 ? sector*4 : 128+(sector-32)*16; }
+
+function buildSkipMask(found, totalSlots, onlySlot){
+  if(onlySlot !== undefined){
+    const m = new Uint8Array(10).fill(0xFF);
+    m[onlySlot>>3] &= ~(0x80 >> (onlySlot & 7));
+    return m;
+  }
+  const m = new Uint8Array(10);
+  for(let i=totalSlots;i<40;i++) m[i>>2] |= 3 << (6-(i%4)*2);
+  for(const slot of found.keys()) m[slot>>3] |= (0x80 >> (slot&7));
+  return m;
+}
+
+async function apCheckKeys(found, keyBytesArr, mask){
+  const resp = await request(CU.MF1_CHECK_KEYS_OF_SECTORS, [...mask, ...keyBytesArr.flat()]);
+  if(!OK_STATUSES.has(resp.status) || resp.data.length!==490) return;
+  const foundBits = resp.data.slice(0,10);
+  for(let bit=0; bit<80; bit++){
+    if(foundBits[bit>>3] & (0x80>>(bit&7))) found.set(bit, Array.from(resp.data.slice(10+6*bit,16+6*bit)));
+  }
+}
+
+async function apNestedSamples(kBlock, kType, kKey, targetBlock, targetType, n=10){
+  const samples = [];
+  let calls = 0;
+  while(samples.length < n && calls < n){
+    calls++;
+    let f;
+    try { f = await request(CU.MF1_NESTED_ACQUIRE, [kType, kBlock, ...kKey, targetType, targetBlock]); }
+    catch(e){ return []; }
+    if(!OK_STATUSES.has(f.status) || !f.data || f.data.length < 9) return [];
+    for(let o=0; o+9<=f.data.length && samples.length<n; o+=9){
+      const ntEnc = (f.data[o+4]<<24|f.data[o+5]<<16|f.data[o+6]<<8|f.data[o+7])>>>0;
+      samples.push([ntEnc, f.data[o+8] & 0x7]);
+    }
+  }
+  return samples.length>=n ? samples.slice(0,n) : [];
+}
+
+async function apNestedDictSieve(found, totalSlots, extra, uid, lines){
+  const missing = [];
+  for(let slot=0; slot<totalSlots; slot++) if(!found.has(slot)) missing.push(slot);
+  if(!extra.length || !found.size || !missing.length) return;
+  lines.push(" - Nested dictionary check on "+missing.length+" open slot(s)..");
+  let resolved=0, freeRide=0, noAcquire=0, emptyShortlist=0, noConfirm=0;
+  for(const slotNum of missing){
+    if(found.has(slotNum)){ freeRide++; continue; }
+    const pivots = Array.from(found.keys());
+    const pivot = pivots[Math.floor(Math.random()*pivots.length)];
+    const kBlock = firstBlockOfSector(pivot>>1), kType = (pivot%2===0)?0x60:0x61, kKey = found.get(pivot);
+    const targetBlock = firstBlockOfSector(slotNum>>1), targetType = (slotNum%2===0)?0x60:0x61;
+    const samples = await apNestedSamples(kBlock, kType, kKey, targetBlock, targetType);
+    if(!samples.length){ noAcquire++; continue; }
+    const shortlist = extra.filter(dk => nestedKeyFits(uid, dk, samples));
+    if(!shortlist.length){ emptyShortlist++; continue; }
+    const m = buildSkipMask(found, totalSlots, slotNum);
+    let hit = false;
+    for(const dk of shortlist){
+      await apCheckKeys(found, [hexBytes(dk,6)], m);
+      if(found.has(slotNum)){ hit=true; resolved++; break; }
+    }
+    if(!hit) noConfirm++;
+  }
+  lines.push(" - Nested dictionary check: resolved "+resolved+"/"+missing.length+
+    " (+"+freeRide+" free via key-B trailer read, no nested-auth: "+noAcquire+
+    ", no dict key fit: "+emptyShortlist+", fit but didn't confirm: "+noConfirm+")");
+}
+
+hfMf.command("autopwn", "Mifare Classic dictionary-based key recovery: FF check + nested-dictionary-check sieve (crypto1.js) + exhaustive dictionary sweep -- NOT the full CLI autopwn (no darkside/nested/hardnested escalation; unresolved sectors are reported, not attacked further)", [
+  {positional:true, dest:"keys"},
+  {names:["--mini"], takesValue:false, dest:"mini"},
+  {names:["--1k"], takesValue:false, dest:"k1"},
+  {names:["--2k"], takesValue:false, dest:"k2"},
+  {names:["--4k"], takesValue:false, dest:"k4"},
+], async (a) => {
+  await needReader();
+  const sel = [a.mini, a.k1, a.k2, a.k4].filter(Boolean);
+  if(sel.length>1) throw new ArgError("--mini/--1k/--2k/--4k are mutually exclusive");
+  const maxSectors = a.mini?5 : a.k2?32 : a.k4?40 : 16;
+  const totalSlots = maxSectors*2;
+  const extra = [];
+  for(const k of (a.keys||[])){
+    if(!/^[a-fA-F0-9]{12}$/.test(k)) return ["error: key must be hex[12], invalid key ignored: "+k];
+    extra.push(k.toUpperCase());
+  }
+
+  const tag = await hf14aScanOnce();
+  if(!tag) return ["ISO14443-A Tag No Found."];
+  const uid = tag.uid.length===4 ? ((tag.uid[0]<<24|tag.uid[1]<<16|tag.uid[2]<<8|tag.uid[3])>>>0) : null;
+
+  const found = new Map();
+  const lines = [];
+  await apCheckKeys(found, [hexBytes("FFFFFFFFFFFF",6)], buildSkipMask(found, totalSlots));
+  lines.push(" - FF check: "+found.size+"/"+totalSlots+" slot(s) found");
+
+  if(extra.length && found.size < totalSlots){
+    if(uid !== null){
+      await apNestedDictSieve(found, totalSlots, extra, uid, lines);
+    } else {
+      lines.push(" [!] UID isn't 4 bytes -- nested dictionary check skipped, only using exhaustive sweep");
+    }
+  }
+
+  if(extra.length && found.size < totalSlots){
+    const remaining = totalSlots - found.size;
+    lines.push(" - Trying "+extra.length+" dictionary keys across "+remaining+" remaining slot(s)..");
+    for(let i=0;i<extra.length && found.size<totalSlots;i+=20){
+      const chunk = extra.slice(i,i+20).map(k=>hexBytes(k,6));
+      await apCheckKeys(found, chunk, buildSkipMask(found, totalSlots));
+    }
+  }
+
+  if(found.size < totalSlots){
+    lines.push(" [!] "+(totalSlots-found.size)+" slot(s) not found via FF/dictionary -- try `hf mf nested`/`hardnested`/`darkside` against them by hand");
+  } else {
+    lines.push(" - All keys found");
+  }
+
+  lines.push("-----+-----+--------------+---+--------------+----",
+             " Sec | Blk | key A        |res| key B        |res ",
+             "-----+-----+--------------+---+--------------+----");
+  for(let sectorNo=0; sectorNo<maxSectors; sectorNo++){
+    const blk = firstBlockOfSector(sectorNo) + (sectorNo<32?3:15);
+    const ka = found.get(sectorNo*2), kb = found.get(sectorNo*2+1);
+    lines.push(` ${String(sectorNo).padStart(3,"0")} | ${String(blk).padStart(3)} | `+
+      (ka?bhex(ka)+" | 1":"------------ | 0")+" | "+(kb?bhex(kb)+" | 1":"------------ | 0"));
+  }
+  lines.push("-----+-----+--------------+---+--------------+----");
+  return lines;
+});
+
 function i32le(d, o){ const v = d[o] | (d[o+1]<<8) | (d[o+2]<<16) | (d[o+3]<<24); return v|0; }
 function i32leBytes(v){ v = v|0; return [v&255, (v>>8)&255, (v>>16)&255, (v>>24)&255]; }
 
