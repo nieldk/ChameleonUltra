@@ -32,13 +32,13 @@
       const res = await fetch(new URL("openjpeg.wasm", base));
       if(!res.ok) throw new Error("openjpeg.wasm: HTTP "+res.status);
       const wasm = await res.arrayBuffer();
-      return OpenJPEG({
+      return new Promise((ok, fail) => OpenJPEG({
         warn: console.warn,
         instantiateWasm: (imports, done) => {
-          WebAssembly.instantiate(wasm, imports).then(r=>done(r.instance));
+          WebAssembly.instantiate(wasm, imports).then(r=>done(r.instance), fail);
           return {};
         }
-      });
+      }).then(ok, fail));
     })().catch(e => { jp2 = null; throw e; });
     return jp2;
   }
