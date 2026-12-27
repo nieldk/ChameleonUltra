@@ -966,7 +966,13 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
     if (status == STATUS_HF_COLLISION) {
         uint16_t collision_answer_offset = 0;
         uint16_t choice_idx = 0;
-        uint16_t coll_bit = (g_last_coll_pos == 0) ? 32 : g_last_coll_pos;
+        // CollReg's CollPos is 1-indexed (datasheet: 01h = collision in the
+        // 1st bit, 00h = collision in the 32nd bit), so the number of
+        // 0-indexed valid bits preceding the collision is CollPos - 1 (31
+        // when CollPos reads 0). Confirmed against the datasheet's worked
+        // examples and a published bit-level trace (NXP community thread
+        // "Can't get Anticollision loop with two PICCs").
+        uint16_t coll_bit = (uint16_t)((g_last_coll_pos == 0) ? 32 : g_last_coll_pos) - 1;
 
         for (;;) {
             for (uint16_t i = collision_answer_offset; i < coll_bit && uid_resp_bits < 40; i++, uid_resp_bits++) {
@@ -1019,7 +1025,7 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
             if (status != STATUS_HF_COLLISION) {
                 return;  // real error (timeout/parity/CRC): give up this branch
             }
-            coll_bit = (g_last_coll_pos == 0) ? 32 : g_last_coll_pos;
+            coll_bit = (uint16_t)((g_last_coll_pos == 0) ? 32 : g_last_coll_pos) - 1;
         }
     } else if (status == STATUS_HF_TAG_OK) {
         if (len < 40) {
