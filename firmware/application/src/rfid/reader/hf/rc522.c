@@ -34,6 +34,12 @@ static uint8_t m_crc_computer = 0;
 //Whether it is initialized by the card reader
 static bool m_reader_is_init = false;
 
+// RC522 CollReg bit position from the most recent STATUS_HF_COLLISION,
+// read once right where the error is detected below (register state can
+// change on the next transceive). Only meaningful right after a call
+// that returned STATUS_HF_COLLISION.
+static uint8_t g_last_coll_pos = 0;
+
 // Communication timeout
 static uint16_t g_com_timeout_ms = DEF_COM_TIMEOUT;
 static autotimer *g_timeout_auto_timer;
@@ -351,6 +357,24 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
             } else if (pcd_err_val & 0x08) {        // There is a conflict to detect the label
                 NRF_LOG_INFO("Collision tag\n");
                 status = STATUS_HF_COLLISION;
+                // RC522 still captured whatever bits the tag(s) agreed on
+                // before the collision point. Anticollision resolution
+                // (hf 14a enum) needs those bits, so extract them here the
+                // same way the no-error branch below does, instead of
+                // discarding them.
+                g_last_coll_pos = read_register_single(CollReg) & 0x1F;
+                if (Command == PCD_TRANSCEIVE) {
+                    n = read_register_single(FIFOLevelReg);
+                    if (n == 0) { n = 1; }
+                    lastBits = read_register_single(Control522Reg) & 0x07;
+                    if (lastBits) { *pOutLenBit = (n - 1) * 8 + lastBits; }
+                    else { *pOutLenBit = n * 8; }
+                    if (*pOutLenBit <= maxOutLenBit) {
+                        read_register_buffer(FIFODataReg, pOut, n);
+                    } else {
+                        *pOutLenBit = 0;
+                    }
+                }
             } else {                                // There are other unrepaired abnormalities
                 NRF_LOG_INFO("HF error: 0x%0x2\n", pcd_err_val);
                 status = STATUS_HF_ERR_STAT;
@@ -840,6 +864,265 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
     }
     return STATUS_HF_TAG_OK;
 }
+
+// Internal bookkeeping for pcd_14a_reader_enum_tags()'s walk budget.
+#define HF14A_ENUM_MAX_CHOICES  6     // 48 bits, covers the 40 UID+BCC bits of one cascade level
+#define HF14A_ENUM_MAX_WALKS    128   // recursion/call budget per enumeration pass
+static uint16_t g_enum_walks;
+static bool     g_enum_aborted;
+
+/**
+* @brief  : Reset the field to exactly the tags matching a known cascade
+*           prefix: wake everyone (WUPA, so halted tags answer too), then
+*           SELECT the already-resolved full UID of each cascade level
+*           below `level`, so only tags agreeing with that prefix stay
+*           "live" for a fresh SELECT_ALL at `level`. Mirrors PM3's
+*           enum_reset_to_level() (RRG proxmark3 PR #4124).
+*/
+static bool enum_reset_to_level(uint8_t level, uint8_t casc[][3]) {
+    picc_14a_tag_t scratch = { .cascade = level };
+    for (uint8_t l = 0; l < level; l++) {
+        memcpy(scratch.uid + l * 3, casc[l], 3);
+    }
+    return pcd_14a_reader_fast_select(&scratch) == STATUS_HF_TAG_OK;
+}
+
+/**
+* @brief  : Has this UID already been recorded in out->cards[]?
+*/
+static bool enum_seen(const iso14a_enum_t *out, const uint8_t *uid, uint8_t uidlen) {
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->cards[i].uidlen == uidlen && memcmp(out->cards[i].uid, uid, uidlen) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+* @brief  : Send `tx_bits` known UID/BCC bits that continue an
+*           anticollision frame already opened by a SELECT_ALL, and
+*           receive the tag's continuation at the matching bit
+*           alignment. Anticollision responses are the tag(s) continuing
+*           the SAME bit-clocked frame the reader started (reader sends
+*           the first N bits, the card(s) send the rest), so
+*           BitFramingReg's RxAlign must match TxLastBits or the
+*           response lands shifted in the FIFO. This differs from
+*           pcd_14a_reader_bits_transfer(), which only ever sends fresh,
+*           non-continuing frames (WUPA, unlock) where RxAlign=0 is
+*           already correct.
+*/
+static uint8_t enum_select_partial(uint8_t *pTx, uint16_t tx_bits, uint8_t *pRx, uint16_t *pRxLenBit, uint16_t maxOutLenBit) {
+    uint8_t tx_last_bits = tx_bits % 8;
+    uint8_t tx_bytes = (uint8_t)(tx_bits / 8 + (tx_last_bits > 0 ? 1 : 0));
+    uint8_t framing = (uint8_t)(tx_last_bits | (tx_last_bits << 4));
+
+    set_register_mask(BitFramingReg, framing);
+    uint8_t status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, pTx, tx_bytes, pRx, pRxLenBit, maxOutLenBit);
+    clear_register_mask(BitFramingReg, framing);
+    return status;
+}
+
+/**
+* @brief  : Recursively resolve every tag live at cascade `level`, given
+*           `n_choices` already-decided collision bits in `choices[]`
+*           (one bit per earlier fork in this pass). Forks into two
+*           recursive calls at the first collision point this path
+*           hasn't yet decided. Mirrors PM3's enum_walk() (RRG
+*           proxmark3 PR #4124, armsrc/iso14443a.c), adapted to the
+*           RC522's hardware collision bit-position register (CollReg)
+*           in place of PM3's software demodulator (Demod.collisionPos).
+*
+*           NOTE: ported from PM3's proven logic but not yet verified on
+*           real RC522 hardware in this environment -- bench-test before
+*           relying on it, in particular the exact CollReg bit-position
+*           convention (0 == bit 32) assumed below.
+*/
+static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_ENUM_MAX_CHOICES], uint16_t n_choices, iso14a_enum_t *out) {
+    if (out->count >= HF14A_ENUM_MAXTAGS || g_enum_aborted) {
+        return;
+    }
+    if (level > 2) {
+        return;  // ISO14443-A defines at most 3 cascade levels (10-byte UID)
+    }
+    if (++g_enum_walks > HF14A_ENUM_MAX_WALKS) {
+        out->flags |= HF14A_ENUM_TRUNCATED;
+        g_enum_aborted = true;
+        return;
+    }
+    if (enum_reset_to_level(level, casc) == false) {
+        return;
+    }
+
+    uint8_t resp[DEF_FIFO_LENGTH] = {0};
+    uint8_t sel_all[2] = { (uint8_t)(PICC_ANTICOLL1 + level * 2), 0x20 };
+    uint8_t sel_uid[9] = { (uint8_t)(PICC_ANTICOLL1 + level * 2), 0x70, 0, 0, 0, 0, 0, 0, 0 };
+    uint8_t uid_resp[5] = {0};
+    uint16_t len = 0;
+    uint16_t uid_resp_bits = 0;
+
+    uint8_t status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_all, sizeof(sel_all), resp, &len, U8ARR_BIT_LEN(resp));
+
+    if (status == STATUS_HF_COLLISION) {
+        uint16_t collision_answer_offset = 0;
+        uint16_t choice_idx = 0;
+        uint16_t coll_bit = (g_last_coll_pos == 0) ? 32 : g_last_coll_pos;
+
+        for (;;) {
+            for (uint16_t i = collision_answer_offset; i < coll_bit && uid_resp_bits < 40; i++, uid_resp_bits++) {
+                uint8_t bit = (resp[i / 8] >> (i % 8)) & 0x01;
+                uid_resp[uid_resp_bits / 8] |= (uint8_t)(bit << (uid_resp_bits % 8));
+            }
+            if (uid_resp_bits >= 40) {
+                break;
+            }
+
+            if (choice_idx >= n_choices) {
+                // First collision point this path hasn't decided yet: fork.
+                if (n_choices + 1 > (uint16_t)(HF14A_ENUM_MAX_CHOICES * 8)) {
+                    out->flags |= HF14A_ENUM_UNSTABLE;
+                    return;
+                }
+                choices[n_choices / 8] &= (uint8_t)~(1u << (n_choices % 8));
+                enum_walk(level, casc, choices, n_choices + 1, out);
+                if (g_enum_aborted || out->count >= HF14A_ENUM_MAXTAGS) {
+                    return;
+                }
+                choices[n_choices / 8] |= (uint8_t)(1u << (n_choices % 8));
+                enum_walk(level, casc, choices, n_choices + 1, out);
+                return;
+            }
+
+            // Already decided this bit in a previous fork: replay it.
+            uint8_t decision = (choices[choice_idx / 8] >> (choice_idx % 8)) & 0x01;
+            uid_resp[uid_resp_bits / 8] |= (uint8_t)(decision << (uid_resp_bits % 8));
+            uid_resp_bits++;
+            choice_idx++;
+            if (uid_resp_bits >= 40) {
+                break;
+            }
+
+            sel_uid[1] = (uint8_t)(((2 + uid_resp_bits / 8) << 4) | (uid_resp_bits & 0x07));
+            for (uint16_t i = 0; i <= uid_resp_bits / 8; i++) {
+                sel_uid[2 + i] = uid_resp[i];
+            }
+            collision_answer_offset = uid_resp_bits % 8;
+
+            status = enum_select_partial(sel_uid, (uint16_t)(16 + uid_resp_bits), resp, &len, U8ARR_BIT_LEN(resp));
+            if (status == STATUS_HF_TAG_OK) {
+                for (uint32_t i = collision_answer_offset; i < (uint32_t)len && uid_resp_bits < 40; i++, uid_resp_bits++) {
+                    uint8_t bit = (resp[i / 8] >> (i % 8)) & 0x01;
+                    uid_resp[uid_resp_bits / 8] |= (uint8_t)(bit << (uid_resp_bits % 8));
+                }
+                break;
+            }
+            if (status != STATUS_HF_COLLISION) {
+                return;  // real error (timeout/parity/CRC): give up this branch
+            }
+            coll_bit = (g_last_coll_pos == 0) ? 32 : g_last_coll_pos;
+        }
+    } else if (status == STATUS_HF_TAG_OK) {
+        if (len < 40) {
+            return;
+        }
+        memcpy(uid_resp, resp, 5);
+    } else {
+        return;  // no tag live at this level for this prefix
+    }
+
+    if ((uid_resp[0] ^ uid_resp[1] ^ uid_resp[2] ^ uid_resp[3]) != uid_resp[4]) {
+        return;  // BCC mismatch: drop this branch rather than report a bad UID
+    }
+
+    // SELECT the exact UID to read its SAK (same framing pcd_14a_reader_scan_once uses).
+    memcpy(sel_uid + 2, uid_resp, 5);
+    sel_uid[1] = 0x70;
+    crc_14a_append(sel_uid, 7);
+    status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_uid, 9, resp, &len, U8ARR_BIT_LEN(resp));
+    if (status != STATUS_HF_TAG_OK || len == 0) {
+        return;
+    }
+    uint8_t sak = resp[0];
+
+    if (sak & 0x04) {
+        // UID incomplete (cascade tag bit set): strip the 0x88 CT prefix,
+        // record this level's 3 bytes, continue at the next level with a
+        // fresh (empty) choice set.
+        memcpy(casc[level], uid_resp + 1, 3);
+        uint8_t fresh_choices[HF14A_ENUM_MAX_CHOICES] = {0};
+        enum_walk((uint8_t)(level + 1), casc, fresh_choices, 0, out);
+        return;
+    }
+
+    // Done: assemble the full UID across every cascade level and record it.
+    uint8_t uid[10];
+    uint8_t uidlen = (uint8_t)((level + 1) * 3 + 1);
+    for (uint8_t l = 0; l < level; l++) {
+        memcpy(uid + l * 3, casc[l], 3);
+    }
+    memcpy(uid + level * 3, uid_resp, 4);
+
+    if (enum_seen(out, uid, uidlen)) {
+        return;
+    }
+    if (out->count < HF14A_ENUM_MAXTAGS) {
+        memcpy(out->cards[out->count].uid, uid, uidlen);
+        out->cards[out->count].uidlen = uidlen;
+        out->cards[out->count].sak = sak;
+        out->count++;
+    } else {
+        out->flags |= HF14A_ENUM_TRUNCATED;
+    }
+}
+
+/**
+* @brief  : Multi-tag ISO14443-A anticollision enumeration: finds every
+*           UID live in the field (up to HF14A_ENUM_MAXTAGS), resolving
+*           bit-level collisions the way real anticollision bus
+*           arbitration does, instead of giving up on the first
+*           collision like pcd_14a_reader_scan_once(). Mirrors PM3's
+*           EnumerateIso14443a() / "hf 14a enum" (RRG proxmark3 PR #4124).
+*           Does not perform RATS (matches PM3's "hf 14a enum" scope).
+* @param  : verbose: reserved for future diagnostic logging, unused for now
+* @param  : out: result buffer; zeroed by this function
+* @retval : STATUS_HF_TAG_OK once at least one tag was found,
+*           STATUS_HF_TAG_NO if no tag ever answered WUPA
+*/
+uint8_t pcd_14a_reader_enum_tags(bool verbose, iso14a_enum_t *out) {
+    (void) verbose;
+    memset(out, 0, sizeof(*out));
+
+    uint8_t casc[3][3] = {{0}};
+    const uint8_t min_passes = 3;
+    const uint8_t max_passes = 6;
+    bool converged = false;
+
+    for (uint8_t pass = 0; pass < max_passes; pass++) {
+        uint8_t choices[HF14A_ENUM_MAX_CHOICES] = {0};
+        uint8_t count_before = out->count;
+
+        g_enum_walks = 0;
+        g_enum_aborted = false;
+        enum_walk(0, casc, choices, 0, out);
+
+        if (out->count >= HF14A_ENUM_MAXTAGS) {
+            out->flags |= HF14A_ENUM_TRUNCATED;
+            converged = true;
+            break;
+        }
+        if ((uint8_t)(pass + 1) >= min_passes && out->count == count_before) {
+            converged = true;  // a full pass found nothing new: the UID set is stable
+            break;
+        }
+    }
+
+    if (!converged) {
+        out->flags |= HF14A_ENUM_UNSTABLE;
+    }
+
+    return (out->count > 0) ? STATUS_HF_TAG_OK : STATUS_HF_TAG_NO;
+}
+
 
 /**
 * @brief  : ISO14443-A Find a card

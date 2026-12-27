@@ -168,6 +168,24 @@ typedef struct {
     uint8_t ats_len;  // 14443-4 answer to select size
 } PACKED picc_14a_tag_t;
 
+// Multi-tag anticollision enumeration result (mirrors PM3's "hf 14a enum",
+// RRG proxmark3 PR #4124)
+#define HF14A_ENUM_MAXTAGS      8
+#define HF14A_ENUM_TRUNCATED    0x01  // stopped at MAXTAGS or the walk limit; list may be incomplete
+#define HF14A_ENUM_UNSTABLE     0x02  // UID set never converged (randomized-UID tag?)
+
+typedef struct {
+    uint8_t uid[10];
+    uint8_t uidlen;
+    uint8_t sak;
+} PACKED iso14a_enum_card_t;
+
+typedef struct {
+    uint8_t count;
+    uint8_t flags;
+    iso14a_enum_card_t cards[HF14A_ENUM_MAXTAGS];
+} PACKED iso14a_enum_t;
+
 // A struct used to send hf14a-configs
 typedef struct {
     int8_t forcebcc;     // 0:expect valid BCC 1:force using computed BCC 2:force using card BCC
@@ -241,6 +259,7 @@ uint8_t pcd_14a_reader_scan_auto(picc_14a_tag_t *tag);
 uint8_t pcd_14a_reader_fast_select(picc_14a_tag_t *tag);
 uint8_t pcd_14a_reader_ats_request(uint8_t *pAts, uint16_t *szAts, uint16_t szAtsBitMax);
 uint8_t pcd_14a_reader_atqa_request(uint8_t *resp, uint8_t *resp_par, uint16_t resp_max_bit);
+uint8_t pcd_14a_reader_enum_tags(bool verbose, iso14a_enum_t *out);
 
 // M1 tag operation
 uint16_t pcd_14a_reader_mf1_auth(picc_14a_tag_t *tag, uint8_t type, uint8_t addr, uint8_t *pKey);

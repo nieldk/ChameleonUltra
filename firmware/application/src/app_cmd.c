@@ -689,6 +689,34 @@ static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, 
 }
 
 /**
+ * Multi-tag ISO14443-A anticollision enumeration (no RATS). Mirrors PM3's
+ * "hf 14a enum" (RRG proxmark3 PR #4124): resolves bit-level collisions
+ * instead of giving up like hf14a_scan does when more than one tag is
+ * in the field. See pcd_14a_reader_enum_tags()/iso14a_enum_t in rc522.c/.h.
+ *
+ * payload: count(1) flags(1) [uidlen(1) uid(uidlen) sak(1)] * count
+ */
+static data_frame_tx_t *cmd_processor_hf14a_enum(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    iso14a_enum_t result;
+    bool verbose = (length > 0) ? (data[0] != 0) : false;
+    status = pcd_14a_reader_enum_tags(verbose, &result);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    uint8_t payload[2 + HF14A_ENUM_MAXTAGS * (1 + sizeof(result.cards[0].uid) + 1)];
+    uint16_t offset = 0;
+    payload[offset++] = result.count;
+    payload[offset++] = result.flags;
+    for (uint8_t i = 0; i < result.count; i++) {
+        payload[offset++] = result.cards[i].uidlen;
+        memcpy(&payload[offset], result.cards[i].uid, result.cards[i].uidlen);
+        offset += result.cards[i].uidlen;
+        payload[offset++] = result.cards[i].sak;
+    }
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, offset, payload);
+}
+
+/**
  * ISO14443-B REQB/WUPB -> ATQB. No native Type-B receiver on this hardware;
  * nfcb_reader_scan() bit-bangs the request and recovers the BPSK reply from
  * the RC522's I/Q test ADC in software. Registered with before_reader_run
@@ -5729,6 +5757,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
 #if defined(PROJECT_CHAMELEON_ULTRA)
 
     {    DATA_CMD_HF14A_SCAN,                   before_hf_reader_run,        cmd_processor_hf14a_scan,                    after_hf_reader_run    },
+    {    DATA_CMD_HF14A_ENUM,                   before_hf_reader_run,        cmd_processor_hf14a_enum,                    after_hf_reader_run    },
 #if CONFIG_ENABLE_HF14B_SCAN
     {    DATA_CMD_HF14B_SCAN,                   before_reader_run,           cmd_processor_hf14b_scan,                    NULL                   },
     {    DATA_CMD_ST25TB_SCAN,                  before_reader_run,           cmd_processor_st25tb_scan,                   NULL                   },

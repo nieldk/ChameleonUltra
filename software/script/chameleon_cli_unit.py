@@ -818,6 +818,37 @@ class HF14AScan(ReaderRequiredUnit):
         self.scan()
 
 
+@hf_14a.command("enum")
+class HF14AEnum(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Multi-tag ISO14443-A anticollision enumeration: finds every UID "
+            "live in the field (no RATS), resolving bit-level collisions "
+            "instead of giving up like `hf 14a scan` does with more than one "
+            "tag present. Mirrors PM3's `hf 14a enum` (RRG proxmark3 PR #4124)."
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        resp = self.cmd.hf14a_enum()
+        if resp.status == Status.HF_TAG_NO:
+            print("ISO14443-A Tag no found")
+            return
+        parsed = resp.parsed
+        cards = parsed['cards']
+        flags = parsed['flags']
+        print(f"found {len(cards)} tag(s) in the field")
+        for i, card in enumerate(cards):
+            uid = card['uid']
+            sak = card['sak'][0]
+            print(f"  {i} | UID {uid.hex().upper()} | SAK {sak:02X}")
+        if flags & 0x02:
+            print(f"{CR}Warning: UID set never converged (possible randomized-UID or unstable tag){C0}")
+        if flags & 0x01:
+            print(f"{CR}Warning: truncated, more tags may be present{C0}")
+
+
 @hf.command("search")
 class HFSearch(HF14AScan):
     def args_parser(self) -> ArgumentParserNoExit:

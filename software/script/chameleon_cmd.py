@@ -242,6 +242,33 @@ class ChameleonCMD:
         return resp
 
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
+    def hf14a_enum(self, verbose: bool = False):
+        """
+        Multi-tag ISO14443-A anticollision enumeration: finds every UID
+        live in the field (no RATS), resolving bit-level collisions
+        instead of giving up like hf14a_scan does with more than one tag
+        present. Mirrors PM3's "hf 14a enum" (RRG proxmark3 PR #4124).
+
+        :param verbose: reserved for future diagnostic logging, currently unused by the firmware
+        :return:
+        """
+        data = struct.pack('!B', 1 if verbose else 0)
+        resp = self.device.send_cmd_sync(Command.HF14A_ENUM, data)
+        if resp.status == Status.HF_TAG_OK:
+            # count[1]|flags[1]|[uidlen[1]|uid[uidlen]|sak[1]] * count
+            count, flags = struct.unpack_from('!BB', resp.data, 0)
+            offset = struct.calcsize('!BB')
+            cards = []
+            for _ in range(count):
+                uidlen, = struct.unpack_from('!B', resp.data, offset)
+                offset += struct.calcsize('!B')
+                uid, sak = struct.unpack_from(f'!{uidlen}s1s', resp.data, offset)
+                offset += struct.calcsize(f'!{uidlen}s1s')
+                cards.append({'uid': uid, 'sak': sak})
+            resp.parsed = {'flags': flags, 'cards': cards}
+        return resp
+
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
     def hf14b_scan(self):
         """
         ISO14443-B tags in the scanning field (REQB/WUPB -> ATQB).
