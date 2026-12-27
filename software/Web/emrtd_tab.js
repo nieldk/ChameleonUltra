@@ -17,6 +17,10 @@
     return u;
   }
 
+  // iOS web views (Bluefy) ignore blob downloads
+  const ios = /iP(ad|hone|od)/.test(navigator.userAgent) ||
+    (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
+
   function clear(){
     urls.forEach(u=>URL.revokeObjectURL(u));
     urls = [];
@@ -80,8 +84,17 @@
 
     const save = (name, bytes) => {
       const a = el("a", "pp-file", name);
-      a.href = blobUrl(bytes, name.endsWith(".jpg") ? "image/jpeg" : "application/octet-stream");
+      const img = name.endsWith(".jpg");
+      const blob = bytes instanceof Blob ? bytes :
+        new Blob([bytes], {type: img ? "image/jpeg" : "application/octet-stream"});
+      a.href = blobUrl(blob, blob.type);
       a.download = name;
+      if(ios) a.addEventListener("click", e => {
+        e.preventDefault();
+        // without a share sheet: long-press for images, hex text for the rest
+        CUPlot.save(blob, name, img ? undefined :
+          Array.from(Uint8Array.from(bytes), b=>b.toString(16).padStart(2,"0")).join(""));
+      });
       files.appendChild(a);
     };
     const line = (t, cls) => text.appendChild(el("div", cls ? "pp-"+cls : "", clean(t)));
