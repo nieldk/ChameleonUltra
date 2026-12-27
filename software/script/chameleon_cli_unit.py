@@ -898,12 +898,6 @@ class HF14AEnum(HF14AScan):
                     # reimplemented or worked around here.
                     self.check_mf1_nt()
                 else:
-                    print(f"{CY}Note:{C0} magic-card/PRNG probe skipped for this tag "
-                          f"({len(cards)} tags present -- those probes can't "
-                          f"target one specific tag, same as `hf 14a scan --deep`)")
-                    # type_flags (from the type match above, not a device
-                    # probe) still gets a real recommendation out for the
-                    # common case -- see _recommend()'s MTCLASSIC branch.
                     self._recommend(type_flags=type_flags)
             else:
                 note = hf14a_info.uid_type(card['uid'])
