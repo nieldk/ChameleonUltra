@@ -844,7 +844,21 @@ class HF14AEnum(ReaderRequiredUnit):
         for i, card in enumerate(cards):
             uid = card['uid']
             sak = card['sak'][0]
-            print(f"  {i} | UID {uid.hex().upper()} | SAK {sak:02X}")
+            note = hf14a_info.uid_type(uid)
+            line = f"  {i} | UID {uid.hex().upper()}"
+            if note:
+                line += f" {note}"
+            if len(uid) > 4:
+                line += f" {CY}{hf14a_info.manufacturer(uid[0])}{C0}"
+            line += f" | SAK {sak:02X}"
+            # No RATS/ATQA here (this command doesn't do either, matching
+            # PM3's "hf 14a enum" scope), so detect_types only sees SAK --
+            # coarser than `hf 14a scan`'s type guess, but still identifies
+            # the common cases (Classic/Plus/Ultralight/DESFire) correctly.
+            types, _ = hf14a_info.detect_types(sak, 0, False, b"")
+            if types:
+                line += f" | {CY}{', '.join(types)}{C0}"
+            print(line)
         if flags & 0x02:
             print(f"{CR}Warning: UID set never converged (possible randomized-UID or unstable tag){C0}")
         if flags & 0x01:
