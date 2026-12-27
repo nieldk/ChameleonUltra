@@ -80,7 +80,7 @@
 
     const save = (name, bytes) => {
       const a = el("a", "pp-file", name);
-      a.href = blobUrl(bytes, "application/octet-stream");
+      a.href = blobUrl(bytes, name.endsWith(".jpg") ? "image/jpeg" : "application/octet-stream");
       a.download = name;
       files.appendChild(a);
     };
@@ -93,17 +93,20 @@
         const holder = el("div");
         box.insertBefore(holder, files);
         save(name, bytes);
-        if(ext==="jpg"){
+        const show = data => {
           const img = el("img", "pp-img");
           img.alt = name;
-          img.src = blobUrl(bytes, "image/jpeg");
+          img.onerror = () => { holder.textContent = "image not shown, save the file"; };
+          img.src = blobUrl(data, "image/jpeg");
           holder.appendChild(img);
-          return;
-        }
+        };
+        if(ext==="jpg"){ show(bytes); return; }
         const size = sizSize(bytes);
         if(!size || size[0]>4096 || size[1]>4096){ holder.textContent = "image not shown, save the file"; return; }
         decodeJp2(bytes, size[0], size[1])
-          .then(canvas=>holder.appendChild(canvas))
+          .then(canvas=>new Promise((ok, fail) =>
+            canvas.toBlob(b=>b ? ok(b) : fail(new Error("JPEG encode failed")), "image/jpeg", 0.95)))
+          .then(jpg=>{ show(jpg); save(name.replace(/\.\w+$/, ".jpg"), jpg); })
           .catch(e=>{ console.error(e); holder.textContent = "image not shown ("+clean(e.message)+"), save the file"; });
       }
     };
