@@ -831,11 +831,13 @@ class HF14AEnum(ReaderRequiredUnit):
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        resp = self.cmd.hf14a_enum()
-        if resp.status == Status.HF_TAG_NO:
+        # @expect_response unwraps to resp.parsed, not the response object
+        # itself (see hf14b_scan / _scan_14b for the same pattern) -- parsed
+        # is None when the firmware returned HF_TAG_NO.
+        parsed = self.cmd.hf14a_enum()
+        if parsed is None:
             print("ISO14443-A Tag no found")
             return
-        parsed = resp.parsed
         cards = parsed['cards']
         flags = parsed['flags']
         print(f"found {len(cards)} tag(s) in the field")
