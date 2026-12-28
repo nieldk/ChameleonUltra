@@ -286,6 +286,38 @@ class ChameleonCMD:
             resp.parsed = {'flags': flags, 'cards': cards}
         return resp
 
+    def hf14a_lock_uid(self, uid: bytes = None, sak: int = None, atqa: bytes = None, cascade: int = None):
+        """
+        Pin the device's own tag-select logic (scan_once/scan_auto, and
+        hf14a_raw's auto_select=1) to one known tag by UID, instead of it
+        running blind anticollision and landing on whichever tag answers
+        first. Lets mf1_detect_support/_prng and the gen3/gen4 magic-card
+        raw probes target one specific already-enumerated tag safely when
+        more than one tag is in the field. Mirrors RRG proxmark3's
+        iso14a_set_uid_lock (commit 40df7a4e).
+
+        Call with uid=None to clear the lock. Always clear it when done
+        (in a finally:) -- it is global firmware state, not scoped to one
+        command, and persists across calls until explicitly cleared.
+
+        :param uid: target UID, 4/7/10 bytes
+        :param sak: target SAK (not re-verified by the device, trusted from
+            the caller's own earlier enumeration of this tag)
+        :param atqa: target ATQA, 2 bytes
+        :param cascade: 1/2/3 for a 4/7/10-byte UID; derived from len(uid)
+            if omitted
+        :return:
+        """
+        if uid is None:
+            data = b""
+        else:
+            if cascade is None:
+                cascade = (len(uid) - 1) // 3
+            data = struct.pack(f'!BB{len(uid)}sB2s', cascade, len(uid), uid,
+                                sak if sak is not None else 0,
+                                atqa if atqa is not None else b"\x00\x00")
+        return self.device.send_cmd_sync(Command.HF14A_LOCK_UID, data)
+
     @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
     def hf14b_scan(self):
         """

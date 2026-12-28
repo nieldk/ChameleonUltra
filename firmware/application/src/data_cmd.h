@@ -134,6 +134,7 @@
 #define DATA_CMD_HF14A_ENUM                      (2028)  /* multi-tag anticollision enumeration (no RATS), mirrors PM3's "hf 14a enum" / RRG PR #4124; see iso14a_enum_t in rc522.h */
 #define DATA_CMD_HF14B_4_EMRTD_BAC               (2029)  /* select + SELECT AID/GET CHALLENGE/EXTERNAL AUTHENTICATE, one firmware call; see nfc_14b_emrtd_bac.h */
 #define DATA_CMD_HF14B_4_EMRTD_PACE              (2030)  /* select + MSE:Set AT/General Authenticate 1-4, one firmware call; see nfc_14b_emrtd_pace.h */
+#define DATA_CMD_HF14A_LOCK_UID                  (2031)  /* pin scan_once/scan_auto (and hf14a_raw auto_select) to one known tag; empty payload clears. See pcd_14a_reader_set_uid_lock in rc522.h */
 #define DATA_CMD_HF14B_4_EMRTD_SM                (2032)  /* secure messaging reads on the PACE session */
 
 #define DATA_CMD_HF14A_SET_FIELD_ON             (2100)

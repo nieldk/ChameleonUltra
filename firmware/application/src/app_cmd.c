@@ -746,6 +746,30 @@ static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, 
  *   decode `hf 14a scan`/`hf 14a info` already do client-side (SAK/
  *   ATQA/ATS -> type), instead of reimplementing that here.
  */
+static data_frame_tx_t *cmd_processor_hf14a_lock_uid(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    // Empty payload clears the lock. Otherwise: cascade(1) uidlen(1) uid(uidlen)
+    // sak(1) atqa(2), cascade/uidlen matching pcd_14a_reader_fast_select's
+    // convention (cascade = (uidlen-1)/3). uidlen other than 4/7/10 is rejected,
+    // same as upstream's iso14a_enum_card_t validation.
+    if (length == 0) {
+        pcd_14a_reader_set_uid_lock(NULL);
+        return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+    }
+    // cascade(1) uidlen(1) uid(uidlen) sak(1) atqa(2) = 5 + uidlen bytes
+    if (length < 2 || (data[1] != 4 && data[1] != 7 && data[1] != 10) || length < (uint16_t)(5 + data[1])) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    picc_14a_tag_t tag = {0};
+    tag.cascade = data[0];
+    tag.uid_len = data[1];
+    memcpy(tag.uid, &data[2], tag.uid_len);
+    tag.sak = data[2 + tag.uid_len];
+    tag.atqa[0] = data[3 + tag.uid_len];
+    tag.atqa[1] = data[4 + tag.uid_len];
+    pcd_14a_reader_set_uid_lock(&tag);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
 static data_frame_tx_t *cmd_processor_hf14a_enum(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     iso14a_enum_t result;
     bool want_info = (length > 0) ? (data[0] != 0) : false;
@@ -5869,6 +5893,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
 
     {    DATA_CMD_HF14A_SCAN,                   before_hf_reader_run,        cmd_processor_hf14a_scan,                    after_hf_reader_run    },
     {    DATA_CMD_HF14A_ENUM,                   before_hf_reader_run,        cmd_processor_hf14a_enum,                    after_hf_reader_run    },
+    {    DATA_CMD_HF14A_LOCK_UID,                before_hf_reader_run,        cmd_processor_hf14a_lock_uid,                after_hf_reader_run    },
 #if CONFIG_ENABLE_HF14B_SCAN
     {    DATA_CMD_HF14B_SCAN,                   before_reader_run,           cmd_processor_hf14b_scan,                    NULL                   },
     {    DATA_CMD_ST25TB_SCAN,                  before_reader_run,           cmd_processor_st25tb_scan,                   NULL                   },

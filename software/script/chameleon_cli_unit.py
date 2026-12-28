@@ -656,6 +656,34 @@ class HF14AScan(ReaderRequiredUnit):
                 print(f"Prng detection..... {CY}hard{C0}")
         self._recommend(prng_type=prng_type, magic_gen=magic_gen)
 
+    def check_mf1_nt_locked(self, uid: bytes, sak: int, atqa: bytes):
+        """Same probes as check_mf1_nt(), but for one tag in a field that
+        still has other tags powered: locks the device to this UID first
+        (pcd_14a_reader_scan_once/scan_auto and hf14a_raw's auto_select
+        then stay pinned to it instead of landing on whichever tag answers
+        blind anticollision), and passes the UID into identify_magic_gen so
+        its gen1a/GDM wakeup check (which has no UID of its own) discards a
+        false match from a different tag. Always clears the lock when done.
+        """
+        prng_type = None
+        magic_gen = None
+        try:
+            self.cmd.hf14a_lock_uid(uid=uid, sak=sak, atqa=atqa)
+            if self.cmd.mf1_detect_support():
+                prng_type = self.cmd.mf1_detect_prng()
+                magic_gen = cli_hf_mf.identify_magic_gen(self.cmd, target_uid=uid)
+                if magic_gen:
+                    print(f"Magic capabilities. {CY}{magic_gen}{C0} backdoor detected")
+                if prng_type == MifareClassicPrngType.STATIC:
+                    print(f"Static nonce....... {CY}yes{C0}")
+                elif prng_type == MifareClassicPrngType.WEAK:
+                    print(f"Prng detection..... {CG}weak{C0}")
+                else:
+                    print(f"Prng detection..... {CY}hard{C0}")
+        finally:
+            self.cmd.hf14a_lock_uid(uid=None)
+        self._recommend(prng_type=prng_type, magic_gen=magic_gen)
+
     def sak_info(self, data_tag):
         # detect the technology in use based on SAK
         int_sak = data_tag["sak"][0]
@@ -919,19 +947,19 @@ class HF14AEnum(HF14AScan):
                     print("Proprietary non iso14443-4 card found, RATS not supported")
                 self.sak_info(data_tag)
                 if len(cards) == 1:
-                    # mf1_detect_support/_prng and identify_magic_gen all have
-                    # the device do its own fresh pcd_14a_reader_scan_auto()
-                    # internally -- they have no way to target a specific
-                    # already-enumerated UID, so with more than one tag still
-                    # powered they'd probe whichever one answers that scan,
-                    # not necessarily this one. Same restriction `hf 14a scan
-                    # --deep` already has for this exact reason -- not
-                    # reimplemented or worked around here.
                     self.check_mf1_nt()
                 else:
-                    self._recommend(type_flags=type_flags)
-                # SAK/ATS-only, no device round-trip -- safe for N>1 same as
-                # _recommend(type_flags=...) above, unlike check_mf1_nt().
+                    # Device-side UID lock (DATA_CMD_HF14A_LOCK_UID, ported
+                    # from RRG proxmark3 commit 40df7a4e) pins scan_once/
+                    # scan_auto and hf14a_raw's auto_select to this one tag,
+                    # and identify_magic_gen's gen1a/GDM wakeup check reads
+                    # block 0 back to catch a different tag answering the
+                    # UID-less wakeup frame. Safe with other tags still
+                    # powered, unlike the old blind-scan restriction this
+                    # replaced (see `hf 14a scan --deep`'s single-tag-only
+                    # note for the probe this still can't do: a real auth
+                    # attempt, e.g. gen2/CUID identification).
+                    self.check_mf1_nt_locked(card['uid'], card['sak'][0], atqa)
                 self._hints(type_flags, ats_flags, data_tag)
             else:
                 note = hf14a_info.uid_type(card['uid'])

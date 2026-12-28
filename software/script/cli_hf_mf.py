@@ -2585,11 +2585,53 @@ def _gen4_verify_write(label, readback, expected):
               f"{label} may not have actually been written")
 
 
-def identify_magic_gen(cmd):
+def _wup_verify_uid(cmd, opt_raw, stage2_byte, target_uid):
+    """After a gen1a/GDM stage-1 wakeup ACK, confirm it actually came from
+    target_uid before trusting it: the wakeup frame carries no UID, so in a
+    multi-tag field any powered tag could have answered it, not necessarily
+    the one we think we're probing. Sends stage-2 (needed to reach a state
+    that answers a plain read) then ReadBlock(0) in the same open session,
+    and compares the UID bytes in the response to target_uid.
+
+    4-byte UIDs only: block 0 is uid[0:4]+BCC+manufacturer data, a direct
+    byte compare. A 7-byte target_uid can't be verified this way without
+    guessing NXP's double-size block-0 BCC layout, which isn't done here --
+    returns None (unverifiable) rather than a guess.
+
+    Returns True (verified match), False (verified mismatch -- not this
+    tag), or None (couldn't tell, e.g. stage-2/read failed or 7-byte UID).
+    """
+    if len(target_uid) != 4:
+        return None
+    try:
+        r = cmd.hf14a_raw(options=opt_raw, resp_timeout_ms=500, data=[stage2_byte], bitlen=7)
+        if not (r and bytes(r)[:1] == b"\x0a"):
+            return None
+        block0 = cmd.hf14a_raw(options={**opt_raw, "append_crc": 1, "check_response_crc": 1},
+                                resp_timeout_ms=200, data=[0x30, 0x00])
+        if not block0 or len(bytes(block0)) < 4:
+            return None
+        return bytes(block0)[:4] == target_uid
+    except (UnexpectedResponseError, TimeoutError):
+        return None
+
+
+def identify_magic_gen(cmd, target_uid: bytes = None):
     """Best-effort, read-only probe for the common MIFARE Classic magic-card
     backdoors. Call with a card already selectable on the antenna.
 
     Returns "gen1a", "gen3", "gen4-gtu", "gen4-gdm", or None.
+
+    target_uid: for a multi-tag field, the already-enumerated UID this call
+    is meant to probe. Caller must set the device's UID lock (hf14a_lock_uid)
+    first so gen3/gen4's auto_select stays pinned to it; gen1a/GDM's wakeup
+    carries no UID regardless of the lock, so this also reads block 0 after
+    the wakeup ACK and discards it as a false match if the UID doesn't agree
+    (see _wup_verify_uid). None (the default) keeps the original single-tag
+    behavior: stage-1 ACK alone is trusted, no stage-2, no block0 read, no
+    state change beyond the single probe byte -- unchanged from before this
+    parameter existed, so single-tag `hf mf info`/`hf 14a scan --deep` are
+    not affected by this.
 
     No gen2/CUID probe: documented gen2 behavior is that it does NOT answer
     unauthenticated commands at all - its only tell is that block 0 accepts
@@ -2617,7 +2659,10 @@ def identify_magic_gen(cmd):
     try:
         r = cmd.hf14a_raw(options=opt_raw, resp_timeout_ms=500, data=[0x40], bitlen=7)
         if r and bytes(r)[:1] == b"\x0a":
-            return "gen1a"
+            if target_uid is None:
+                return "gen1a"
+            if _wup_verify_uid(cmd, opt_raw, 0x43, target_uid):
+                return "gen1a"
     except (UnexpectedResponseError, TimeoutError):
         pass
     finally:
@@ -2633,7 +2678,10 @@ def identify_magic_gen(cmd):
     try:
         r = cmd.hf14a_raw(options=opt_raw, resp_timeout_ms=500, data=[0x20], bitlen=7)
         if r and bytes(r)[:1] == b"\x0a":
-            return "gen4-gdm"
+            if target_uid is None:
+                return "gen4-gdm"
+            if _wup_verify_uid(cmd, opt_raw, 0x23, target_uid):
+                return "gen4-gdm"
     except (UnexpectedResponseError, TimeoutError):
         pass
     finally:

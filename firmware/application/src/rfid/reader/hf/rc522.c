@@ -34,6 +34,26 @@ static uint8_t m_crc_computer = 0;
 //Whether it is initialized by the card reader
 static bool m_reader_is_init = false;
 
+// UID lock: when set, pcd_14a_reader_scan_once() selects this known tag by
+// UID instead of running blind REQA+anticollision, so every caller that
+// goes through scan_once/scan_auto (nt/prng checks, hf14a_raw's auto_select)
+// stays pinned to one tag with other tags still powered in the field.
+// uid_len == 0 means unlocked. Mirrors RRG proxmark3's iso14a_set_uid_lock
+// (commit 40df7a4e), adapted to this reader stack's scan_once/fast_select.
+static picc_14a_tag_t m_uid_lock = { .uid_len = 0 };
+
+void pcd_14a_reader_set_uid_lock(const picc_14a_tag_t *tag) {
+    if (tag == NULL) {
+        memset(&m_uid_lock, 0, sizeof(m_uid_lock));
+    } else {
+        memcpy(&m_uid_lock, tag, sizeof(m_uid_lock));
+    }
+}
+
+const picc_14a_tag_t *pcd_14a_reader_get_uid_lock(void) {
+    return m_uid_lock.uid_len ? &m_uid_lock : NULL;
+}
+
 // RC522 CollReg bit position from the most recent STATUS_HF_COLLISION,
 // read once right where the error is detected below (register state can
 // change on the next transceive). Only meaningful right after a call
@@ -719,6 +739,26 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
         tag->ats_len = 0;
     } else {
         return STATUS_PAR_ERR;  // Finding cards are not allowed to be transmitted to the label information structure
+    }
+
+    // UID lock: skip blind anticollision, go straight to the known tag.
+    // HALT first -- if a (possibly different) tag was left ACTIVE by a
+    // prior raw command it won't answer the next WUPA, so this makes sure
+    // every tag, this one included, is reachable from a clean READY state.
+    const picc_14a_tag_t *lock = pcd_14a_reader_get_uid_lock();
+    if (lock) {
+        pcd_14a_reader_fast_halt_tag();
+        if (pcd_14a_reader_atqa_request(tag->atqa, NULL, U8ARR_BIT_LEN(tag->atqa)) != STATUS_HF_TAG_OK) {
+            return STATUS_HF_TAG_NO;
+        }
+        tag->cascade = lock->cascade;
+        tag->uid_len = lock->uid_len;
+        memcpy(tag->uid, lock->uid, lock->uid_len);
+        if (pcd_14a_reader_fast_select(tag) != STATUS_HF_TAG_OK) {
+            return STATUS_HF_TAG_NO;
+        }
+        tag->sak = lock->sak;
+        return STATUS_HF_TAG_OK;
     }
 
     // wake
