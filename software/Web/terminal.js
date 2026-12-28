@@ -1321,7 +1321,7 @@ hf14a.command("enum", "Multi-tag ISO14443-A anticollision enumeration: finds eve
   const count = d[0];
   const flags = d[1];
   let off = 2;
-  const lines = ["found "+count+" tag(s) in the field"];
+  const tags = [];
   for(let i=0;i<count;i++){
     const uidLen = d[off]; off += 1;
     const uid = d.slice(off, off+uidLen); off += uidLen;
@@ -1330,19 +1330,53 @@ hf14a.command("enum", "Multi-tag ISO14443-A anticollision enumeration: finds eve
     const atsLen = d[off]; off += 1;
     const ats = d.slice(off, off+atsLen); off += atsLen;
     const hasAtqa = !(atqa[0] === 0 && atqa[1] === 0); // 0000 is firmware's not-captured placeholder
-    let line = "  "+i+" | UID "+bhex(uid);
-    if(typeof Hf14aInfo !== "undefined"){
-      const note = Hf14aInfo.uidType(uid);
-      if(note) line += " "+note;
-      if(uid.length > 4) line += " "+Hf14aInfo.manufacturer(uid[0]);
+    tags.push({uid, sak, atqa: hasAtqa ? atqa : [0,0], ats});
+  }
+  const lines = ["found "+count+" tag(s) in the field"];
+  const haveInfo = typeof Hf14aInfo !== "undefined";
+  for(let i=0;i<count;i++){
+    const tag = tags[i];
+    if(!args.info || !haveInfo){
+      let line = "  "+i+" | UID "+bhex(tag.uid);
+      if(haveInfo){
+        const note = Hf14aInfo.uidType(tag.uid);
+        if(note) line += " "+note;
+        if(tag.uid.length > 4) line += " "+Hf14aInfo.manufacturer(tag.uid[0]);
+      }
+      line += " | SAK "+bhex([tag.sak]);
+      if(haveInfo){
+        const [types] = Hf14aInfo.tagTypes(tag, null);
+        if(types && types.length) line += " | "+types.join(", ");
+      }
+      lines.push(line);
+      continue;
     }
-    line += " | SAK "+bhex([sak]);
-    if(hasAtqa) line += " | ATQA "+bhex(atqa);
-    if(typeof Hf14aInfo !== "undefined"){
-      const [types] = Hf14aInfo.tagTypes({uid, sak, atqa: hasAtqa ? atqa : [0,0], ats}, null);
-      if(types && types.length) line += " | "+types.join(", ");
+    // -i: full per-tag report, mirroring HF14AEnum.on_exec (chameleon_cli_unit.py)
+    // -- basic info + ATS decode for every tag, then the MIFARE Classic nonce/
+    // magic-backdoor probe, UID-locked (HF14A_LOCK_UID) when more than one tag
+    // is present so the probe can't land on a different tag that's still
+    // powered. No GetVersion (hw) here -- the Python CLI doesn't run it for
+    // enum either, only for `hf 14a info`/`scan --deep`.
+    lines.push("---------- Tag "+(i+1)+"/"+count+": "+bhex(tag.uid)+" ----------");
+    const [bl, typeFlags] = Hf14aInfo.basicLines(tag, null);
+    lines.push(...bl);
+    let atsFlags = {};
+    if(tag.ats.length){
+      const [al, hist, fl] = Hf14aInfo.atsLines(tag.ats);
+      lines.push("----------------------- ATS -----------------------", ...al);
+      if(hist.length) lines.push("-------------------- Historical bytes ---------------------", ...hist);
+      atsFlags = fl;
+    }else if(tag.sak & 0x20){
+      lines.push("ISO14443-4 claimed by SAK but RATS failed/NAKd for this tag");
+    }else{
+      lines.push("Proprietary non iso14443-4 card found, RATS not supported");
     }
-    lines.push(line);
+    const {prng, magic} = await Hf14aInfo.mf1Check(tag, count > 1);
+    if(magic) lines.push("Magic capabilities. "+magic+" backdoor detected");
+    if(prng !== null) lines.push(prng === 0 ? "Static nonce....... yes" : prng === 1 ? "Prng detection..... weak" : "Prng detection..... hard");
+    const rec = Hf14aInfo.recommend(prng, magic, tag.sak, tag.ats.length > 0);
+    if(rec) lines.push(rec);
+    lines.push(...Hf14aInfo.hints(typeFlags, atsFlags, tag));
   }
   if(flags & 0x02) lines.push("Warning: UID set never converged (possible randomized-UID or unstable tag)");
   if(flags & 0x01) lines.push("Warning: truncated, more tags may be present");

@@ -542,13 +542,42 @@ async function dropField(){
   try{ await rawTx(OPT_ACT | OPT_CRC | OPT_SEL, 200, []); }catch(e){}   // keep_rf and wait cleared
 }
 
-// Port of cli_hf_mf.identify_magic_gen: read-only probes.
-async function identifyMagicGen(){
+// Port of cli_hf_mf._wup_verify_uid: after a gen1a/GDM stage-1 wakeup ACK,
+// confirm it actually came from targetUid before trusting it (a multi-tag
+// field has no way to tie the UID-less wakeup frame to one tag otherwise).
+// Sends stage2 then ReadBlock(0) in the same open session and compares the
+// UID bytes. 4-byte UIDs only (block 0 is uid+BCC+mfr data, a direct
+// compare); a 7-byte targetUid can't be verified this way, so this returns
+// null (unverifiable) rather than guess at NXP's double-size block-0 BCC.
+async function wupVerifyUid(stage2Byte, targetUid){
+  if(targetUid.length !== 4) return null;
   const opt = OPT_ACT | OPT_WAIT | OPT_KEEP;
-  for(const [byte, name] of [[0x40, "gen1a"], [0x20, "gen4-gdm"]]){
+  try{
+    const r = await rawTx(opt, 500, [stage2Byte], 7);
+    if(!(r.length && r[0] === 0x0a)) return null;
+    const block0 = await rawTx(opt | OPT_CRC | OPT_CHKCRC, 200, [0x30, 0x00]);
+    if(block0.length < 4) return null;
+    return block0[0]===targetUid[0] && block0[1]===targetUid[1] &&
+           block0[2]===targetUid[2] && block0[3]===targetUid[3];
+  }catch(e){ return null; }
+}
+
+// Port of cli_hf_mf.identify_magic_gen: read-only probes. With targetUid
+// (a multi-tag field, device already UID-locked by the caller), gen1a/GDM's
+// wakeup -- which carries no UID of its own regardless of the lock -- is
+// verified against block 0 via wupVerifyUid() and discarded as a false
+// match from a different tag if it disagrees. Without targetUid (single
+// tag), the stage-1 ACK alone is trusted, unchanged from before this
+// parameter existed.
+async function identifyMagicGen(targetUid){
+  const opt = OPT_ACT | OPT_WAIT | OPT_KEEP;
+  for(const [byte, stage2, name] of [[0x40, 0x43, "gen1a"], [0x20, 0x23, "gen4-gdm"]]){
     try{
       const r = await rawTx(opt, 500, [byte], 7);
-      if(r.length && r[0] === 0x0a) return name;
+      if(r.length && r[0] === 0x0a){
+        if(!targetUid) return name;
+        if(await wupVerifyUid(stage2, targetUid)) return name;
+      }
     }catch(e){}
     finally{ await dropField(); }
   }
@@ -562,6 +591,41 @@ async function identifyMagicGen(){
     if(r.length) return "gen4-gtu";
   }catch(e){}
   return null;
+}
+
+// Port of chameleon_cmd.py hf14a_lock_uid: pins scan_once/scan_auto and
+// hf14a_raw's auto_select to one known tag (RRG proxmark3 commit 40df7a4e),
+// so mf1_detect_support/_prng and the gen3/gen4-gtu raw probes above can
+// target one already-enumerated tag safely with others still powered.
+// Payload cascade(1)|uidlen(1)|uid|sak(1)|atqa(2); empty clears the lock.
+// Global firmware state -- always clear when done, in a finally.
+async function lockUid(tag){
+  const uid = tag.uid, cascade = ((uid.length - 1) / 3) | 0;
+  const atqa = tag.atqa && tag.atqa.length === 2 ? tag.atqa : [0, 0];
+  await request(CU.HF14A_LOCK_UID, [cascade, uid.length, ...uid, tag.sak, ...atqa]);
+}
+async function unlockUid(){
+  try{ await request(CU.HF14A_LOCK_UID, []); }catch(e){}
+}
+
+// Port of HF14AScan.check_mf1_nt / check_mf1_nt_locked: MIFARE Classic
+// nonce (PRNG) + magic-backdoor probe. With locked=true (multi-tag field),
+// locks the device to tag.uid first, as HF14AEnum's -i path does for each
+// enumerated tag in turn, and always clears the lock afterward.
+async function mf1Check(tag, locked){
+  let prng = null, magic = null;
+  try{
+    if(locked) await lockUid(tag);
+    const sup = await request(CU.MF1_DETECT_SUPPORT);
+    if(sup.status === 0x00){
+      const p = await request(CU.MF1_DETECT_PRNG);
+      if(p.status === 0x00) prng = p.data[0];
+      magic = await identifyMagicGen(locked ? tag.uid : undefined);
+    }
+  }finally{
+    if(locked) await unlockUid();
+  }
+  return {prng, magic};
 }
 
 async function getVersion(tag){
@@ -678,6 +742,7 @@ async function infoReport(){
 const Hf14aInfo = {
   manufacturer, uidType, versionStrings, detectTypes, multiUidTypes, compactTlv, atsLines,
   tagTypes, basicLines, recommend, hints, parseScanAll, identifyMagicGen, getVersion, infoReport,
+  lockUid, unlockUid, mf1Check,
 };
 if(typeof window !== "undefined") window.Hf14aInfo = Hf14aInfo;
 if(typeof module !== "undefined" && module.exports) module.exports = Hf14aInfo;
