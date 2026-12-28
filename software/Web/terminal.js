@@ -1302,13 +1302,20 @@ hf14a.command("scan", "Scan 14a tag, print UID/ATQA/SAK/ATS (see `hf 14a info` f
   return lines;
 });
 
-// count(1) flags(1) [uidlen(1) uid(uidlen) sak(1)]*count (app_cmd.c
-// cmd_processor_hf14a_enum). No RATS/ATQA (matches PM3's "hf 14a enum"
-// scope), so type detection below only sees SAK -- coarser than `hf 14a
-// scan`'s guess but still identifies the common families.
-hf14a.command("enum", "Multi-tag ISO14443-A anticollision enumeration: finds every UID live in the field (no RATS), resolving bit-level collisions instead of giving up like `hf 14a scan` does with more than one tag present. Mirrors PM3's `hf 14a enum` (RRG proxmark3 PR #4124).", [], async () => {
+// count(1) flags(1) [uidlen(1) uid(uidlen) sak(1) atqa(2) atslen(1) ats(atslen)]*count
+// (app_cmd.c cmd_processor_hf14a_enum) -- atqa/atslen/ats are always present
+// in the wire reply, not just with -i/--info: without it the firmware leaves
+// them zero-filled (no RATS/extra selects run), matching chameleon_cmd.py's
+// hf14a_enum() parser and the Python CLI's HF14AEnum (-i maps to want_info).
+// A prior version of this parser assumed a shorter per-card record with no
+// atqa/ats at all, which desynced every card after the first as soon as
+// count > 1 (reading a following card's uid/sak out of the previous card's
+// own trailing atqa/atslen bytes).
+hf14a.command("enum", "Multi-tag ISO14443-A anticollision enumeration: finds every UID live in the field, resolving bit-level collisions instead of giving up like `hf 14a scan` does with more than one tag present. Mirrors PM3's `hf 14a enum` (RRG proxmark3 PR #4124).", [
+  {names:["-i","--info"], takesValue:false, dest:"info"},
+], async (args) => {
   await needReader();
-  const f = await request(CU.HF14A_ENUM, [0]);
+  const f = await request(CU.HF14A_ENUM, [args.info ? 1 : 0]);
   if(!OK_STATUSES.has(f.status)) return ["ISO14443-A Tag No Found."];
   const d = f.data;
   const count = d[0];
@@ -1319,6 +1326,10 @@ hf14a.command("enum", "Multi-tag ISO14443-A anticollision enumeration: finds eve
     const uidLen = d[off]; off += 1;
     const uid = d.slice(off, off+uidLen); off += uidLen;
     const sak = d[off]; off += 1;
+    const atqa = d.slice(off, off+2); off += 2;
+    const atsLen = d[off]; off += 1;
+    const ats = d.slice(off, off+atsLen); off += atsLen;
+    const hasAtqa = !(atqa[0] === 0 && atqa[1] === 0); // 0000 is firmware's not-captured placeholder
     let line = "  "+i+" | UID "+bhex(uid);
     if(typeof Hf14aInfo !== "undefined"){
       const note = Hf14aInfo.uidType(uid);
@@ -1326,8 +1337,9 @@ hf14a.command("enum", "Multi-tag ISO14443-A anticollision enumeration: finds eve
       if(uid.length > 4) line += " "+Hf14aInfo.manufacturer(uid[0]);
     }
     line += " | SAK "+bhex([sak]);
+    if(hasAtqa) line += " | ATQA "+bhex(atqa);
     if(typeof Hf14aInfo !== "undefined"){
-      const [types] = Hf14aInfo.detectTypes(sak, 0, false, new Uint8Array(0));
+      const [types] = Hf14aInfo.tagTypes({uid, sak, atqa: hasAtqa ? atqa : [0,0], ats}, null);
       if(types && types.length) line += " | "+types.join(", ");
     }
     lines.push(line);
