@@ -1020,6 +1020,10 @@ static uint8_t enum_select_partial(uint8_t *pTx, uint16_t tx_bits, uint8_t *pRx,
 *           convention (0 == bit 32) assumed below.
 */
 static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_ENUM_MAX_CHOICES], uint16_t n_choices, iso14a_enum_t *out) {
+    // Temporary diagnostic (2026-12-28): unconditional entry trace, to see
+    // whether a cascade-level recursion is actually being reached at all.
+    NRF_LOG_INFO("enum_walk enter L%d n_choices=%d count=%d walks=%d\n",
+                 level, n_choices, out->count, g_enum_walks);
     if (out->count >= HF14A_ENUM_MAXTAGS || g_enum_aborted) {
         return;
     }
@@ -1032,6 +1036,7 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
         return;
     }
     if (enum_reset_to_level(level, casc) == false) {
+        NRF_LOG_INFO("enum L%d: enum_reset_to_level failed\n", level);
         return;
     }
 
@@ -1043,6 +1048,7 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
     uint16_t uid_resp_bits = 0;
 
     uint8_t status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_all, sizeof(sel_all), resp, &len, U8ARR_BIT_LEN(resp));
+    NRF_LOG_INFO("enum L%d: SELECT_ALL status=%d len=%d\n", level, status, len);
 
     if (status == STATUS_HF_COLLISION) {
         uint16_t collision_answer_offset = 0;
