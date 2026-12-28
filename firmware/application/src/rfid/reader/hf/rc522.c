@@ -367,14 +367,24 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
                     NRF_LOG_INFO("Protocol error\n");
                     status = STATUS_HF_ERR_STAT;
                 }
-            } else if (pcd_err_val & 0x02) {
-                // Detecting whether there are even strange errors
-                NRF_LOG_INFO("Parity error\n");
-                status = STATUS_HF_ERR_PARITY;
-            } else if (pcd_err_val & 0x04) {        // Detect whether there are CRC errors
-                NRF_LOG_INFO("CRC error\n");
-                status = STATUS_HF_ERR_CRC;
             } else if (pcd_err_val & 0x08) {        // There is a conflict to detect the label
+                // Checked ahead of ParityErr/CRCErr (was last): a genuine
+                // bit-level collision between two tags almost always also
+                // perturbs that byte's parity (and, for CRC-trailing
+                // frames, its CRC) -- the RC522 commonly sets CollErr
+                // together with ParityErr for the exact same event, not
+                // as alternatives. The old priority order (Parity, then
+                // CRC, then Coll) meant a real collision during the
+                // anticollision SELECT_ALL/partial-select frames (hf 14a
+                // enum, not parity-disabled the way WUPA is) got reported
+                // as a hard parity error and silently dropped the whole
+                // branch, instead of reaching enum_walk's own, already-
+                // correct STATUS_HF_COLLISION handling. Confirmed on
+                // hardware: enumerating a mixed-type field (MIFARE
+                // Classic + DESFire/EMV) logged both "Parity error" and
+                // "Collision tag" for what is a single underlying
+                // phenomenon -- same mixed field, same CollErr bit, racing
+                // against ParityErr bit for which gets reported first.
                 NRF_LOG_INFO("Collision tag\n");
                 status = STATUS_HF_COLLISION;
                 // RC522 still captured whatever bits the tag(s) agreed on
@@ -395,6 +405,13 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
                         *pOutLenBit = 0;
                     }
                 }
+            } else if (pcd_err_val & 0x02) {
+                // Detecting whether there are even strange errors
+                NRF_LOG_INFO("Parity error\n");
+                status = STATUS_HF_ERR_PARITY;
+            } else if (pcd_err_val & 0x04) {        // Detect whether there are CRC errors
+                NRF_LOG_INFO("CRC error\n");
+                status = STATUS_HF_ERR_CRC;
             } else {                                // There are other unrepaired abnormalities
                 NRF_LOG_INFO("HF error: 0x%0x2\n", pcd_err_val);
                 status = STATUS_HF_ERR_STAT;
