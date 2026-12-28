@@ -1026,11 +1026,16 @@ static uint8_t enum_select_partial(uint8_t *pTx, uint16_t tx_bits, uint8_t *pRx,
 *           relying on it, in particular the exact CollReg bit-position
 *           convention (0 == bit 32) assumed below.
 */
-static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_ENUM_MAX_CHOICES], uint16_t n_choices, iso14a_enum_t *out) {
-    // Temporary diagnostic (2026-12-28): unconditional entry trace, to see
-    // whether a cascade-level recursion is actually being reached at all.
-    NRF_LOG_INFO("enum_walk enter L%d n_choices=%d count=%d walks=%d\n",
-                 level, n_choices, out->count, g_enum_walks);
+// skip_reset: true only when continuing straight into the next cascade
+// level right after this same tag's own incomplete-UID SELECT (sak & 0x04).
+// The tag is already sitting READY* for the next SELECT_ALL -- it is not
+// IDLE/HALT, so a fresh WUPA is not answered by it (14443-3 only defines a
+// WUPA response from IDLE/HALT) and reset_to_level's WUPA+reselect dance
+// gets nothing back. A sibling choice-bit fork (the two recursive calls
+// below) is a genuine restart of a different branch and still needs the
+// full reset; the top-level per-pass call also needs it, to wake tags a
+// prior pass left HALTed.
+static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_ENUM_MAX_CHOICES], uint16_t n_choices, iso14a_enum_t *out, bool skip_reset) {
     if (out->count >= HF14A_ENUM_MAXTAGS || g_enum_aborted) {
         return;
     }
@@ -1042,8 +1047,7 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
         g_enum_aborted = true;
         return;
     }
-    if (enum_reset_to_level(level, casc) == false) {
-        NRF_LOG_INFO("enum L%d: enum_reset_to_level failed\n", level);
+    if (!skip_reset && enum_reset_to_level(level, casc) == false) {
         return;
     }
 
@@ -1084,12 +1088,12 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
                     return;
                 }
                 choices[n_choices / 8] &= (uint8_t)~(1u << (n_choices % 8));
-                enum_walk(level, casc, choices, n_choices + 1, out);
+                enum_walk(level, casc, choices, n_choices + 1, out, false);
                 if (g_enum_aborted || out->count >= HF14A_ENUM_MAXTAGS) {
                     return;
                 }
                 choices[n_choices / 8] |= (uint8_t)(1u << (n_choices % 8));
-                enum_walk(level, casc, choices, n_choices + 1, out);
+                enum_walk(level, casc, choices, n_choices + 1, out, false);
                 return;
             }
 
@@ -1158,7 +1162,9 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
         // fresh (empty) choice set.
         memcpy(casc[level], uid_resp + 1, 3);
         uint8_t fresh_choices[HF14A_ENUM_MAX_CHOICES] = {0};
-        enum_walk((uint8_t)(level + 1), casc, fresh_choices, 0, out);
+        // skip_reset=true: we just selected this exact tag, it's already
+        // sitting READY* for the next cascade SELECT_ALL, no WUPA needed.
+        enum_walk((uint8_t)(level + 1), casc, fresh_choices, 0, out, true);
         return;
     }
 
@@ -1211,7 +1217,7 @@ uint8_t pcd_14a_reader_enum_tags(bool verbose, iso14a_enum_t *out) {
 
         g_enum_walks = 0;
         g_enum_aborted = false;
-        enum_walk(0, casc, choices, 0, out);
+        enum_walk(0, casc, choices, 0, out, false);
         // Temporary diagnostic (2026-12-28): pin down where a real tag's
         // resolution is getting dropped in a mixed-family field.
         NRF_LOG_INFO("enum pass %d: count=%d walks=%d aborted=%d\n",
