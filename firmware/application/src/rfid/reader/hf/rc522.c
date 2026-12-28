@@ -941,11 +941,7 @@ static bool enum_reset_to_level(uint8_t level, uint8_t casc[][3]) {
     uint16_t len = 0;
 
     // Wake everyone, including tags left HALTed by an earlier pass.
-    uint8_t wupa_status = pcd_14a_reader_atqa_request(resp, NULL, U8ARR_BIT_LEN(resp));
-    if (wupa_status != STATUS_HF_TAG_OK) {
-        // Temporary diagnostic (2026-12-28): tell apart a WUPA failure from
-        // a prior-level re-select failure in the for loop below.
-        NRF_LOG_INFO("enum_reset_to_level L%d: WUPA failed status=%d\n", level, wupa_status);
+    if (pcd_14a_reader_atqa_request(resp, NULL, U8ARR_BIT_LEN(resp)) != STATUS_HF_TAG_OK) {
         return false;
     }
 
@@ -966,9 +962,6 @@ static bool enum_reset_to_level(uint8_t level, uint8_t casc[][3]) {
         crc_14a_append(sel, 7);
         uint8_t status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel, sizeof(sel), resp, &len, U8ARR_BIT_LEN(resp));
         if (status != STATUS_HF_TAG_OK || len == 0) {
-            // Temporary diagnostic (2026-12-28): see note above.
-            NRF_LOG_INFO("enum_reset_to_level L%d: reselect l=%d failed status=%d len=%d\n",
-                         level, l, status, len);
             return false;
         }
     }
@@ -1059,7 +1052,6 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
     uint16_t uid_resp_bits = 0;
 
     uint8_t status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_all, sizeof(sel_all), resp, &len, U8ARR_BIT_LEN(resp));
-    NRF_LOG_INFO("enum L%d: SELECT_ALL status=%d len=%d\n", level, status, len);
 
     if (status == STATUS_HF_COLLISION) {
         uint16_t collision_answer_offset = 0;
@@ -1135,14 +1127,8 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
     }
 
     if ((uid_resp[0] ^ uid_resp[1] ^ uid_resp[2] ^ uid_resp[3]) != uid_resp[4]) {
-        // Temporary diagnostic (2026-12-28): pin down where a real tag's
-        // resolution is getting dropped in a mixed-family field.
-        NRF_LOG_INFO("enum L%d: BCC mismatch %02x%02x%02x%02x bcc=%02x\n",
-                     level, uid_resp[0], uid_resp[1], uid_resp[2], uid_resp[3], uid_resp[4]);
         return;  // BCC mismatch: drop this branch rather than report a bad UID
     }
-    NRF_LOG_INFO("enum L%d: candidate %02x%02x%02x%02x bcc_ok\n",
-                 level, uid_resp[0], uid_resp[1], uid_resp[2], uid_resp[3]);
 
     // SELECT the exact UID to read its SAK (same framing pcd_14a_reader_scan_once uses).
     memcpy(sel_uid + 2, uid_resp, 5);
@@ -1150,11 +1136,9 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
     crc_14a_append(sel_uid, 7);
     status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_uid, 9, resp, &len, U8ARR_BIT_LEN(resp));
     if (status != STATUS_HF_TAG_OK || len == 0) {
-        NRF_LOG_INFO("enum L%d: final select failed, status=%d len=%d\n", level, status, len);
         return;
     }
     uint8_t sak = resp[0];
-    NRF_LOG_INFO("enum L%d: SAK=%02x\n", level, sak);
 
     if (sak & 0x04) {
         // UID incomplete (cascade tag bit set): strip the 0x88 CT prefix,
@@ -1218,10 +1202,6 @@ uint8_t pcd_14a_reader_enum_tags(bool verbose, iso14a_enum_t *out) {
         g_enum_walks = 0;
         g_enum_aborted = false;
         enum_walk(0, casc, choices, 0, out, false);
-        // Temporary diagnostic (2026-12-28): pin down where a real tag's
-        // resolution is getting dropped in a mixed-family field.
-        NRF_LOG_INFO("enum pass %d: count=%d walks=%d aborted=%d\n",
-                     pass, out->count, g_enum_walks, g_enum_aborted);
 
         if (out->count >= HF14A_ENUM_MAXTAGS) {
             out->flags |= HF14A_ENUM_TRUNCATED;
