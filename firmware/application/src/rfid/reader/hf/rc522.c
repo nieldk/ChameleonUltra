@@ -59,6 +59,18 @@ const picc_14a_tag_t *pcd_14a_reader_get_uid_lock(void) {
 // change on the next transceive). Only meaningful right after a call
 // that returned STATUS_HF_COLLISION.
 static uint8_t g_last_coll_pos = 0;
+// CollReg bit 5 (CollPosNotValid), captured alongside g_last_coll_pos:
+// "Set to logic 1 if no collision is detected or the position of the
+// collision is out of the range of bits CollPos" (MFRC522 datasheet
+// Table 36). With 3+ tags answering SELECT_ALL at once, the collision
+// pattern across their UID+BCC bits is more likely to produce exactly
+// this condition than the single, clean collision bit a 2-tag field
+// usually gives -- trusting g_last_coll_pos here anyway (as this code
+// used to) reconstructs the pre-collision bits from a meaningless
+// position, corrupting every cascade/choice decision downstream for
+// that branch. The reference miguelbalboa/rfid MFRC522 driver's
+// PICC_Select() checks this same bit before trusting CollPos.
+static bool    g_last_coll_pos_valid = false;
 
 // Communication timeout
 static uint16_t g_com_timeout_ms = DEF_COM_TIMEOUT;
@@ -392,7 +404,11 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
                 // (hf 14a enum) needs those bits, so extract them here the
                 // same way the no-error branch below does, instead of
                 // discarding them.
-                g_last_coll_pos = read_register_single(CollReg) & 0x1F;
+                {
+                    uint8_t coll_reg = read_register_single(CollReg);
+                    g_last_coll_pos_valid = (coll_reg & 0x20) == 0;  // CollPosNotValid
+                    g_last_coll_pos = coll_reg & 0x1F;
+                }
                 if (Command == PCD_TRANSCEIVE) {
                     n = read_register_single(FIFOLevelReg);
                     if (n == 0) { n = 1; }
@@ -1054,6 +1070,9 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
     uint8_t status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_all, sizeof(sel_all), resp, &len, U8ARR_BIT_LEN(resp));
 
     if (status == STATUS_HF_COLLISION) {
+        if (!g_last_coll_pos_valid) {
+            return;  // CollPosNotValid: position unusable, can't safely split this branch
+        }
         uint16_t collision_answer_offset = 0;
         uint16_t choice_idx = 0;
         // CollReg's CollPos is 1-indexed (datasheet: 01h = collision in the
@@ -1115,7 +1134,20 @@ static void enum_walk(uint8_t level, uint8_t casc[][3], uint8_t choices[HF14A_EN
             if (status != STATUS_HF_COLLISION) {
                 return;  // real error (timeout/parity/CRC): give up this branch
             }
+            if (!g_last_coll_pos_valid) {
+                return;  // CollPosNotValid: position unusable, can't safely continue this branch
+            }
             coll_bit = (uint16_t)((g_last_coll_pos == 0) ? 32 : g_last_coll_pos) - 1;
+            if (coll_bit < uid_resp_bits) {
+                // No progress: the reported collision sits behind bits this
+                // branch already resolved/committed. A genuine collision
+                // response can't do this; treat it as an unreliable read
+                // (seen on real hardware with 3+ simultaneously-answering
+                // tags) rather than corrupt uid_resp by replaying from a
+                // stale offset. Mirrors miguelbalboa/rfid's PICC_Select()
+                // "no progress" guard (STATUS_INTERNAL_ERROR there).
+                return;
+            }
         }
     } else if (status == STATUS_HF_TAG_OK) {
         if (len < 40) {
