@@ -941,7 +941,11 @@ static bool enum_reset_to_level(uint8_t level, uint8_t casc[][3]) {
     uint16_t len = 0;
 
     // Wake everyone, including tags left HALTed by an earlier pass.
-    if (pcd_14a_reader_atqa_request(resp, NULL, U8ARR_BIT_LEN(resp)) != STATUS_HF_TAG_OK) {
+    uint8_t wupa_status = pcd_14a_reader_atqa_request(resp, NULL, U8ARR_BIT_LEN(resp));
+    if (wupa_status != STATUS_HF_TAG_OK) {
+        // Temporary diagnostic (2026-12-28): tell apart a WUPA failure from
+        // a prior-level re-select failure in the for loop below.
+        NRF_LOG_INFO("enum_reset_to_level L%d: WUPA failed status=%d\n", level, wupa_status);
         return false;
     }
 
@@ -962,6 +966,9 @@ static bool enum_reset_to_level(uint8_t level, uint8_t casc[][3]) {
         crc_14a_append(sel, 7);
         uint8_t status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel, sizeof(sel), resp, &len, U8ARR_BIT_LEN(resp));
         if (status != STATUS_HF_TAG_OK || len == 0) {
+            // Temporary diagnostic (2026-12-28): see note above.
+            NRF_LOG_INFO("enum_reset_to_level L%d: reselect l=%d failed status=%d len=%d\n",
+                         level, l, status, len);
             return false;
         }
     }
