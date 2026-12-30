@@ -79,7 +79,11 @@ __isr_vector:
     .long   MemoryManagement_Handler
     .long   BusFault_Handler
     .long   UsageFault_Handler
+#ifdef FW_WDT_MARKER
+    .long   FW_WDT_MARKER               /* opt in to bootloader WDT */
+#else
     .long   0                           /*Reserved */
+#endif
     .long   0                           /*Reserved */
     .long   0                           /*Reserved */
     .long   0                           /*Reserved */

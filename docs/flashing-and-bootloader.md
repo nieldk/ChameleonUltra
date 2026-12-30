@@ -281,7 +281,8 @@ application is limited to 0x27000-0xB4000 (564 KB).
 
 The bootloader can be reached whatever state the application is in:
 
-* **Hung or crashed app** - just before starting the app, the bootloader
+* **Hung or crashed app** - for an app that opts in (see below), just before
+  starting it the bootloader
   starts the watchdog (10 s, runs in sleep; the app already feeds it from its
   first instruction). If the app hangs, even before it starts its own watchdog,
   the device resets, the bootloader sees the watchdog reset and enters CDC
@@ -298,6 +299,11 @@ The bootloader can be reached whatever state the application is in:
 
 The watchdog timeout is locked once started, so it is also the app's runtime
 timeout. A watchdog reset in normal use now shows up as a DFU window instead of
-a silent restart. A fast crash loop (app resets itself immediately, no hang)
+a silent restart.
+
+Opting in: the app holds `0x46544457` in reserved vector 7 (`0x2701C`). Apps
+without it (stock or third-party firmware, older Phreakbyte builds) get no
+watchdog from the bootloader and no DFU entry on a watchdog reset. A watchdog
+left running by the previous app can still reset such an app once. A fast crash loop (app resets itself immediately, no hang)
 is not detected; hold BUTTON_2 for that.
 
