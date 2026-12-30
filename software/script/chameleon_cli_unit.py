@@ -13,6 +13,7 @@ from aid_database import lookup_iso_aid
 from canary_cmd import canary_cmd_name
 import hf14a_info
 import intertic_info
+import wdt_optin
 # re-export everything cli_core defined so command bodies resolve names
 globals().update({k: v for k, v in vars(cli_core).items() if not k.startswith('__')})
 
@@ -345,6 +346,11 @@ class HWInfo(DeviceRequiredUnit):
         except chameleon_com.CMDInvalidException:
             lines.append(f"{'bootloader':<{w}}  {not_supported}")
 
+        bl_info = HWBootloaderVersion.read_bl_info(self)
+        bl_state = wdt_optin.bootloader_has_optin(bl_info["rev"], git_version) if bl_info else None
+        lines.append(f"{'watchdog':<{w}}  bootloader opt-in {wdt_optin.word(bl_state)}, "
+                     f"app marker {wdt_optin.word(wdt_optin.app_has_marker(git_version))}")
+
         try:
             app_version = self.cmd.get_dfu_app_version()
             lines.append(f"{'application':<{w}}  {app_version}")
@@ -508,6 +514,8 @@ class HWBootloaderVersion(DeviceRequiredUnit):
                 f"Built with     {CY}GCC {info['gcc']}{C0}",
                 f"Features       {CY}{feats}{C0}",
             ]
+            state = wdt_optin.bootloader_has_optin(info["rev"], self.cmd.get_git_version())
+            lines.append(f"WDT opt-in     {CY}{wdt_optin.word(state)}{C0}")
             if info["device"] is not None:
                 lines.append(f"Device         {CY}{chameleon_dfu.DEVICE_NAMES.get(info['device'], info['device'])}{C0}")
             lines += [
