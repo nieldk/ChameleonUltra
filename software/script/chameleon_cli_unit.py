@@ -96,7 +96,7 @@ class RootDumpHelp(BaseCLIUnit):
     @staticmethod
     def dump_help(cmd_node, depth=0, dump_cmd_groups=False, dump_description=False):
         visual_col1_width = 28
-        col1_width = visual_col1_width + len(f"{CG}{C0}")
+        col1_width = visual_col1_width + len(f"")
         if cmd_node.cls:
             p = cmd_node.cls().args_parser()
             assert p is not None
@@ -243,7 +243,7 @@ class HWChipId(DeviceRequiredUnit):
 class HWAddress(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Get device address (used with Bluetooth)"
+        parser.description = "Get device address ( used with Bluetooth )"
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -261,9 +261,9 @@ class HWInfo(DeviceRequiredUnit):
         parser.add_argument('--bench', action='store_true',
                             help='Measure link throughput: bulk device->host read of the MIFARE emulator buffer, shown as KB/s. Needs a MIFARE slot active.')
         parser.add_argument('--bench-kb', type=int, default=None, metavar='N',
-                            help='Total KB to transfer for the throughput bench (default 32). Implies --bench.')
+                            help='Total KB to transfer for the throughput bench ( default 32 ). Implies --bench.')
         parser.add_argument('--bench-chunk', type=int, default=None, metavar='N',
-                            help='Bytes per response, 1-4096 (default 4096). Bigger = less per-command overhead, so the number better reflects BLE throughput. Implies --bench.')
+                            help='Bytes per response, 1-4096 ( default 4096 ). Bigger = less per-command overhead, so the number better reflects BLE throughput. Implies --bench.')
         return parser
 
     def run_throughput_bench(self, target_kb: int, chunk_bytes: int = 4096):
@@ -300,9 +300,9 @@ class HWInfo(DeviceRequiredUnit):
             return f"{baudrate:,} baud" if baudrate else None
         if transport is chameleon_com.TransportType.BLE:
             payload = getattr(link, "payload_size", None)
-            return f"{payload} bytes/packet (BLE ATT payload)" if payload else None
+            return f"{payload} bytes/packet ( BLE ATT payload )" if payload else None
         if transport is chameleon_com.TransportType.SOCKET:
-            return "TCP (network, variable)"
+            return "TCP ( network, variable )"
         return None
 
     def on_exec(self, args: argparse.Namespace):
@@ -322,7 +322,7 @@ class HWInfo(DeviceRequiredUnit):
         link_speed = self.get_link_speed()
         if link_speed:
             lines.append(f"{'link speed':<{w}}  {link_speed}")
-        lines.append(f"{'latency':<{w}}  {latency_ms:.1f} ms (round-trip)")
+        lines.append(f"{'latency':<{w}}  {latency_ms:.1f} ms ( round-trip )")
         # Callers like `hw bl`/`hw version` reuse this on_exec with an args
         # namespace that has no bench options, so read them defensively.
         bench = getattr(args, "bench", False)
@@ -333,11 +333,11 @@ class HWInfo(DeviceRequiredUnit):
                 nbytes, dt = self.run_throughput_bench(bench_kb or 32,
                                                        bench_chunk or 4096)
                 kbps = (nbytes / dt / 1024.0) if dt else 0.0
-                lines.append(f"{'throughput':<{w}}  {kbps:.1f} KB/s ({nbytes/1024:.0f} KB in {dt*1000:.0f} ms)")
+                lines.append(f"{'throughput':<{w}}  {kbps:.1f} KB/s ( {nbytes/1024:.0f} KB in {dt*1000:.0f} ms )")
             except Exception as e:
-                lines.append(f"{'throughput':<{w}}  {CY}unavailable ({e}); activate a MIFARE slot{C0}")
-        lines.append(f"{'model':<{w}}  Phreakbyte edition ({model})")
-        lines.append(f"{'firmware':<{w}}  {fw_version} ({git_version})")
+                lines.append(f"{'throughput':<{w}}  {CY}unavailable {C0}( {CY}{e}{C0} ){CY}; activate a MIFARE slot{C0}")
+        lines.append(f"{'model':<{w}}  Phreakbyte edition ( {model} )")
+        lines.append(f"{'firmware':<{w}}  {fw_version} ( {git_version} )")
 
         try:
             bl_version = self.cmd.get_bootloader_version()
@@ -356,7 +356,7 @@ class HWInfo(DeviceRequiredUnit):
 
         try:
             ble_name = self.cmd.get_ble_name()
-            ble_name_display = ble_name if ble_name else color_string((CY, "(default)"))
+            ble_name_display = ble_name if ble_name else color_string((CY, f"{C0}( {CY}default{C0} ){CY}"))
             lines.append(f"{'ble name':<{w}}  {ble_name_display}")
         except chameleon_com.CMDInvalidException:
             lines.append(f"{'ble name':<{w}}  {not_supported}")
@@ -381,7 +381,7 @@ class HWInfo(DeviceRequiredUnit):
             free, total = mem['free'], mem['total']
             used = total - free
             pct = (used / total * 100.0) if total > 0 else 0.0
-            lines.append(f"{'heap':<{w}}  {used:,}/{total:,} bytes used ({pct:.1f}%)")
+            lines.append(f"{'heap':<{w}}  {used:,}/{total:,} bytes used ( {pct:.1f}% )")
         except chameleon_com.CMDInvalidException:
             lines.append(f"{'heap':<{w}}  {not_supported}")
 
@@ -433,11 +433,11 @@ class HF14AConfig(DeviceRequiredUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Configure 14a settings (use with caution)"
+        parser.description = "Configure 14a settings ( use with caution )"
         parser.add_argument(
             "--std",
             action="store_true",
-            help="Reset default configuration (follow standard)",
+            help="Reset default configuration ( follow standard )",
         )
         parser.add_argument(
             "--bcc", type=str, choices=self.Bcc.choices(), help=self.Bcc.help()
@@ -499,10 +499,10 @@ class HWBootloaderVersion(DeviceRequiredUnit):
             return
         info = self.read_bl_info()
         if info is None:
-            lines = [f"Version        {CY}{counter}{C0} (settings counter; no info block in this bootloader)"]
+            lines = [f"Version        {CY}{counter}{C0} ( settings counter; no info block in this bootloader )"]
         else:
             feats = ", ".join(n for bit, n in self.BL_FEATURES if info["features"] & bit) or "none"
-            ver = f"{info['version']}" + (f" ({info['rev']})" if info["rev"] else "")
+            ver = f"{info['version']}" + (f" ( {info['rev']} )" if info["rev"] else "")
             lines = [
                 f"Version        {CY}{ver}{C0}",
                 f"Built with     {CY}GCC {info['gcc']}{C0}",
@@ -511,7 +511,7 @@ class HWBootloaderVersion(DeviceRequiredUnit):
             if info["device"] is not None:
                 lines.append(f"Device         {CY}{chameleon_dfu.DEVICE_NAMES.get(info['device'], info['device'])}{C0}")
             lines += [
-                f"Image          {CY}0xF3000-0xFE000 ({0xB000:,} bytes), CRC32 0x{info['crc']:08X}{C0}",
+                f"Image          {CY}0xF3000-0xFE000 {C0}( {CY}{0xB000:,} bytes{C0} ){CY}, CRC32 0x{info['crc']:08X}{C0}",
                 f"Settings ctr   {CY}{counter}{C0}",
             ]
         for line in _box("Bootloader", lines, color=CC, min_width=34):
@@ -554,7 +554,7 @@ class HWFreeMemory(DeviceRequiredUnit):
             pct   = (used / total * 100.0) if total > 0 else 0.0
             print(f" - Heap free  : {free:,} bytes")
             print(f" - Heap used  : {used:,} bytes")
-            print(f" - Heap total : {total:,} bytes  ({pct:.1f}% used)")
+            print(f" - Heap total : {total:,} bytes  ( {pct:.1f}% used )")
         except chameleon_com.CMDInvalidException:
             print(" - Free memory not supported by current firmware, please update")
 
@@ -581,7 +581,7 @@ def decode_ats(ats: bytes):
     if len(ats) < 1:
         return out
     tl = ats[0]
-    out.append(f"TL  = {tl}  (ATS length {tl} bytes)")
+    out.append(f"TL  = {tl}  ( ATS length {tl} bytes )")
     ta = tb = tc = None
     i = 1
     if len(ats) >= 2:
@@ -589,7 +589,7 @@ def decode_ats(ats: bytes):
         i = 2
         fsci = t0 & 0x0F
         fsc = _FSCI_FSC[fsci] if fsci < len(_FSCI_FSC) else 256
-        out.append(f"T0  = 0x{t0:02X}  FSCI={fsci} (FSC={fsc})  "
+        out.append(f"T0  = 0x{t0:02X}  FSCI={fsci} ( FSC={fsc} )  "
                    f"TA1:{'y' if t0 & 0x10 else 'n'} TB1:{'y' if t0 & 0x20 else 'n'} "
                    f"TC1:{'y' if t0 & 0x40 else 'n'}")
         if t0 & 0x10 and i < len(ats): ta = ats[i]; i += 1
@@ -604,7 +604,7 @@ def decode_ats(ats: bytes):
         fwi = (tb >> 4) & 0x0F
         sfgi = tb & 0x0F
         fwt = 302 * (1 << fwi)        # ~ (256*16/fc) * 2^FWI, in us
-        out.append(f"TB1 = 0x{tb:02X}  FWI={fwi} (FWT~{fwt/1000:.1f} ms)  SFGI={sfgi}")
+        out.append(f"TB1 = 0x{tb:02X}  FWI={fwi} ( FWT~{fwt/1000:.1f} ms )  SFGI={sfgi}")
     if tc is not None:
         out.append(f"TC1 = 0x{tc:02X}  CID:{'y' if tc & 0x02 else 'n'}  NAD:{'y' if tc & 0x01 else 'n'}")
     # historical bytes
@@ -696,15 +696,15 @@ class HF14AScan(ReaderRequiredUnit):
         guess when the SAK/ATS are ambiguous (e.g. SAK 0x20 covers Plus EV,
         DESFire and NTAG 4xx alike)."""
         if magic_gen == "gen1a":
-            print(f"  # {CY}Recommended:{C0} hf mf cview (read via backdoor, no keys needed), "
-                  f"or hf mf cload -f <dump.bin> (write)")
+            print(f"  # {CY}Recommended:{C0} hf mf cview ( read via backdoor, no keys needed ), "
+                  f"or hf mf cload -f <dump.bin> ( write )")
             return
         if magic_gen == "gen3":
             print(f"  # {CY}Recommended:{C0} hf mf gen3uid / gen3blk")
             return
         if magic_gen == "gen4":
             print(f"  # {CY}Recommended:{C0} hf mf ggetblk / gconfig "
-                  f"(default pwd 00000000 unless set otherwise)")
+                  f"( default pwd 00000000 unless set otherwise )")
             return
         if prng_type is not None:
             print(f"  # {CY}Recommended:{C0} hf mf autopwn")
@@ -778,10 +778,10 @@ class HF14AScan(ReaderRequiredUnit):
         atqa_bytes = data_tag.get("atqa")
         if atqa_bytes:
             atqa_le = int.from_bytes(atqa_bytes, byteorder="little")
-            lines.append(f"ATQA  {atqa_bytes.hex().upper()} (0x{atqa_le:04x})")
+            lines.append(f"ATQA  {atqa_bytes.hex().upper()} ( 0x{atqa_le:04x} )")
         else:
             # not available from `hf 14a enum` -- see _types()
-            lines.append("ATQA  n/a (multi-tag enum)")
+            lines.append("ATQA  n/a ( multi-tag enum )")
         lines.append(f"SAK   {data_tag['sak'].hex().upper()}")
         if len(uid) > 4:
             lines.append(f"Mfr   {CY}{hf14a_info.manufacturer(uid[0])}{C0}")
@@ -902,14 +902,14 @@ class HF14AEnum(HF14AScan):
             "Multi-tag ISO14443-A anticollision enumeration: finds every UID "
             "live in the field, resolving bit-level collisions instead of "
             "giving up like `hf 14a scan` does with more than one tag "
-            "present. Mirrors PM3's `hf 14a enum` (RRG proxmark3 PR #4124)."
+            "present. Mirrors PM3's `hf 14a enum` ( RRG proxmark3 PR #4124 )."
         )
         parser.add_argument("-i", "--info", action="store_true",
-                             help="for each tag found: HALT it alone (every other tag is "
-                                  "left in a state that can't answer WUPA), WUPA to read "
+                             help="for each tag found: HALT it alone ( every other tag is "
+                                  "left in a state that can't answer WUPA ), WUPA to read "
                                   "its own unambiguous ATQA, then re-select it and RATS it "
-                                  "if ISO14443-4, and print full per-tag info (type, ATS "
-                                  "decode) like `hf 14a info` -- reuses that same decode, "
+                                  "if ISO14443-4, and print full per-tag info ( type, ATS "
+                                  "decode ) like `hf 14a info` -- reuses that same decode, "
                                   "it isn't reimplemented here.")
         return parser
 
@@ -974,7 +974,7 @@ class HF14AEnum(HF14AScan):
                     line += f" | {CY}{', '.join(types)}{C0}"
                 print(line)
         if flags & 0x02:
-            print(f"{CR}Warning: UID set never converged (possible randomized-UID or unstable tag){C0}")
+            print(f"{CR}Warning: UID set never converged {C0}( {CR}possible randomized-UID or unstable tag{C0} )")
         if flags & 0x01:
             print(f"{CR}Warning: truncated, more tags may be present{C0}")
 
@@ -983,7 +983,7 @@ class HF14AEnum(HF14AScan):
 class HFSearch(HF14AScan):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Search for a supported HF tag and identify it (PM3-style full identify): ISO14443-A, then ISO14443-B and ST25TB"
+        parser.description = "Search for a supported HF tag and identify it ( PM3-style full identify ): ISO14443-A, then ISO14443-B and ST25TB"
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -1016,7 +1016,7 @@ def _decode_atqb(atqb, attrib=None):
     lines.append(f"Max frame  {max_frame} bytes  ISO14443-4: {'yes' if iso14443_4 else 'no'}")
     fwi = (fo >> 4) & 0x0F
     fwt = 302 * (1 << fwi)  # ~ (256*16/fc) * 2^FWI, in us
-    lines.append(f"FWI  {fwi} (FWT~{fwt/1000:.1f} ms)")
+    lines.append(f"FWI  {fwi} ( FWT~{fwt/1000:.1f} ms )")
     lines.append(f"App.Data coding  {'standard' if fo & 0x04 else 'proprietary'}")
     lines.append(f"NAD  {'supported' if fo & 0x02 else 'not supported'}"
                  f"   CID  {'supported' if fo & 0x01 else 'not supported'}")
@@ -1024,7 +1024,7 @@ def _decode_atqb(atqb, attrib=None):
         mbli = (attrib >> 4) & 0x0F
         mbl = f"{max_frame * (1 << (mbli - 1))} bytes" if mbli and isinstance(max_frame, int) \
             else "chained frames not supported"
-        lines.append(f"ATTRIB  MBLI {mbli} ({mbl})   CID {attrib & 0x0F}")
+        lines.append(f"ATTRIB  MBLI {mbli} ( {mbl} )   CID {attrib & 0x0F}")
     elif iso14443_4:
         lines.append("ATTRIB  no answer")
     return lines
@@ -1038,7 +1038,7 @@ def _st25tb_image_from_scan(resp):
     if not resp["known"] or len(resp["blocks"]) != 17:
         raise ArgsParserError(
             "Incomplete scan: need a known product and all 17 blocks "
-            f"(got known={resp['known']}, {len(resp['blocks'])}/17 blocks)"
+            f"( got known={resp['known']}, {len(resp['blocks'])}/17 blocks )"
         )
     image = bytearray(77)
     image[0:8] = resp["uid"][::-1]
@@ -1085,7 +1085,7 @@ def _st25tb_image_from_dump_text(text):
     if sys_block is None:
         missing.append("Block Sys")
     if len(blocks) != 16:
-        missing.append(f"blocks (found {len(blocks)}/16)")
+        missing.append(f"blocks ( found {len(blocks)}/16 )")
     if missing:
         raise ArgsParserError(f"Dump text incomplete, missing: {', '.join(missing)}")
     image = bytearray(77)
@@ -1102,8 +1102,8 @@ class HF14BScan(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Scan for an ISO14443-B tag (ATQB), then an ST25TB tag (UID and "
-            "block dump of known products). Read-only."
+            "Scan for an ISO14443-B tag ( ATQB ), then an ST25TB tag ( UID and "
+            "block dump of known products ). Read-only."
         )
         return parser
 
@@ -1116,13 +1116,13 @@ class HF14B4Apdu(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "ISO14443-4 (T=CL) reader mode over the software-BPSK Type-B "
-            "PHY: select (REQB/WUPB -> ATQB -> ATTRIB), then send each APDU "
+            "ISO14443-4 ( T=CL ) reader mode over the software-BPSK Type-B "
+            "PHY: select ( REQB/WUPB -> ATQB -> ATTRIB ), then send each APDU "
             "over that one session in a single firmware call. No BAC key "
             "derivation or secure messaging -- raw APDU in, raw response "
-            "out (e.g. SELECT, GET CHALLENGE against an ePassport). A "
-            "single APDU is capped at the firmware's negotiated FSD (no "
-            "outgoing chaining yet) -- fine for SELECT/GET CHALLENGE, not "
+            "out ( e.g. SELECT, GET CHALLENGE against an ePassport ). A "
+            "single APDU is capped at the firmware's negotiated FSD ( no "
+            "outgoing chaining yet ) -- fine for SELECT/GET CHALLENGE, not "
             "yet for a long MUTUAL AUTHENTICATE command."
         )
         parser.add_argument("apdu", nargs='+',
@@ -1137,7 +1137,7 @@ class HF14B4Apdu(ReaderRequiredUnit):
             return
         resp = self.cmd.hf14b_4_reader_apdu(apdus)
         if resp is None:
-            print("ISO14443-4 Type B tag not found (or not ISO14443-4)")
+            print("ISO14443-4 Type B tag not found ( or not ISO14443-4 )")
             return
         print(f"ATQB      {resp['atqb'].hex().upper()}")
         for i, r in enumerate(resp['responses']):
@@ -1221,7 +1221,7 @@ def _print_cts(resp):
     name = _CTS_PRODUCT.get(pc, f"CTS (unknown 0x{pc:02X})")
     lines = [
         f"UID    {resp['uid'].hex().upper()}",
-        f"Type   {name}  (product 0x{pc:02X}, fab 0x{resp['fc']:02X})",
+        f"Type   {name}  ( product 0x{pc:02X}, fab 0x{resp['fc']:02X} )",
         f"Blocks {len(resp['blocks'])}/{resp['block_count']} read",
         "",
     ]
@@ -1236,7 +1236,7 @@ class HF14BCtDump(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Read an ASK CTS / C-ticket (ST CTS256B / CTS512B): product/fab "
+            "Read an ASK CTS / C-ticket ( ST CTS256B / CTS512B ): product/fab "
             "code, UID and a full block dump. Read-only. Rides the same 14B "
             "physical layer as 'hf 14b scan'. Needs a real CTS card -- the "
             "SOF-less reply decode is not yet validated on hardware."
@@ -1259,11 +1259,11 @@ class HF14BELoad(SlotIndexArgsAndGoUnit, ReaderRequiredUnit):
             "Load an ST25TB dump into a slot for emulation. Sets the slot's HF "
             "tag type to ST25TB512_AT, enables HF sensing, and loads the data. "
             "By default re-scans the card in the field now; use -f to load a "
-            "saved dump (the text 'hf 14b scan' printed) instead, no card needed. "
+            "saved dump ( the text 'hf 14b scan' printed ) instead, no card needed. "
             "Real ChameleonUltra hardware only: the field-presence poll toggles "
             "the antenna switch continuously while armed, which is silent on the "
             "Ultra's MOSFET switch but will audibly and mechanically hammer a "
-            "relay-switched board (e.g. the RRG devkit)."
+            "relay-switched board ( e.g. the RRG devkit )."
         )
         self.add_slot_args(parser)
         parser.add_argument("-f", "--file", type=argparse.FileType("r"), default=None,
@@ -1460,9 +1460,9 @@ def _t55_hex4(s: str, name: str) -> bytes:
     try:
         b = bytes.fromhex(s)
     except ValueError:
-        raise ArgsParserError(f"{name} must be 8 hex digits (4 bytes)")
+        raise ArgsParserError(f"{name} must be 8 hex digits ( 4 bytes )")
     if len(b) != 4:
-        raise ArgsParserError(f"{name} must be 8 hex digits (4 bytes)")
+        raise ArgsParserError(f"{name} must be 8 hex digits ( 4 bytes )")
     return b
 
 
@@ -1573,9 +1573,9 @@ def _t55_stream_block(bits):
 # (RfidResearchGroup/proxmark3 client/src/cmdlft55xx.c). Verified against known
 # configs 0x000880E0 (Manchester RF/32, maxblock 7) and 0x00148040 (em410x:
 # Manchester RF/64, maxblock 2).
-_T55_MOD = {0: "DIRECT (ASK/NRZ)", 1: "PSK1", 2: "PSK2", 3: "PSK3",
+_T55_MOD = {0: "DIRECT ( ASK/NRZ )", 1: "PSK1", 2: "PSK2", 3: "PSK3",
             4: "FSK1", 5: "FSK2", 6: "FSK1a", 7: "FSK2a",
-            8: "Manchester", 16: "Biphase", 24: "Biphase-a (CDP)"}
+            8: "Manchester", 16: "Biphase", 24: "Biphase-a ( CDP )"}
 _T55_BITRATE = [8, 16, 32, 40, 50, 64, 100, 128]  # 3-bit non-extended dbr index
 
 # Detected config from `lf t55xx detect`, used as the default RF for `read`.
@@ -1734,7 +1734,7 @@ class HWSlotList(DeviceRequiredUnit):
             type=int,
             choices=[x.value for x in SlotNumber],
             metavar="<1-8>",
-            help="Show only this slot (default: all)",
+            help="Show only this slot ( default: all )",
         )
         parser.add_argument(
             "--short",
@@ -1794,7 +1794,7 @@ class HWSlotList(DeviceRequiredUnit):
                 continue
             fwslot = SlotNumber.to_fw(slot)
             is_active = slot == selected
-            status = f"({color_string((CG, 'active'))})" if is_active else ""
+            status = f"( {color_string((CG, 'active'))} )" if is_active else ""
             try:
                 hf_tag_type = TagSpecificType(slotinfo[fwslot]["hf"])
             except ValueError:
@@ -1815,13 +1815,13 @@ class HWSlotList(DeviceRequiredUnit):
             # HF
             field_length = maxnamelength + slotnames[fwslot]["hf"]["metalen"] + 1
             hf_status = (
-                f"({color_string((CR, 'disabled'))})"
+                f"( {color_string((CR, 'disabled'))} )"
                 if not enabled[fwslot]["hf"]
                 else ""
             )
             hf_name_str = f'{slotnames[fwslot]["hf"]["name"]:{field_length}}'
             if hf_unknown is not None:
-                hf_type_str = color_string((CR, f"Unknown ({hf_unknown})"))
+                hf_type_str = color_string((CR, f"Unknown {C0}( {CR}{hf_unknown}{C0} ){CR}"))
             elif hf_tag_type != TagSpecificType.UNDEFINED:
                 color = CY if enabled[fwslot]["hf"] else C0
                 hf_type_str = color_string((color, hf_tag_type))
@@ -1843,7 +1843,7 @@ class HWSlotList(DeviceRequiredUnit):
                 atqa = anti_coll_data["atqa"]
                 sak = anti_coll_data["sak"]
                 ats = anti_coll_data["ats"]
-                atqa_hex_le = f"(0x{int.from_bytes(atqa, byteorder='little'):04x})"
+                atqa_hex_le = f"( 0x{int.from_bytes(atqa, byteorder='little'):04x} )"
                 lines.append(f'    {"UID:":36}{color_string((CY, uid.hex().upper()))}')
                 lines.append(
                     f'    {"ATQA:":36}{color_string((CY, f"{atqa.hex().upper()} {atqa_hex_le}"))}'
@@ -1968,7 +1968,7 @@ class HWSlotList(DeviceRequiredUnit):
                             cvc1 = decoded.get('CVC1_guess')
                             if pvki or pvv or cvc1:
                                 guess_note = color_string(
-                                    (C0, " (common layout, not guaranteed)")
+                                    (C0, " ( common layout, not guaranteed )")
                                 )
                                 if pvki:
                                     lines.append(
@@ -2129,13 +2129,13 @@ class HWSlotList(DeviceRequiredUnit):
                 # LF
                 field_length = maxnamelength + slotnames[fwslot]["lf"]["metalen"] + 1
                 lf_status = (
-                    f"({color_string((CR, 'disabled'))})"
+                    f"( {color_string((CR, 'disabled'))} )"
                     if not enabled[fwslot]["lf"]
                     else ""
                 )
                 lf_name_str = f'{slotnames[fwslot]["lf"]["name"]:{field_length}}'
                 if lf_unknown is not None:
-                    lf_type_str = color_string((CR, f"Unknown ({lf_unknown})"))
+                    lf_type_str = color_string((CR, f"Unknown {C0}( {CR}{lf_unknown}{C0} ){CR}"))
                 elif lf_tag_type != TagSpecificType.UNDEFINED:
                     color = CY if enabled[fwslot]["lf"] else C0
                     lf_type_str = color_string((color, lf_tag_type))
@@ -2179,7 +2179,7 @@ class HWSlotList(DeviceRequiredUnit):
                         lines.append(f"    {'Data:':36}{color_string((CY, pdx.hex().upper()))}")
                         lines.append(f"    {'FC:':36}{color_string((CG, fc))}")
                         lines.append(f"    {'Card:':36}{color_string((CG, cn))}")
-                        lines.append(f"    {'CRC:':36}{color_string((CG, crc))} ({paradox_crc_status(pdx)})")
+                        lines.append(f"    {'CRC:':36}{color_string((CG, crc))} ( {paradox_crc_status(pdx)} )")
                     if lf_tag_type == TagSpecificType.Viking:
                         id = self.cmd.viking_get_emu_id()
                         lines.append(f"    {'ID:':36}{color_string((CY, id.hex().upper()))}")
@@ -2203,7 +2203,7 @@ class HWSlotList(DeviceRequiredUnit):
                     if lf_tag_type == TagSpecificType.IDTECK:
                         frame = self.cmd.idteck_get_emu_id()
                         info = _idteck_frame_info(frame)
-                        card_id_str = f"{info['card_id']} (0x{info['card_id']:06X})"
+                        card_id_str = f"{info['card_id']} ( 0x{info['card_id']:06X} )"
                         lines.append(f"    {'Frame:':36}{color_string((CY, frame.hex().upper()))}")
                         lines.append(f"    {'Card ID:':36}{color_string((CG, card_id_str))}")
                     if lf_tag_type == TagSpecificType.Indala:
@@ -2217,7 +2217,7 @@ class HWSlotList(DeviceRequiredUnit):
                         lines.append(f"    {'UID:':36}{color_string((CY, bytes(pages[0]).hex().upper()))}")
                         lines.append(f"    {'Password:':36}{color_string((CY, bytes(pages[1]).hex().upper()))}")
 
-            title = f"Slot {slot}" + ("  (active)" if is_active else "")
+            title = f"Slot {slot}" + ("  ( active )" if is_active else "")
             box_color = CG if is_active else CC
             for line in _box(title, lines, color=box_color, min_width=40):
                 print(line)
@@ -2242,7 +2242,7 @@ class HWSlotPrng(SlotIndexArgsAndGoUnit):
         parser.description = (
             "Get or set the PRNG type for the MF1 emulator of a slot. "
             "PRNG controls the nonce used during MIFARE Classic authentication: "
-            "0=Static (fixed), 1=Weak (LFSR/predictable), 2=Hard (unpredictable). "
+            "0=Static ( fixed ), 1=Weak ( LFSR/predictable ), 2=Hard ( unpredictable ). "
             "Omit --type to read the current setting."
         )
         self.add_slot_args(parser)
@@ -2263,13 +2263,13 @@ class HWSlotPrng(SlotIndexArgsAndGoUnit):
             resp = self.cmd.mf1_get_prng_type()
             try:
                 prng_type = MifareClassicPrngType(resp.parsed)
-                print(f" - Slot {self.slot_num} PRNG type: {color_string((CY, str(prng_type)))} ({resp.parsed})")
+                print(f" - Slot {self.slot_num} PRNG type: {color_string((CY, str(prng_type)))} ( {resp.parsed} )")
             except ValueError:
                 print(f" - Slot {self.slot_num} PRNG type: {color_string((CR, f'unknown ({resp.parsed})'))} ")
         else:
             self.cmd.mf1_set_prng_type(args.type)
             prng_type = MifareClassicPrngType(args.type)
-            print(f" - Slot {self.slot_num} PRNG type set to: {color_string((CG, str(prng_type)))} ({args.type})")
+            print(f" - Slot {self.slot_num} PRNG type set to: {color_string((CG, str(prng_type)))} ( {args.type} )")
 
 
 @hw_slot.command("change")
@@ -2493,21 +2493,21 @@ class HWFlash(BaseCLIUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Flash a DFU firmware package (.zip) over Secure DFU, or an application "
-            ".hex/.bin directly (unsigned raw write, CRC32 only, serial DFU port). "
+            "Flash a DFU firmware package ( .zip ) over Secure DFU, or an application "
+            ".hex/.bin directly ( unsigned raw write, CRC32 only, serial DFU port ). "
             "Enters bootloader mode automatically, then uploads with no external "
-            "tools required (no nrfutil)."
+            "tools required ( no nrfutil )."
         )
         parser.add_argument("file", type=str,
                             help="DFU package .zip, or application .hex/.bin")
         parser.add_argument("--no-enter", action="store_true",
                             help="Skip enter-bootloader; device is already in DFU mode")
         parser.add_argument("-p", "--port", type=str, default=None,
-                            help="Override the upload transport (default: the same transport the "
-                                 "client is connected on). A serial port path, or "
-                                 "'ble' / 'ble:AA:BB:CC:DD:EE:FF' to force BLE DFU (needs bleak)")
+                            help="Override the upload transport ( default: the same transport the "
+                                 "client is connected on ). A serial port path, or "
+                                 "'ble' / 'ble:AA:BB:CC:DD:EE:FF' to force BLE DFU ( needs bleak )")
         parser.add_argument("--wait", type=float, default=30.0,
-                            help="Seconds to wait for the DFU device to appear (default: 30)")
+                            help="Seconds to wait for the DFU device to appear ( default: 30 )")
         parser.add_argument("--force", action="store_true",
                             help="Flash an image that is not a Phreakbyte or RRG image for this "
                                  "device. Vector table and CRC are still checked")
@@ -2556,7 +2556,7 @@ class HWFlash(BaseCLIUnit):
                     print(color_string((CR, f"Refusing to flash {kind}: {e}")))
                     print("Use --force to flash it anyway.")
                     return
-                print(color_string((CY, f"--force: flashing {kind} anyway ({e})")))
+                print(color_string((CY, f"--force: flashing {kind} anyway {C0}( {CY}{e}{C0} ){CY}")))
 
         # Pick the upload transport. An explicit --port overrides; otherwise
         # inherit whatever the client is already connected on (USB serial or
@@ -2587,7 +2587,7 @@ class HWFlash(BaseCLIUnit):
             already_dfu = (not use_ble) and chameleon_dfu.find_dfu_port() is not None
             if not already_dfu:
                 if not self.device_com.isOpen():
-                    print("Please connect to chameleon device first (use 'hw connect'), "
+                    print("Please connect to chameleon device first ( use 'hw connect' ), "
                           "or pass --no-enter if it is already in DFU mode.")
                     return
                 print("Application restarting into DFU mode...")
@@ -2602,7 +2602,7 @@ class HWFlash(BaseCLIUnit):
         # Build the upload transport.
         try:
             if use_ble:
-                print("Scanning for DFU device (BLE, service 0xFE59)...")
+                print("Scanning for DFU device ( BLE, service 0xFE59 )...")
                 transport = chameleon_dfu.ble_transport(address=ble_address,
                                                         scan_timeout=args.wait)
                 where = f"BLE {ble_address}" if ble_address else "BLE"
@@ -2612,7 +2612,7 @@ class HWFlash(BaseCLIUnit):
                     print("Waiting for DFU device...")
                     port = chameleon_dfu.wait_for_dfu_port(timeout=args.wait)
                     if port is None:
-                        print(color_string((CR, "DFU device (1915:521f) not found. "
+                        print(color_string((CR, f"DFU device {C0}( {CR}1915:521f{C0} ){CR} not found. "
                                                 "Put the device in DFU mode and retry.")))
                         return
                     # No wait_for_uf2_drive() here: on a plain automatic entry
@@ -2627,7 +2627,7 @@ class HWFlash(BaseCLIUnit):
             return
 
         kinds = "raw application" if raw else ", ".join(i["type"] for i in images)
-        print(f"Flashing {os.path.basename(args.file)} ({kinds}) via {where}")
+        print(f"Flashing {os.path.basename(args.file)} ( {kinds} ) via {where}")
 
         def progress(pct):
             print(f"\r - Uploading: {pct:3d}%", end="", flush=True)
@@ -2652,14 +2652,14 @@ class HWFlash(BaseCLIUnit):
             # without the half-upload scare in between.
             if raw and not use_ble and serial_port is None and "serial port lost" in str(e):
                 print()
-                msg = f"DFU port reset after enumeration ({e}), restarting the upload (normal)."
+                msg = f"DFU port reset after enumeration ( {e} ), restarting the upload ( normal )."
                 if sys.platform.startswith("linux"):
                     msg += " See docs/flashing-and-bootloader.md."
                 print(color_string((CY, msg)))
                 transport.close()
                 retry_port = chameleon_dfu.wait_for_dfu_port(timeout=args.wait)
                 if retry_port is None:
-                    print(color_string((CR, "DFU device (1915:521f) not found on retry.")))
+                    print(color_string((CR, f"DFU device {C0}( {CR}1915:521f{C0} ){CR} not found on retry.")))
                     return
                 # Old UF2 bootloader only; others never show a drive.
                 chameleon_dfu.wait_for_uf2_drive(timeout=min(args.wait, 3.0))
@@ -2712,13 +2712,13 @@ class HWSettingsAnimation(DeviceRequiredUnit):
 class HWSettingsSleepTimeout(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Get or set the wake timeout after a button press (5-60 seconds)"
+        parser.description = "Get or set the wake timeout after a button press ( 5-60 seconds )"
         parser.add_argument(
             "-s",
             "--seconds",
             type=int,
             required=False,
-            help="Wake timeout in seconds (5-60)",
+            help="Wake timeout in seconds ( 5-60 )",
             metavar="SECONDS",
         )
         return parser
@@ -2825,7 +2825,7 @@ class HWFlasher(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Reboot into the UF2 flasher drive (CHAMFLASH): copy an application or "
+            "Reboot into the UF2 flasher drive ( CHAMFLASH ): copy an application or "
             "bootloader .uf2 onto it. Clears the debug log."
         )
         return parser
@@ -2917,13 +2917,13 @@ class HWButtonSettingsGet(DeviceRequiredUnit):
         button_group.add_argument("-b", "-B", action="store_true", help="Button B")
         duration_group = parser.add_mutually_exclusive_group()
         duration_group.add_argument(
-            "-s", "--short", action="store_true", help="Short-press (default)"
+            "-s", "--short", action="store_true", help="Short-press ( default )"
         )
         duration_group.add_argument(
             "-l", "--long", action="store_true", help="Long-press"
         )
         function_names = [f.name for f in list(ButtonPressFunction)]
-        function_descs = [f"{f.name} ({f})" for f in list(ButtonPressFunction)]
+        function_descs = [f"{f.name} ( {f} )" for f in list(ButtonPressFunction)]
         help_str = "Function: " + ", ".join(function_descs)
         parser.add_argument(
             "-f",
@@ -3062,15 +3062,15 @@ class HWSettingsBLEName(DeviceRequiredUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Get or set the BLE advertised name (max 20 chars). Pass an empty string to reset to the firmware default."
+        parser.description = "Get or set the BLE advertised name ( max 20 chars ). Pass an empty string to reset to the firmware default."
         parser.add_argument(
-            "-n", "--name", required=False, help="BLE advertised name for your device (max 20 chars), or \"\" to reset to default"
+            "-n", "--name", required=False, help="BLE advertised name for your device ( max 20 chars ), or \"\" to reset to default"
         )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         current = self.cmd.get_ble_name()
-        current_display = current if current else color_string((CY, "(default)"))
+        current_display = current if current else color_string((CY, f"{C0}( {CY}default{C0} ){CY}"))
         print(f" - The current BLE name of the device: {color_string((CG, current_display))}")
 
         if args.name is not None:
@@ -3080,7 +3080,7 @@ class HWSettingsBLEName(DeviceRequiredUnit):
                 )
                 return
             self.cmd.set_ble_name(args.name)
-            new_display = args.name if args.name else color_string((CY, "(default)"))
+            new_display = args.name if args.name else color_string((CY, f"{C0}( {CY}default{C0} ){CY}"))
             print(
                 f" - Successfully set BLE name to: {color_string((CG, new_display))}"
             )
@@ -3143,7 +3143,7 @@ class HWRaw(DeviceRequiredUnit):
             command = Command(response.cmd)
             print(f"   Command: {response.cmd} {command.name}")
         except ValueError:
-            print(f"   Command: {response.cmd} (unknown)")
+            print(f"   Command: {response.cmd} ( unknown )")
 
         status_string = f"   Status:  {response.status:#02x}"
         try:
@@ -3154,9 +3154,9 @@ class HWRaw(DeviceRequiredUnit):
             pass
         print(status_string)
         if response.data:
-            print(f"   Data (HEX): {response.data.hex()}")
+            print(f"   Data ( HEX ): {response.data.hex()}")
         else:
-            print(f"   Data (HEX): (none)")
+            print(f"   Data ( HEX ): ( none )")
 
 
 @hf_14a.command("raw")
@@ -3297,7 +3297,7 @@ class HF14ASniff(BaseCLIUnit):
         )
         parser.add_argument(
             '--timeout', type=int, default=5000, metavar='MS',
-            help='Listen duration in milliseconds (default: 5000, max: 30000, firmware blocks for full duration)'
+            help='Listen duration in milliseconds ( default: 5000, max: 30000, firmware blocks for full duration )'
         )
         parser.add_argument(
             '--tap', action='store_true',
@@ -3392,16 +3392,16 @@ class HF14ASniff(BaseCLIUnit):
             with open(args.trace, 'wb') as f:
                 f.write(blob)
             print(f" Saved Proxmark3 trace: {CG}{args.trace}{C0} "
-                  f"({len(blob)} bytes, {len(frames)} frame(s))")
+                  f"( {len(blob)} bytes, {len(frames)} frame(s) )")
         rx_count = sum(1 for _, _, tx, _ in frames if not tx)
         tx_count = sum(1 for _, _, tx, _ in frames if tx)
 
         if tx_count > 0:
             print(f" Captured : {CG}{len(frames)}{C0} frame(s)  "
-                  f"({CY}{rx_count}{C0} reader→card  {CG}{tx_count}{C0} card→reader)")
+                  f"( {CY}{rx_count}{C0} reader→card  {CG}{tx_count}{C0} card→reader )")
         else:
             print(f" Captured : {CG}{len(frames)}{C0} frame(s)  "
-                  f"{CY}(reader→card only — reflash for both directions){C0}")
+                  f"( {CY}reader→card only — reflash for both directions{C0} )")
         print()
         print(f"  {'#':>3}  {'dir':<3}  {'bits':>4}  {'hex data':<42}  decoded")
         print(f"  {'---':>3}  {'---':<3}  {'----':>4}  {'-'*42}  {'-'*35}")
@@ -3435,7 +3435,7 @@ class HF14ASniff(BaseCLIUnit):
                 auth_nt_slot = n + 1     # NT must be the very next frame, nothing later
                 expect_nr_ar = False
                 nt_clean = None
-                decoded_ctx = f"MIFARE Classic AUTH Key{last_auth_keytype} block=0x{last_auth_block:02X} ({last_auth_block})"
+                decoded_ctx = f"MIFARE Classic AUTH Key{last_auth_keytype} block=0x{last_auth_block:02X} ( {last_auth_block} )"
                 col_ctx = CG
 
             # Card -> reader: NT — ONLY the frame immediately after AUTH. A clean
@@ -3444,10 +3444,10 @@ class HF14ASniff(BaseCLIUnit):
             elif is_tx and n == auth_nt_slot:
                 if szBits == 32 and len(data) == 4:
                     nt_clean = data.hex()
-                    decoded_ctx = f"AUTH: NT (card nonce) = {nt_clean}"
+                    decoded_ctx = f"AUTH: NT ( card nonce ) = {nt_clean}"
                     col_ctx = CG
                 else:
-                    decoded_ctx = f"AUTH: NT (card nonce) GARBLED — {szBits}b, need clean 32b"
+                    decoded_ctx = f"AUTH: NT ( card nonce ) GARBLED — {szBits}b, need clean 32b"
                     col_ctx = CR
                 expect_nr_ar = True
 
@@ -3455,7 +3455,7 @@ class HF14ASniff(BaseCLIUnit):
             elif (not is_tx) and expect_nr_ar and szBits == 64 and len(data) == 8:
                 nr = data[:4].hex()
                 ar = data[4:].hex()
-                note = "" if nt_clean else "  (NT garbled -> not crackable)"
+                note = "" if nt_clean else "  ( NT garbled -> not crackable )"
                 decoded_ctx = f"AUTH: NR||AR (enc)  NR={nr}  AR={ar}{note}"
                 col_ctx = CG if nt_clean else CY
                 expect_nr_ar = False
@@ -3466,11 +3466,11 @@ class HF14ASniff(BaseCLIUnit):
             elif is_tx and n == at_slot:
                 if szBits == 32 and len(data) == 4:
                     at_hex = data.hex()
-                    ready = " -> mfkey64-ready" if nt_clean else " (but NT garbled)"
-                    decoded_ctx = f"AUTH: AT (enc card response) = {at_hex}{ready}"
+                    ready = " -> mfkey64-ready" if nt_clean else " ( but NT garbled )"
+                    decoded_ctx = f"AUTH: AT ( enc card response ) = {at_hex}{ready}"
                     col_ctx = CG if nt_clean else CY
                 else:
-                    decoded_ctx = f"AUTH: AT (enc card response) GARBLED — {szBits}b, need clean 32b"
+                    decoded_ctx = f"AUTH: AT ( enc card response ) GARBLED — {szBits}b, need clean 32b"
                     col_ctx = CR
 
             # Generic decoder -- direction- and context-gated
@@ -3512,15 +3512,15 @@ class HF14AAuthTrace(ReaderRequiredUnit):
             help="Target block number"
         )
         keytype_group = parser.add_mutually_exclusive_group()
-        keytype_group.add_argument("-a", "-A", action="store_true", help="Use Key A (default)")
+        keytype_group.add_argument("-a", "-A", action="store_true", help="Use Key A ( default )")
         keytype_group.add_argument("-b", "-B", action="store_true", help="Use Key B")
         parser.add_argument(
             "-k", "--key", type=str, required=True, metavar="<hex>",
-            help="6-byte sector key (12 hex chars)"
+            help="6-byte sector key ( 12 hex chars )"
         )
         parser.add_argument(
             "-t", "--timeout", type=int, default=5000, metavar="<ms>",
-            help="Tag-presence polling timeout in ms (1-30000, default 5000)"
+            help="Tag-presence polling timeout in ms ( 1-30000, default 5000 )"
         )
         parser.add_argument(
             "-@", dest="continuous", action="store_true",
@@ -3586,7 +3586,7 @@ examples:
 
         print(f" Running auth trace: block={block} keyType={'B' if args.b else 'A'} key={key_hex.upper()}")
         print(f" Waiting up to {timeout_ms} ms for a MIFARE Classic card... "
-              f"({CY}place CU on a card now{C0})")
+              f"( {CY}place CU on a card now{C0} )")
         print()
 
         try:
@@ -3608,7 +3608,7 @@ examples:
             return
 
         if not resp.data:
-            print(f"{CR} No frames returned (status={Status(resp.status).name}){C0}")
+            print(f"{CR} No frames returned {C0}( {CR}status={Status(resp.status).name}{C0} )")
             return
 
         # Parse packed frame buffer — same format as hf 14a sniff.
@@ -3646,7 +3646,7 @@ examples:
             Status.HF_ERR_STAT:  f"{CR}no NT received{C0}",
         }.get(Status(resp.status), f"{CY}status={Status(resp.status).name}{C0}")
         print(f" Captured : {CG}{len(frames)}{C0} frame(s)  "
-              f"({CY}{rx_count}{C0} reader→card  {CG}{tx_count}{C0} card→reader)  "
+              f"( {CY}{rx_count}{C0} reader→card  {CG}{tx_count}{C0} card→reader )  "
               f"{status_label}")
         print()
         print(f"  {'#':>3}  {'dir':<3}  {'bits':>4}  {'hex data':<42}  decoded")
@@ -3684,14 +3684,14 @@ examples:
                 last_auth_keytype = 'A' if data[0] == 0x60 else 'B'
                 last_auth_block = data[1]
                 auth_state = 'cmd_seen'
-                decoded_ctx = f"AUTH Key{last_auth_keytype} block=0x{last_auth_block:02X} ({last_auth_block}) +CRC"
+                decoded_ctx = f"AUTH Key{last_auth_keytype} block=0x{last_auth_block:02X} ( {last_auth_block} ) +CRC"
                 col_ctx = CG
 
             # NT: 4 bytes, card→reader, immediately after AUTH cmd
             elif is_tx and auth_state == 'cmd_seen' and szBits == 32 and len(data) == 4:
                 nt_int = int.from_bytes(data, 'big')
                 auth_state = 'nt_seen'
-                decoded_ctx = f"NT (card nonce, plaintext) = {data.hex().upper()}"
+                decoded_ctx = f"NT ( card nonce, plaintext ) = {data.hex().upper()}"
                 col_ctx = CG
 
             # NR||AR encrypted: 8 bytes, reader→card, after NT
@@ -3705,7 +3705,7 @@ examples:
             elif is_tx and auth_state == 'nr_ar_seen' and szBits == 32 and len(data) == 4:
                 at_enc = bytes(data)
                 auth_state = 'done'
-                decoded_ctx = f"AT (enc) = {data.hex().upper()}"
+                decoded_ctx = f"AT ( enc ) = {data.hex().upper()}"
                 col_ctx = CG
 
             decoded, col, cmd_tag = _decode_14a_frame_col(
@@ -3730,9 +3730,9 @@ examples:
         if nt_int is not None and nr_ar_enc is not None and len(uid_bytes) >= 4:
             uid32 = int.from_bytes(uid_bytes[-4:], 'big')  # last 4 bytes for cascade≥2
             lines = [
-                f"UID (low 4 bytes)   {uid_bytes[-4:].hex().upper()}",
-                f"NT (plaintext)      {nt_int:08X}",
-                f"NR (fixed in fw)    12345678  (encrypted on wire: {nr_ar_enc[:4].hex().upper()})",
+                f"UID ( low 4 bytes )   {uid_bytes[-4:].hex().upper()}",
+                f"NT ( plaintext )      {nt_int:08X}",
+                f"NR ( fixed in fw )    12345678  ( encrypted on wire: {nr_ar_enc[:4].hex().upper()} )",
             ]
             ar_expected = Crypto1.prng_next(nt_int, 64)
             at_expected = Crypto1.prng_next(nt_int, 96)
@@ -3750,7 +3750,7 @@ examples:
                 ar_colour = CG if ar_ok else CR
                 ar_mark = '✓' if ar_ok else '✗'
                 lines.append(f"AR expected         {ar_expected:08X}  = prng_successor(NT, 64)")
-                lines.append(f"AR (encrypted)      {nr_ar_enc[4:].hex().upper()}")
+                lines.append(f"AR ( encrypted )      {nr_ar_enc[4:].hex().upper()}")
                 lines.append(f"AR decrypted        {ar_colour}{ar_decoded:08X}{C0}  {ar_colour}{ar_mark} "
                              f"{'MATCH' if ar_ok else 'MISMATCH - wrong key or replay'}{C0}")
                 at_int = int.from_bytes(at_enc, 'big')
@@ -3759,7 +3759,7 @@ examples:
                 colour = CG if ok else CR
                 mark = '✓' if ok else '✗'
                 lines.append(f"AT expected         {at_expected:08X}  = prng_successor(NT, 96)")
-                lines.append(f"AT (encrypted)      {at_enc.hex().upper()}")
+                lines.append(f"AT ( encrypted )      {at_enc.hex().upper()}")
                 lines.append(f"AT decrypted        {colour}{at_decoded:08X}{C0}  {colour}{mark} "
                              f"{'MATCH - auth verified' if ok else 'MISMATCH - wrong key or replay'}{C0}")
                 # Cross-check against mfkey32 prediction too.
@@ -3837,8 +3837,8 @@ def _sak_desc(sak: int):
     except Exception:
         sak_type = ""
     if sak_type:
-        return f"SAK (Select Acknowledge) = 0x{sak:02X}  [{sak_type}]"
-    return f"SAK (Select Acknowledge) = 0x{sak:02X}"
+        return f"SAK ( Select Acknowledge ) = 0x{sak:02X}  [{sak_type}]"
+    return f"SAK ( Select Acknowledge ) = 0x{sak:02X}"
 
 
 def _decode_14a_frame_col(data: bytes, szBits: int, is_tx: bool = False,
@@ -4118,9 +4118,9 @@ def _known_aid(aid: bytes) -> str:
         bytes.fromhex('a0000000043060'): 'Maestro',
         bytes.fromhex('a000000025010801'): 'AmEx',
         bytes.fromhex('a0000000181002'): 'Mastercard Debit',
-        bytes.fromhex('d2760000850101'): 'NDEF (NFC Forum)',
+        bytes.fromhex('d2760000850101'): 'NDEF ( NFC Forum )',
         bytes.fromhex('d27600002545'): 'NDEF Type 4',
-        bytes.fromhex('315041592e5359532e4444463031'): 'PPSE (2PAY.SYS.DDF01)',
+        bytes.fromhex('315041592e5359532e4444463031'): 'PPSE ( 2PAY.SYS.DDF01 )',
     }
     if aid in table:
         return table[aid]
@@ -4276,7 +4276,7 @@ def _print_14a_sniff_summary(frames):
             name = _known_aid(aid)
             entry = aid.hex().upper()
             if name:
-                entry += f'  ({name})'
+                entry += f'  ( {name} )'
             if entry not in aids:
                 aids.append(entry)
 
@@ -4330,16 +4330,16 @@ def _print_14a_sniff_summary(frames):
     lines = []
     if uid_bytes:
         uid_str = ' '.join(f'{b:02X}' for b in uid_bytes)
-        cascade = f'  ({len(uid_bytes)}-byte UID)' if uid_bytes else ''
+        cascade = f'  ( {len(uid_bytes)}-byte UID )' if uid_bytes else ''
         lines.append(f"UID            {CG}{uid_str}{cascade}{C0}")
     if rats_seen:
-        lines.append("Protocol       ISO14443-4 (RATS seen)")
+        lines.append("Protocol       ISO14443-4 ( RATS seen )")
     for aid in aids:
         lines.append(f"AID            {CY}{aid}{C0}")
     if amount is not None:
         major = amount // 100
         minor = amount % 100
-        lines.append(f"Amount         {CG}{major}.{minor:02d}{C0}  (raw={amount})")
+        lines.append(f"Amount         {CG}{major}.{minor:02d}{C0}  ( raw={amount} )")
     if auth_blocks:
         for key_type, block in auth_blocks:
             lines.append(f"Auth           {CR}MIFARE Classic {key_type} block={block}{C0}")
@@ -4350,11 +4350,11 @@ def _print_14a_sniff_summary(frames):
     if tc_seen:
         lines.append(f"Auth type      {CG}TC - approved offline{C0}")
     if atc_tag:
-        lines.append(f"ATC            tag {atc_tag}  (transaction counter)")
+        lines.append(f"ATC            tag {atc_tag}  ( transaction counter )")
     if halted:
         lines.append("End            HALT / DESELECT")
     if not uid_bytes and not aids and not auth_seen and not rats_seen:
-        lines.append("Note           anti-collision incomplete - no SELECT seen (reader could not complete exchange)")
+        lines.append("Note           anti-collision incomplete - no SELECT seen ( reader could not complete exchange )")
 
     # ── Nonce cracking ─────────────────────────────────────────────────────
     lines += [l for l in _nonce_cracking_lines(frames) if l.strip()]
@@ -4426,7 +4426,7 @@ def _nonce_cracking_lines(frames) -> list:
                               f"copy the command above and run it manually{C0}")
                     elif key == _TOOL_BLOCKED:
                         lines.append(f"     {CY}mfkey64 could not be executed "
-                              f"(antivirus / permissions) — "
+                              f"{C0}( {CY}antivirus / permissions{C0} ){CY} — "
                               f"run the command above manually{C0}")
                     else:
                         lines.append(f"     {CR}mfkey64 found no key{C0}")
@@ -4451,7 +4451,7 @@ def _nonce_cracking_lines(frames) -> list:
                                   f"run the commands above manually{C0}")
                         elif key == _TOOL_BLOCKED:
                             lines.append(f"     {CY}mfkey32v2 could not be executed "
-                                  f"(antivirus / permissions) — "
+                                  f"{C0}( {CY}antivirus / permissions{C0} ){CY} — "
                                   f"run the commands above manually{C0}")
                     if len(possible_keys) == 0:
                         lines.append(f"     {CR}mfkey32v2 found no key — "
@@ -4468,11 +4468,11 @@ def _nonce_cracking_lines(frames) -> list:
                     # shown above); mfkey32v2's template always, since a 2nd
                     # nonce isn't in hand yet.
                     n = ns[0]
-                    lines.append(f"     {CY}One clean nonce (nt/nr/ar) captured — not yet crackable.{C0}")
+                    lines.append(f"     {CY}One clean nonce {C0}( {CY}nt/nr/ar{C0} ){CY} captured — not yet crackable.{C0}")
                     if not had_at:
-                        lines.append(f"     {CC}mfkey64  (add this auth's {{at}}):{C0} "
+                        lines.append(f"     {CC}mfkey64  {C0}( {CC}add this auth's {{at}}{C0} ){CC}:{C0} "
                               f"mfkey64 {uid} {n['nt']} {n['nr']} {n['ar']} <at>")
-                    lines.append(f"     {CC}mfkey32v2 (add a 2nd clean nonce):{C0} "
+                    lines.append(f"     {CC}mfkey32v2 {C0}( {CC}add a 2nd clean nonce{C0} ){CC}:{C0} "
                           f"mfkey32v2 {uid} {n['nt']} {n['nr']} {n['ar']} <nt2> <nr2> <ar2>")
 
     elif auth_seen:
@@ -4483,7 +4483,7 @@ def _nonce_cracking_lines(frames) -> list:
                      if (not _tx) and _szb == 32 and len(_d) == 4 and _d[0] in (0x60, 0x61))
         lines.append("")
         lines.append(f" {'-'*55}")
-        lines.append(f" {CC}Nonces   :{C0} {CY}{n_auth} AUTH captured, but every card nonce (NT) "
+        lines.append(f" {CC}Nonces   :{C0} {CY}{n_auth} AUTH captured, but every card nonce {C0}( {CY}NT{C0} ){CY} "
               f"came back garbled{C0}")
         lines.append(f"   Reader side is clean (AUTH + NR||AR present); the RC522 is mangling")
         lines.append(f"   the 4-byte NT. One clean 32-bit NT in the frame right after an AUTH")
@@ -4528,9 +4528,9 @@ class DataPm3Import(BaseCLIUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'Import and decode a Proxmark3 .trace file (offline, no device needed)'
+        parser.description = 'Import and decode a Proxmark3 .trace file ( offline, no device needed )'
         parser.add_argument('file', type=str, metavar='<path>',
-                            help='Proxmark3 .trace file (from `trace save` or CU\'s --pm3 export)')
+                            help='Proxmark3 .trace file ( from `trace save` or CU\'s --pm3 export )')
         parser.add_argument('--json', action='store_true',
                             help='emit the parsed frames as JSON instead of a pretty dump')
         return parser
@@ -4563,7 +4563,7 @@ class DataPm3Import(BaseCLIUnit):
             "status_name": "imported",
             "frames": frames,
         }]
-        print(f" Imported : {color_string((CG, args.file))}  ({len(frames)} frame(s))")
+        print(f" Imported : {color_string((CG, args.file))}  ( {len(frames)} frame(s) )")
         print(authtrace_pretty_dump(sessions))
 
 
@@ -4581,17 +4581,17 @@ class DataEsbAnalyze(BaseCLIUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'Analyse a saved ESB/Unifying capture offline (no device needed)'
+        parser.description = 'Analyse a saved ESB/Unifying capture offline ( no device needed )'
         parser.add_argument('file', type=str, metavar='<path>',
                             help='raw promisc blob, or payload hex lines with --hex')
         parser.add_argument('--hex', action='store_true',
-                            help='treat <file> as payload hex, one frame per line (# comments ok)')
+                            help='treat <file> as payload hex, one frame per line ( # comments ok )')
         parser.add_argument('--pairing', action='store_true',
                             help='derive the Unifying AES link key from captured pairing frames')
         parser.add_argument('--key', default=None, metavar='<hex>',
-                            help='16-byte device key (hex) to decrypt captured keyboard frames to text')
+                            help='16-byte device key ( hex ) to decrypt captured keyboard frames to text')
         parser.add_argument('--layout', default='us', choices=['us', 'dk'],
-                            help='keyboard layout for --key decryption (default us)')
+                            help='keyboard layout for --key decryption ( default us )')
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -4642,15 +4642,15 @@ class DataEsbBuild(BaseCLIUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'Build encrypted Unifying keyboard frames for a string (offline)'
+        parser.description = 'Build encrypted Unifying keyboard frames for a string ( offline )'
         parser.add_argument('--key', required=True, metavar='<hex>',
-                            help='16-byte device key (hex), e.g. from esb-analyze --pairing')
+                            help='16-byte device key ( hex ), e.g. from esb-analyze --pairing')
         parser.add_argument('--text', required=True, metavar='<str>',
                             help='text to type')
         parser.add_argument('--layout', default='us', choices=['us', 'dk'],
-                            help='keyboard layout (default us)')
+                            help='keyboard layout ( default us )')
         parser.add_argument('--counter', type=lambda s: int(s, 0), default=0, metavar='<n>',
-                            help='start AES counter (decimal or 0x..); default 0')
+                            help='start AES counter ( decimal or 0x.. ); default 0')
         parser.add_argument('-f', '--file', default=None, metavar='<path>',
                             help='write frame hex to file instead of stdout')
         return parser
@@ -4664,14 +4664,14 @@ class DataEsbBuild(BaseCLIUnit):
             print(color_string((CR, "--key must be hex")))
             return
         if len(key) != 16:
-            print(color_string((CR, "--key must be 16 bytes (32 hex chars)")))
+            print(color_string((CR, f"--key must be 16 bytes {C0}( {CR}32 hex chars{C0} ){CR}")))
             return
         frames, skipped = cli_esb.esb_build_keyboard_frames(key, args.text, args.layout,
                                                             start_counter=args.counter)
         if skipped:
             uniq = "".join(dict.fromkeys(skipped))
             print(color_string((CY, f"skipped {len(skipped)} char(s) with no {args.layout} key: {uniq!r} "
-                                     "(AltGr glyphs are not mapped)")))
+                                     f"{C0}( {CY}AltGr glyphs are not mapped{C0} ){CY}")))
         if not frames:
             print(color_string((CR, "nothing to build")))
             return
@@ -4689,9 +4689,9 @@ class DataEsbBuild(BaseCLIUnit):
 class DataHexsamples(BaseCLIUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'Dump last LF sniff capture as hex bytes (PM3 style)'
+        parser.description = 'Dump last LF sniff capture as hex bytes ( PM3 style )'
         parser.add_argument('-n', '--num', type=int, default=512, metavar='N',
-                            help='Number of bytes to display (default: 512)')
+                            help='Number of bytes to display ( default: 512 )')
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -4730,11 +4730,11 @@ class DataHexsamples(BaseCLIUnit):
 class DataPlot(BaseCLIUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'Graphical waveform plot of last LF sniff capture (PyQt5 or matplotlib)'
+        parser.description = 'Graphical waveform plot of last LF sniff capture ( PyQt5 or matplotlib )'
         parser.add_argument('--start', type=int, default=0, metavar='N',
-                            help='Start sample (default: 0)')
+                            help='Start sample ( default: 0 )')
         parser.add_argument('--len', type=int, default=4000, metavar='N',
-                            help='Number of samples to plot (default: all)')
+                            help='Number of samples to plot ( default: all )')
         parser.add_argument('--ascii', action='store_true',
                             help='Force ASCII plot even if GUI is available')
         return parser
@@ -4779,7 +4779,7 @@ class DataPlot(BaseCLIUnit):
                 _plot_matplotlib(xs, view, mean, threshold, start, end)
                 return
             except ImportError:
-                print(" No GUI library found (install PyQt5+pyqtgraph or matplotlib)")
+                print(" No GUI library found ( install PyQt5+pyqtgraph or matplotlib )")
                 print(" Falling back to ASCII plot...")
 
         # ASCII fallback
@@ -4829,9 +4829,9 @@ def _plot_matplotlib(xs, ys, mean, threshold, start, end):
     if in_gap:
         ax.axvspan(gap_start, xs[-1], alpha=0.25, color='#ff3d57', linewidth=0)
 
-    ax.set_xlabel('Time (µs)', color='#8899b4')
+    ax.set_xlabel('Time ( µs )', color='#8899b4')
     ax.set_ylabel('ADC value', color='#8899b4')
-    ax.set_title(f'LF Sniff — samples {start}–{end}  ({(end-start)*8}µs)',
+    ax.set_title(f'LF Sniff — samples {start}–{end}  ( {(end-start)*8}µs )',
                  color='#dde8f5', fontsize=11)
     ax.set_ylim(0, 270)
     ax.set_xlim(xs[0], xs[-1])
@@ -4866,10 +4866,10 @@ def _plot_pyqtgraph(xs, ys, mean, threshold, start, end):
 
     win = pg.GraphicsLayoutWidget(title='ChameleonUltra — LF Sniff')
     win.resize(1200, 400)
-    win.setWindowTitle(f'LF Sniff — samples {start}–{end}  ({(end-start)*8}µs)')
+    win.setWindowTitle(f'LF Sniff — samples {start}–{end}  ( {(end-start)*8}µs )')
 
     plot = win.addPlot()
-    plot.setLabel('bottom', 'Time (µs)')
+    plot.setLabel('bottom', 'Time ( µs )')
     plot.setLabel('left', 'ADC value')
     plot.showGrid(x=True, y=True, alpha=0.2)
     plot.setYRange(0, 270)
@@ -4893,11 +4893,11 @@ def _plot_pyqtgraph(xs, ys, mean, threshold, start, end):
     # Legend / info panel
     legend_text = (
         '<span style="color:#8899b4; font-size:11px;">'
-        '<span style="color:#00e5ff;">━</span> LF field (ADC)&nbsp;&nbsp;'
+        '<span style="color:#00e5ff;">━</span> LF field ( ADC )&nbsp;&nbsp;'
         '<span style="color:#ffb020;">- -</span> Mean&nbsp;&nbsp;'
-        '<span style="color:#ff3d57;">···</span> Gap threshold (mean÷2)&nbsp;&nbsp;'
+        '<span style="color:#ff3d57;">···</span> Gap threshold ( mean÷2 )&nbsp;&nbsp;'
         '<span style="background:#ff3d57; opacity:0.3;">&nbsp;&nbsp;&nbsp;</span>'
-        ' Field gap (below threshold)&nbsp;&nbsp;'
+        ' Field gap ( below threshold )&nbsp;&nbsp;'
         '<span style="color:#8899b4;">Ringing = exponential rise on field restore</span>'
         '</span>'
     )
@@ -4914,9 +4914,9 @@ class DataManrawdecode(BaseCLIUnit):
         parser = ArgumentParserNoExit()
         parser.description = 'Manchester decode the last LF sniff capture'
         parser.add_argument('--clock', type=int, default=64, metavar='N',
-                            help='Clock divisor in Tc (default: 64 = RF/64)')
+                            help='Clock divisor in Tc ( default: 64 = RF/64 )')
         parser.add_argument('--invert', action='store_true',
-                            help='Invert logic (high=0, low=1)')
+                            help='Invert logic ( high=0, low=1 )')
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -4986,7 +4986,7 @@ class DataManrawdecode(BaseCLIUnit):
         hex_str = hex(int(bits_str, 2))[2:] if decoded_bits else ''
 
         rate_us = _get_capture_rate_us()
-        print(f" Clock    : RF/{args.clock}  ({args.clock} Tc = {args.clock*rate_us}µs/bit)")
+        print(f" Clock    : RF/{args.clock}  ( {args.clock} Tc = {args.clock*rate_us}µs/bit )")
         print(f" Threshold: 0x{threshold:02x}  Inverted: {args.invert}")
         print(f" Bits     : {CG}{len(decoded_bits)}{C0}")
         print()
@@ -5019,14 +5019,14 @@ class DataModulation(BaseCLIUnit):
 
         rate_us = _get_capture_rate_us()
         lines = [
-            f"Samples        {CY}{n}{C0}  ({n*rate_us}µs)",
+            f"Samples        {CY}{n}{C0}  ( {n*rate_us}µs )",
             f"Range          {CY}0x{mn:02x} - 0x{mx:02x}{C0}  mean: 0x{mean:02x}",
         ]
 
         # Check if there is any modulation at all
         dynamic_range = mx - mn
         if dynamic_range < 0x20:
-            lines.append(f"Modulation     {CR}none - flat carrier (no signal){C0}")
+            lines.append(f"Modulation     {CR}none - flat carrier {C0}( {CR}no signal{C0} )")
             for line in _box("LF Modulation", lines, color=CC, min_width=38):
                 print(line)
             return
@@ -5073,7 +5073,7 @@ class DataModulation(BaseCLIUnit):
 
         lines.append(f"Half-period    {CY}~{most_common_run} samples = {most_common_run*rate_us}µs{C0}")
         lines.append(f"Full period    {CY}~{full_period_us}µs{C0}")
-        lines.append(f"Nearest RF     {CG}RF/{best_div}{C0}  ({best_div*tc_us}µs/bit)")
+        lines.append(f"Nearest RF     {CG}RF/{best_div}{C0}  ( {best_div*tc_us}µs/bit )")
 
         # Modulation type heuristic
         # Manchester: runs cluster around 1 value (half period) and 2x that (full period)
@@ -5091,16 +5091,16 @@ class DataModulation(BaseCLIUnit):
                          abs(top2[1][0] - most_common_run * 2) <= tol)
 
         if len(long_runs) > len(runs) * 0.3:
-            mod = "ASK / NRZ (long steady periods)"
+            mod = "ASK / NRZ ( long steady periods )"
             col = CG
         elif is_manchester:
-            mod = f"Manchester (RF/{best_div})"
+            mod = f"Manchester ( RF/{best_div} )"
             col = CG
         elif len(unique_runs) <= 4:
-            mod = f"Biphase (RF/{best_div})"
+            mod = f"Biphase ( RF/{best_div} )"
             col = CG
         else:
-            mod = "FSK or mixed (multiple run lengths)"
+            mod = "FSK or mixed ( multiple run lengths )"
             col = CG
 
         lines.append(f"Modulation     {col}{mod}{C0}")
@@ -5134,7 +5134,7 @@ def _emv_decode_apdu(data: bytes) -> str:
         name = _known_aid(body)
         return 'SELECT AID  ' + (name if name else body.hex().upper())
     if cla == 0x80 and ins == 0xA8:
-        return 'GET PROCESSING OPTIONS (GPO)'
+        return 'GET PROCESSING OPTIONS ( GPO )'
     if cla == 0x00 and ins == 0xB2:
         return f'READ RECORD  SFI={(p2 >> 3) & 0x1F}  rec={p1}'
     return f'CLA={cla:02x} INS={ins:02x} P1={p1:02x} P2={p2:02x}'
@@ -5234,7 +5234,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
         ppse_cmd, ppse_resp = pairs[0]
         ppse_body = ppse_resp[:-2] if len(ppse_resp) >= 2 else ppse_resp
         if verbose:
-            print(f'\n {CG}PPSE OK ({len(ppse_resp)}b){C0}')
+            print(f'\n {CG}PPSE OK {C0}( {CG}{len(ppse_resp)}b{C0} )')
         result['PPSE'] = {
             'AID': '32 50 41 59 2E 53 59 53 2E 44 44 46 30 31',
             'FCITemplate': tlv_to_dict(ppse_body),
@@ -5246,7 +5246,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
         aid_bytes = sel_cmd[5:-1] if len(sel_cmd) > 6 else b''
         aid_str = ' '.join(f'{b:02X}' for b in aid_bytes)
         if verbose:
-            print(f' {CG}SELECT AID OK ({len(sel_resp)}b){C0}')
+            print(f' {CG}SELECT AID OK {C0}( {CG}{len(sel_resp)}b{C0} )')
         result['Application'] = {'AID': aid_str,
                                  'FCITemplate': tlv_to_dict(sel_body)}
 
@@ -5254,7 +5254,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
         gpo_cmd, gpo_resp = pairs[2]
         gpo_body = gpo_resp[:-2] if len(gpo_resp) >= 2 else gpo_resp
         if verbose:
-            print(f' {CG}GPO OK ({len(gpo_resp)}b){C0}')
+            print(f' {CG}GPO OK {C0}( {CG}{len(gpo_resp)}b{C0} )')
         result['Application']['GPO'] = tlv_to_dict(gpo_body)
         records = []
         for cb, rb in pairs[3:]:
@@ -5262,7 +5262,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
             rec_n = cb[2] if len(cb) >= 3 else 0
             r_body = rb[:-2] if len(rb) >= 2 else rb
             if verbose:
-                print(f' {CG}READ RECORD SFI={sfi_n} rec={rec_n} OK ({len(rb)}b){C0}')
+                print(f' {CG}READ RECORD SFI={sfi_n} rec={rec_n} OK {C0}( {CG}{len(rb)}b{C0} )')
             records.append({'SFI': f'{sfi_n:02X}', 'RecordNum': f'{rec_n:02X}',
                             'Offline': '01', 'Data': tlv_to_dict(r_body)})
         result['Application']['Records'] = records
@@ -5458,7 +5458,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
                 yymm = t2[sep+1:sep+5]
                 if yymm.isdigit():
                     exp_fmt = f'20{yymm[0:2]}/{yymm[2:4]}'
-                    details.append(f"{'Expiry':<{lw}} {CY}{exp_fmt}{C0} (from Track2)")
+                    details.append(f"{'Expiry':<{lw}} {CY}{exp_fmt}{C0} ( from Track2 )")
                     result.setdefault('Decoded', {})['Expiry'] = exp_fmt
                     expiry_found = True
                     break
@@ -5478,13 +5478,13 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
             details.append(f"{'Service Code':<{lw}} {CY}{svc}{C0}")
             result.setdefault('Decoded', {})['ServiceCode'] = svc
         if disc:
-            details.append(f"{'Discretionary':<{lw}} {CY}{disc}{C0} (raw)")
+            details.append(f"{'Discretionary':<{lw}} {CY}{disc}{C0} ( raw )")
             result.setdefault('Decoded', {})['DiscretionaryData'] = disc
             if len(disc) >= 8 and disc[:8].isdigit():
                 pvki, pvv, cvc1 = disc[0], disc[1:5], disc[5:8]
-                details.append(f"{'PVKI':<{lw}} {CY}{pvki}{C0} (common layout, not guaranteed)")
-                details.append(f"{'PVV':<{lw}} {CY}{pvv}{C0} (common layout, not guaranteed)")
-                details.append(f"{'CVC1':<{lw}} {CY}{cvc1}{C0} (common layout, not guaranteed)")
+                details.append(f"{'PVKI':<{lw}} {CY}{pvki}{C0} ( common layout, not guaranteed )")
+                details.append(f"{'PVV':<{lw}} {CY}{pvv}{C0} ( common layout, not guaranteed )")
+                details.append(f"{'CVC1':<{lw}} {CY}{cvc1}{C0} ( common layout, not guaranteed )")
                 dec = result.setdefault('Decoded', {})
                 dec['PVKI_guess'] = pvki
                 dec['PVV_guess'] = pvv
@@ -5525,14 +5525,14 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
             t2_exp = dec.get('Expiry')
             if t2_exp and t1_exp_fmt != t2_exp:
                 details.append(
-                    f"{'':<{lw}} {CR}differs from Track2 expiry ({t2_exp}){C0}"
+                    f"{'':<{lw}} {CR}differs from Track2 expiry {C0}( {CR}{t2_exp}{C0} )"
                 )
             dec['Track1_Expiry'] = t1_exp_fmt
             details.append(f"{'Track1 Svc':<{lw}} {CY}{t1_svc}{C0}")
             t2_svc = dec.get('ServiceCode')
             if t2_svc and t1_svc != t2_svc:
                 details.append(
-                    f"{'':<{lw}} {CR}differs from Track2 service code ({t2_svc}){C0}"
+                    f"{'':<{lw}} {CR}differs from Track2 service code {C0}( {CR}{t2_svc}{C0} )"
                 )
             dec['Track1_ServiceCode'] = t1_svc
         break
@@ -5558,7 +5558,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
             name = ISO3166_NUMERIC.get(int(country))
         except ValueError:
             name = None
-        shown = f'{country} ({name})' if name else country
+        shown = f'{country} ( {name} )' if name else country
         details.append(f"{'Issuer Country':<{lw}} {CY}{shown}{C0}")
         dec = result.setdefault('Decoded', {})
         dec['IssuerCountry'] = country
@@ -5620,7 +5620,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
         for i in range(0, len(v) - 3, 4):
             sfi = v[i] >> 3
             start, end, oda = v[i + 1], v[i + 2], v[i + 3]
-            entries.append(f'SFI{sfi} rec{start}-{end} (oda:{oda})')
+            entries.append(f'SFI{sfi} rec{start}-{end} ( oda:{oda} )')
         if entries:
             wrapped = _wrap_csv(entries, _WRAP_W)
             details.append(f"{'AFL':<{lw}} {CY}{wrapped[0]}{C0}")
@@ -5670,9 +5670,9 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
 
     # CVM List (8E): X amount (4B) + Y amount (4B) + repeating 2-byte rules
     _cvm_methods = {
-        0x00: 'Fail CVM', 0x01: 'Plaintext PIN (ICC)',
-        0x02: 'Enciphered PIN (online)', 0x03: 'Plaintext PIN (ICC) + signature',
-        0x04: 'Enciphered PIN (ICC)', 0x05: 'Enciphered PIN (ICC) + signature',
+        0x00: 'Fail CVM', 0x01: 'Plaintext PIN ( ICC )',
+        0x02: 'Enciphered PIN ( online )', 0x03: 'Plaintext PIN ( ICC ) + signature',
+        0x04: 'Enciphered PIN ( ICC )', 0x05: 'Enciphered PIN ( ICC ) + signature',
         0x1E: 'Signature', 0x1F: 'No CVM required',
     }
     _cvm_conditions = {
@@ -5694,7 +5694,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
         for i in range(8, len(v) - 1, 2):
             method_byte, cond = v[i], v[i + 1]
             method = method_byte & 0x3F
-            fallback = ' (or next if fails)' if method_byte & 0x40 else ''
+            fallback = ' ( or next if fails )' if method_byte & 0x40 else ''
             m_name = _cvm_methods.get(method, f'method 0x{method:02X}')
             c_name = _cvm_conditions.get(cond, f'cond 0x{cond:02X}')
             rules.append(f'{m_name}{fallback} if {c_name}')
@@ -5734,7 +5734,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
             length = data[i]
             i += 1
             name = _dol_tag_names.get(tag, f'0x{tag:02X}')
-            entries.append(f'{name}({length}B)')
+            entries.append(f'{name}( {length}B )')
         return entries
 
     for label, tagnum in (('CDOL1', 0x8C), ('CDOL2', 0x8D)):
@@ -5773,7 +5773,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
     for label, tagnum in _auth_chain:
         for v in tags[tagnum]:
             hexval = v.hex().upper()
-            shown = hexval if len(hexval) <= 48 else f'{hexval[:48]}... ({len(v)}B total)'
+            shown = hexval if len(hexval) <= 48 else f'{hexval[:48]}... ( {len(v)}B total )'
             details.append(f"{label:<{lw}} {CY}{shown}{C0}")
             result.setdefault('Decoded', {})[label.replace(' ', '')] = hexval
 
@@ -5781,7 +5781,7 @@ def _emv_decode_pairs(pairs, uid_str='', atqa_str='', sak=0, ats_str='', verbose
     for v in tags[0x9F42]:
         code = v.hex().upper().lstrip('0') or '0'
         name = _ISO4217_NUMERIC.get(int(code)) if code.isdigit() else None
-        shown = f'{code} ({name})' if name else code
+        shown = f'{code} ( {name} )' if name else code
         details.append(f"{'Currency Code':<{lw}} {CY}{shown}{C0}")
         result.setdefault('Decoded', {})['ApplicationCurrencyCode'] = code
     for v in tags[0x9F44]:
@@ -5844,9 +5844,9 @@ class EMVScan(DeviceRequiredUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'EMV contactless card scan (reader mode) — like PM3 emv scan -at'
+        parser.description = 'EMV contactless card scan ( reader mode ) — like PM3 emv scan -at'
         parser.add_argument('-f', '--file', default='', metavar='<path>',
-                            help='Save results to JSON file (PM3-compatible format)')
+                            help='Save results to JSON file ( PM3-compatible format )')
         parser.add_argument('-s', '--slot', type=int, default=None,
                             metavar='<1-8>', help='Also load scanned card into this slot for emulation')
         return parser
@@ -5864,12 +5864,12 @@ class EMVScan(DeviceRequiredUnit):
         except Exception:
             time.sleep(0.3)
 
-        print(f' {CY}Scanning... (place card on antenna) [fw-canary:v5]{C0}')
+        print(f' {CY}Scanning... {C0}( {CY}place card on antenna{C0} ){CY} [fw-canary:v5]{C0}')
 
         # Single firmware call — full EMV sequence without USB round-trips
         resp = cmd.hf14a_4_emv_scan()
         if resp.status != Status.HF_TAG_OK or not resp.data:
-            print(f' {CR}No card found or scan failed (status={resp.status}){C0}')
+            print(f' {CR}No card found or scan failed {C0}( {CR}status={resp.status}{C0} )')
             return
 
         # Parse packed response
@@ -5931,7 +5931,7 @@ class EMVScan(DeviceRequiredUnit):
             except Exception as e:
                 print(f' {CR}Save failed: {e}{C0}')
         else:
-            print(f'\n {CY}Raw EMV data (PM3-compatible JSON) -- use -f to save a clean copy:{C0}')
+            print(f'\n {CY}Raw EMV data {C0}( {CY}PM3-compatible JSON{C0} ){CY} -- use -f to save a clean copy:{C0}')
             print(_colorize_json(json_str))
 
         if args.slot is not None and pairs:
@@ -5970,7 +5970,7 @@ class EMVDebug(DeviceRequiredUnit):
         print(f'   I-blocks received : {d[0]}')
         print(f'   I-blocks sent     : {d[1]}')
         print(
-            f'   Last rx PCB       : {d[2]:02x}  (blk_num={(d[2] & 0x01)}, chain={(d[2] >> 5) & 1}, cid={(d[2] >> 4) & 1})')
+            f'   Last rx PCB       : {d[2]:02x}  ( blk_num={(d[2] & 0x01)}, chain={(d[2] >> 5) & 1}, cid={(d[2] >> 4) & 1} )')
         print(f'   Last static match : {"yes" if d[3] else "no"}')
 
 
@@ -5996,13 +5996,13 @@ class EMVLoad(DeviceRequiredUnit):
         parser.add_argument('-f', '--file', default='', metavar='<path>',
                             help='Load from PM3 emv scan JSON file')
         parser.add_argument('-s', '--slot', type=int, default=None,
-                            metavar='<1-8>', help='Target slot when using --file (default: active)')
+                            metavar='<1-8>', help='Target slot when using --file ( default: active )')
         parser.add_argument('--clear', action='store_true',
                             help='Clear all static responses from active slot')
         parser.add_argument('--cmd', default='', metavar='<hex>',
-                            help='Command APDU prefix to match (hex)')
+                            help='Command APDU prefix to match ( hex )')
         parser.add_argument('--resp', default='', metavar='<hex>',
-                            help='Response APDU to return (hex)')
+                            help='Response APDU to return ( hex )')
         parser.add_argument('--defaults', action='store_true',
                             help='Load built-in Mastercard test responses')
         return parser
@@ -6056,7 +6056,7 @@ class EMVLoad(DeviceRequiredUnit):
             # GPO — decline gracefully
             (bytes.fromhex('80a80000'),
              bytes.fromhex('6985'),
-             'GPO (conditions not satisfied)'),
+             'GPO ( conditions not satisfied )'),
         ]
         lines = []
         for c, r, name in pairs:
@@ -6067,7 +6067,7 @@ class EMVLoad(DeviceRequiredUnit):
                 lines.append(f"{CR}Failed{C0}  {name}")
         lines.append("")
         lines.append(f"{CY}Default responses loaded. Run: hw mode -e{C0}")
-        for line in _box("EMV Load (defaults)", lines, color=CC, min_width=40):
+        for line in _box("EMV Load ( defaults )", lines, color=CC, min_width=40):
             print(line)
 
     def _tlv_encode_len(self, n: int) -> bytes:
@@ -6188,7 +6188,7 @@ class EMVLoad(DeviceRequiredUnit):
         for c, r, name in static_pairs:
             try:
                 cmd.hf14a_4_add_static_response(c, r)
-                lines.append(f"{CG}+{C0}  {name} ({len(r)}b)")
+                lines.append(f"{CG}+{C0}  {name} ( {len(r)}b )")
             except Exception as e:
                 lines.append(f"{CR}Failed{C0}  {name}: {e}")
 
@@ -6196,7 +6196,7 @@ class EMVLoad(DeviceRequiredUnit):
         lines.append("")
         lines.append(f"{CG}Done! Slot {target_slot} ready with {len(static_pairs)} response(s).{C0}")
         lines.append(f"Next: hw slot change -s {target_slot} && hw mode -e")
-        for line in _box(f"EMV Load (slot {target_slot})", lines, color=CC, min_width=50):
+        for line in _box(f"EMV Load ( slot {target_slot} )", lines, color=CC, min_width=50):
             print(line)
 
 
@@ -6217,9 +6217,9 @@ class EMVApdu(DeviceRequiredUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'ISO14443-4 T=CL interactive APDU relay (manual response mode)'
+        parser.description = 'ISO14443-4 T=CL interactive APDU relay ( manual response mode )'
         parser.add_argument('--timeout', type=int, default=15000, metavar='<ms>',
-                            help='Total relay timeout in ms (default: 15000)')
+                            help='Total relay timeout in ms ( default: 15000 )')
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -6228,7 +6228,7 @@ class EMVApdu(DeviceRequiredUnit):
         timeout_ms = max(1000, min(60000, args.timeout))
 
         print(f' {CY}ISO14443-4 T=CL APDU relay started{C0}')
-        print(f' Waiting for a reader to connect (SAK=20 slot required)...')
+        print(f' Waiting for a reader to connect ( SAK=20 slot required )...')
         print(f' Type {CY}quit{C0} to exit, or enter hex response bytes when prompted.')
 
         exchange_count = 0
@@ -6265,7 +6265,7 @@ class EMVApdu(DeviceRequiredUnit):
                 print(f'       {C0}{desc}{C0}')
 
             try:
-                user_input = input(f'     Response (hex) [{CG}90 00{C0}]: ').strip()
+                user_input = input(f'     Response ( hex ) [{CG}90 00{C0}]: ').strip()
             except (EOFError, KeyboardInterrupt):
                 break
 
@@ -6277,7 +6277,7 @@ class EMVApdu(DeviceRequiredUnit):
             try:
                 response_bytes = bytes.fromhex(user_input.replace(' ', ''))
             except ValueError:
-                print(f' {CR}Invalid hex — sending 6F00 (error){C0}')
+                print(f' {CR}Invalid hex — sending 6F00 {C0}( {CR}error{C0} )')
                 response_bytes = bytes.fromhex('6F00')
 
             try:
@@ -6386,7 +6386,7 @@ def canary_log_parse(raw: bytes) -> list:
 
 def canary_log_table(records: list) -> str:
     if not records:
-        return "  (empty)"
+        return "  ( empty )"
     lines = [f"  {'arm':>3}  {'start':>7}  {'dur':>5}  {'level':<7} {'cmd':<4} "
              f"{'fields':>6}  {'frames':>6}  {'last command':<26}  notes"]
     for r in records:
@@ -6394,8 +6394,8 @@ def canary_log_table(records: list) -> str:
         lines.append(f"  {r['epoch']:>3}  {r['start_s']:>6}s  {r['dur_s']:>4}s  "
                      f"{r['level']:<7} {cmd:<4} {r['field_ons']:>6}  {r['frames']:>6}  "
                      f"{r['cmd_name']:<26}  {','.join(r['flags'])}")
-    lines.append("  (start is seconds since that arm; arm = arm counter)")
-    lines.append("  (last command = first byte of the final frame at the deepest level)")
+    lines.append("  ( start is seconds since that arm; arm = arm counter )")
+    lines.append("  ( last command = first byte of the final frame at the deepest level )")
     return "\n".join(lines)
 
 
@@ -6450,8 +6450,8 @@ def authtrace_summarise(sessions):
         nonce_info = f"  {CG}{len(nonces)} nonce pair(s){C0}" if nonces else ""
         out.append(
             f"  #{s['session_num']:<3} {s['status_name']:<10} "
-            f"{len(frames):>2} frames  ({rx} reader\u2192card, "
-            f"{tx} card\u2192reader){nonce_info}"
+            f"{len(frames):>2} frames  ( {rx} reader\u2192card, "
+            f"{tx} card\u2192reader ){nonce_info}"
         )
     return "\n".join(out)
 
@@ -6467,7 +6467,7 @@ def authtrace_pretty_dump(sessions):
             f"\n{CG}=== session #{s['session_num']}  "
             f"status={s['status_name']}  "
             f"{len(frames)} frames  "
-            f"({rx_count} reader\u2192card  {tx_count} card\u2192reader) ==={C0}"
+            f"{C0}( {CG}{rx_count} reader\u2192card  {tx_count} card\u2192reader{C0} ){CG} ==={C0}"
         )
         out.append(
             f"  {'#':>3}  {'dir':<3}  {'bits':>4}  {'hex data':<42}  decoded"
@@ -6512,21 +6512,21 @@ def authtrace_pretty_dump(sessions):
                 nt_slot      = n + 1
                 nr_ar_slot   = -1
                 at_slot      = -1
-                decoded_ctx  = f"MIFARE AUTH Key{last_keytype} block=0x{last_block:02X} ({last_block})"
+                decoded_ctx  = f"MIFARE AUTH Key{last_keytype} block=0x{last_block:02X} ( {last_block} )"
                 col_ctx      = CG
             elif is_tx and n == nt_slot and sz_bits == 32 and len(data) == 4:
-                decoded_ctx  = f"NT (card nonce) = {data.hex().upper()}"
+                decoded_ctx  = f"NT ( card nonce ) = {data.hex().upper()}"
                 col_ctx      = CG
                 nr_ar_slot   = n + 1
             elif not is_tx and n == nr_ar_slot and sz_bits == 64 and len(data) == 8:
                 nr = data[:4].hex().upper()
                 ar = data[4:].hex().upper()
-                decoded_ctx  = f"NR={nr}  AR={ar}  (mfkey32 input)"
+                decoded_ctx  = f"NR={nr}  AR={ar}  ( mfkey32 input )"
                 col_ctx      = CG
                 at_slot      = n + 1
 
             elif is_tx and n == at_slot and sz_bits == 32 and len(data) == 4:
-                decoded_ctx  = f"AT (auth ack, encrypted) = {data.hex().upper()}"
+                decoded_ctx  = f"AT ( auth ack, encrypted ) = {data.hex().upper()}"
                 col_ctx      = CG
 
             if decoded_ctx is None:
@@ -6636,7 +6636,7 @@ def parse_relay_frames(trace: bytes) -> list:
 def relay_result_summary(sessions) -> str:
     """Human-readable session table for --dump."""
     if not sessions:
-        return color_string((CY, '  (no sessions)'))
+        return color_string((CY, f'  {C0}( {CY}no sessions{C0} ){CY}'))
     lines = []
     for s in sessions:
         role_col = CG if s['role'] == 'CARD' else CC
@@ -6760,7 +6760,7 @@ def _render_channel_bar_chart(groups: dict) -> list:
 
 def _render_fancy_status(state, mode, flags, fds, extra: list) -> str:
     flag_str = ", ".join(f.name for f in StandaloneFlag
-                         if f != StandaloneFlag.NONE and (flags & f)) or "(none)"
+                         if f != StandaloneFlag.NONE and (flags & f)) or "( none )"
     state_col = CG if state != StandaloneState.DISARMED else CY
     main_box = _box("Main Status", [
         f"state: {color_string((state_col, state.name))}",
@@ -6768,7 +6768,7 @@ def _render_fancy_status(state, mode, flags, fds, extra: list) -> str:
         f"flags: {flag_str}",
     ], color=CG, min_width=24)
 
-    flash_lines = ["(no flash-store data)"]
+    flash_lines = ["( no flash-store data )"]
     if fds is not None:
         used, pages = fds['words_used'], fds['pages_available']
         valid, dirty = fds['valid_records'], fds['dirty_records']
@@ -6849,14 +6849,14 @@ class StandaloneStatus(DeviceRequiredUnit):
         print(f"  mode: {color_string((CC, mode.name))}")
         flag_str = ", ".join(f.name for f in StandaloneFlag
                              if f != StandaloneFlag.NONE and (flags & f)) \
-                   or "(none)"
+                   or "( none )"
         print(f" flags: {flag_str}")
         if fds is not None:
             used  = fds['words_used']
             pages = fds['pages_available']
             dirty = fds['dirty_records']
             valid = fds['valid_records']
-            gc_hint = f"  {CY}(GC recommended){C0}" if dirty > 4 else ""
+            gc_hint = f"  ( {CY}GC recommended{C0} )" if dirty > 4 else ""
             print(f" flash: {used} words used  {pages} pages free  "
                   f"valid={valid} dirty={dirty}{gc_hint}")
         if extra:
@@ -6878,8 +6878,8 @@ class StandaloneStatus(DeviceRequiredUnit):
             state_names = {0:'IDLE',1:'STARTING',2:'CONNECTING',
                            3:'DISCOVERING',4:'NEGOTIATING',5:'READY',
                            6:'ACTIVE',7:'ERROR'}
-            role_names  = {0:'RELAY_CARD (faces reader)',
-                           1:'RELAY_READER (faces real card)'}
+            role_names  = {0:'RELAY_CARD ( faces reader )',
+                           1:'RELAY_READER ( faces real card )'}
             sub        = d.get('sub_state', 0)
             card_found  = d.get('card_found', 0)
             identity_rx = d.get('identity_rx', 0)
@@ -6944,12 +6944,12 @@ class StandaloneSetMode(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = 'Set standalone mode'
-        parser.add_argument('mode', help='mode name (authtrace, emul-trace, relay, slot-cycle, '
+        parser.add_argument('mode', help='mode name ( authtrace, emul-trace, relay, slot-cycle, '
                                          'autoclone, read-replay, dict-check, '
-                                         'hf14a-tap-sniff, disabled)')
+                                         'hf14a-tap-sniff, disabled )')
         parser.add_argument('--opt-in', action='store_true',
-                            help='set HOST_OPTED_IN flag (required for '
-                                 'autoclone and read-replay)')
+                            help='set HOST_OPTED_IN flag ( required for '
+                                 'autoclone and read-replay )')
         parser.add_argument('--quiet-buzzer', action='store_true')
         parser.add_argument('--quiet-led',    action='store_true')
         return parser
@@ -6967,7 +6967,7 @@ class StandaloneSetMode(DeviceRequiredUnit):
                 built = [m.name.lower().replace('_', '-') for m in StandaloneMode
                          if m != StandaloneMode.DISABLED and m < len(avail) and avail[m]]
                 print(color_string((CY,
-                    "built into this firmware: " + (", ".join(built) or "(none)"))))
+                    "built into this firmware: " + (", ".join(built) or "( none )"))))
             return
 
         flags = StandaloneFlag.NONE
@@ -7018,7 +7018,7 @@ class StandaloneTrigger(DeviceRequiredUnit):
         elif resp.status == Status.DEVICE_MODE_ERROR:
             print(color_string((CR, "mode not armed or invalid state")))
         elif resp.status == Status.PAR_ERR:
-            print(color_string((CR, "refused (likely missing opt-in)")))
+            print(color_string((CR, f"refused {C0}( {CR}likely missing opt-in{C0} ){CR}")))
         else:
             print(color_string((CR, f"trigger failed: status={resp.status}")))
 
@@ -7042,18 +7042,18 @@ class StandaloneEsbInject(DeviceRequiredUnit):
         parser.add_argument('--addr', required=True, metavar='<hex>',
                             help='target 10-hex-char address, base-first as a capture shows it')
         parser.add_argument('--key', required=True, metavar='<hex>',
-                            help='16-byte device key (hex)')
+                            help='16-byte device key ( hex )')
         parser.add_argument('--text', required=True, metavar='<str>', help='text to type')
         parser.add_argument('--layout', default='us', choices=['us', 'dk'],
-                            help='keyboard layout (default us)')
+                            help='keyboard layout ( default us )')
         parser.add_argument('--counter', type=lambda s: int(s, 0), default=0, metavar='<n>',
-                            help='start AES counter (at/ahead of the receiver; default 0)')
+                            help='start AES counter ( at/ahead of the receiver; default 0 )')
         parser.add_argument('--bitrate', choices=['1m', '2m'], default='2m',
-                            help='PHY bitrate (default 2m)')
+                            help='PHY bitrate ( default 2m )')
         parser.add_argument('--gap', type=int, default=8, metavar='<ms>',
-                            help='per-frame gap in ms (default 8)')
+                            help='per-frame gap in ms ( default 8 )')
         parser.add_argument('--repeat', type=int, default=1, metavar='<n>',
-                            help='whole-job repeats (default 1)')
+                            help='whole-job repeats ( default 1 )')
         return parser
 
     def on_exec(self, args):
@@ -7065,10 +7065,10 @@ class StandaloneEsbInject(DeviceRequiredUnit):
             print(color_string((CR, "--addr and --key must be hex")))
             return
         if len(addr) != 5:
-            print(color_string((CR, "--addr must be 5 bytes (10 hex chars)")))
+            print(color_string((CR, f"--addr must be 5 bytes {C0}( {CR}10 hex chars{C0} ){CR}")))
             return
         if len(key) != 16:
-            print(color_string((CR, "--key must be 16 bytes (32 hex chars)")))
+            print(color_string((CR, f"--key must be 16 bytes {C0}( {CR}32 hex chars{C0} ){CR}")))
             return
 
         frames, skipped = cli_esb.esb_build_keyboard_frames(
@@ -7080,7 +7080,7 @@ class StandaloneEsbInject(DeviceRequiredUnit):
             print(color_string((CR, "nothing to inject")))
             return
         if len(frames) > 64:
-            print(color_string((CR, f"{len(frames)} frames exceeds the device buffer (64); shorten the text")))
+            print(color_string((CR, f"{len(frames)} frames exceeds the device buffer {C0}( {CR}64{C0} ){CR}; shorten the text")))
             return
 
         resp = self.cmd.standalone_set_mode(StandaloneMode.ESB_INJECT)
@@ -7139,17 +7139,17 @@ class StandaloneEsbEnum(DeviceRequiredUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'Enumerate a Unifying dongle by pinging prefixes (ACK = device)'
+        parser.description = 'Enumerate a Unifying dongle by pinging prefixes ( ACK = device )'
         parser.add_argument('--base', required=True, metavar='<hex>',
-                            help='4-byte dongle base address (8 hex chars)')
+                            help='4-byte dongle base address ( 8 hex chars )')
         parser.add_argument('--prefix-lo', type=lambda s: int(s, 0), default=0, metavar='<n>',
-                            help='first prefix to probe (default 0x00)')
+                            help='first prefix to probe ( default 0x00 )')
         parser.add_argument('--prefix-hi', type=lambda s: int(s, 0), default=0xFF, metavar='<n>',
-                            help='last prefix to probe, inclusive (default 0xFF)')
+                            help='last prefix to probe, inclusive ( default 0xFF )')
         parser.add_argument('--bitrate', choices=['1m', '2m'], default='2m',
-                            help='PHY bitrate (default 2m)')
+                            help='PHY bitrate ( default 2m )')
         parser.add_argument('--timeout', type=int, default=60, metavar='<s>',
-                            help='seconds to wait for the sweep (default 60)')
+                            help='seconds to wait for the sweep ( default 60 )')
         return parser
 
     def on_exec(self, args):
@@ -7159,7 +7159,7 @@ class StandaloneEsbEnum(DeviceRequiredUnit):
             print(color_string((CR, "--base must be hex")))
             return
         if len(base) != 4:
-            print(color_string((CR, "--base must be 4 bytes (8 hex chars)")))
+            print(color_string((CR, f"--base must be 4 bytes {C0}( {CR}8 hex chars{C0} ){CR}")))
             return
         if not (0 <= args.prefix_lo <= args.prefix_hi <= 0xFF):
             print(color_string((CR, "prefix range must be 0..255 and lo <= hi")))
@@ -7190,18 +7190,18 @@ class StandaloneEsbEnum(DeviceRequiredUnit):
             if data:
                 break
         if not data or len(data) < 5:
-            print(color_string((CY, "no result yet (sweep still running or nothing answered). "
+            print(color_string((CY, f"no result yet {C0}( {CY}sweep still running or nothing answered{C0} ){CY}. "
                                     "Re-run `standalone get-result` to poll.")))
             return
         rbase, n = data[:4], data[4]
         prefixes = list(data[5:5 + n])
         if not prefixes:
             print(color_string((CY, f"no prefixes answered on base {rbase.hex().upper()} "
-                                    "(dongle out of range, wrong base, or not Unifying)")))
+                                    f"{C0}( {CY}dongle out of range, wrong base, or not Unifying{C0} ){CY}")))
             return
         print(color_string((CG, f"{n} device address(es) on dongle {rbase.hex().upper()}:")))
         for p in prefixes:
-            tag = " (dongle)" if p == 0x00 else ""
+            tag = " ( dongle )" if p == 0x00 else ""
             print(color_string((CG, f"  {rbase.hex().upper()}{p:02X}{tag}")))
         print(color_string((CY, "feed an address to `standalone esb-inject --addr <10hex>` "
                                 "or capture its pairing")))
@@ -7225,19 +7225,19 @@ class StandaloneEsbPrx(DeviceRequiredUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'Emulate a Unifying receiver: RX + decrypt keystrokes (test peer)'
+        parser.description = 'Emulate a Unifying receiver: RX + decrypt keystrokes ( test peer )'
         parser.add_argument('--addr', required=True, metavar='<hex>',
                             help='address to listen on, 10 hex chars base-first')
         parser.add_argument('--key', required=True, metavar='<hex>',
-                            help='16-byte device key (hex), shared with the injector')
+                            help='16-byte device key ( hex ), shared with the injector')
         parser.add_argument('--channel', type=int, default=5, metavar='<n>',
-                            help='fixed channel 0..100 (default 5); esb-inject sweeps, so any works')
+                            help='fixed channel 0..100 ( default 5 ); esb-inject sweeps, so any works')
         parser.add_argument('--hop', choices=['on', 'off'], default='off',
                             help='hop the Unifying channel set instead of a fixed channel')
         parser.add_argument('--ack', choices=['on', 'off'], default='on',
-                            help='ACK received frames like a real receiver (needed to answer esb-enum)')
+                            help='ACK received frames like a real receiver ( needed to answer esb-enum )')
         parser.add_argument('--bitrate', choices=['1m', '2m'], default='2m',
-                            help='PHY bitrate (default 2m)')
+                            help='PHY bitrate ( default 2m )')
         return parser
 
     def on_exec(self, args):
@@ -7248,10 +7248,10 @@ class StandaloneEsbPrx(DeviceRequiredUnit):
             print(color_string((CR, "--addr and --key must be hex")))
             return
         if len(addr) != 5:
-            print(color_string((CR, "--addr must be 5 bytes (10 hex chars)")))
+            print(color_string((CR, f"--addr must be 5 bytes {C0}( {CR}10 hex chars{C0} ){CR}")))
             return
         if len(key) != 16:
-            print(color_string((CR, "--key must be 16 bytes (32 hex chars)")))
+            print(color_string((CR, f"--key must be 16 bytes {C0}( {CR}32 hex chars{C0} ){CR}")))
             return
         if not (0 <= args.channel <= 100):
             print(color_string((CR, "--channel must be 0..100")))
@@ -7274,7 +7274,7 @@ class StandaloneEsbPrx(DeviceRequiredUnit):
             print(color_string((CR, f"trigger failed: status={resp.status}")))
             return
         where = "hopping the Unifying set" if args.hop == 'on' else f"channel {args.channel}"
-        print(color_string((CG, f"receiver listening on {addr.hex().upper()} ({where}). "
+        print(color_string((CG, f"receiver listening on {addr.hex().upper()} {C0}( {CG}{where}{C0} ){CG}. "
                                 "Inject from the other CU, then `standalone esb-prx get-result`.")))
 
 
@@ -7298,14 +7298,14 @@ class StandaloneEsbPair(DeviceRequiredUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = 'Transmit a Unifying pairing handshake (key-recovery test source)'
+        parser.description = 'Transmit a Unifying pairing handshake ( key-recovery test source )'
         parser.add_argument('--device-addr', default=None, metavar='<hex>',
-                            help='assigned device RF address, 10 hex chars (default random)')
-        parser.add_argument('--name', default='CU-TEST', help="device name (default CU-TEST)")
+                            help='assigned device RF address, 10 hex chars ( default random )')
+        parser.add_argument('--name', default='CU-TEST', help="device name ( default CU-TEST )")
         parser.add_argument('--repeat', type=int, default=5, metavar='<n>',
-                            help='retransmit the handshake N times so capture catches it (default 5)')
+                            help='retransmit the handshake N times so capture catches it ( default 5 )')
         parser.add_argument('--bitrate', choices=['1m', '2m'], default='2m',
-                            help='PHY bitrate (default 2m)')
+                            help='PHY bitrate ( default 2m )')
         return parser
 
     def on_exec(self, args):
@@ -7318,7 +7318,7 @@ class StandaloneEsbPair(DeviceRequiredUnit):
                 print(color_string((CR, "--device-addr must be hex")))
                 return
             if len(dev_addr) != 5:
-                print(color_string((CR, "--device-addr must be 5 bytes (10 hex chars)")))
+                print(color_string((CR, f"--device-addr must be 5 bytes {C0}( {CR}10 hex chars{C0} ){CR}")))
                 return
         else:
             dev_addr = os.urandom(5)
@@ -7329,7 +7329,7 @@ class StandaloneEsbPair(DeviceRequiredUnit):
         res = cli_esb.unifying_pairing_key(frames)
         print(color_string((CG, f"pairing for device {dev_addr.hex().upper()} name {args.name!r}")))
         print(color_string((CY, f"expected key: {res['device_key'].hex()}  "
-                                "(what `get-result --pairing` should recover)")))
+                                f"{C0}( {CY}what `get-result --pairing` should recover{C0} ){CY}")))
 
         pair_addr = cli_esb.UNIFYING_GLOBAL_PAIRING_ADDRESS          # BB:0A:DC:A5:75
         resp = self.cmd.standalone_set_mode(StandaloneMode.ESB_INJECT)
@@ -7381,19 +7381,19 @@ class StandaloneZbLeave(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = 'Transmit a NWK-secured Leave to force a Zigbee device to re-pair'
-        parser.add_argument('--key', required=True, metavar='<hex>', help='16-byte network key (hex)')
+        parser.add_argument('--key', required=True, metavar='<hex>', help='16-byte network key ( hex )')
         parser.add_argument('--target', required=True, metavar='<hex>',
-                            help='target device short address (4 hex chars)')
+                            help='target device short address ( 4 hex chars )')
         parser.add_argument('--channel', type=int, required=True, metavar='<n>', help='Zigbee channel 11..26')
-        parser.add_argument('--dst-pan', required=True, metavar='<hex>', help='PAN id (4 hex chars)')
+        parser.add_argument('--dst-pan', required=True, metavar='<hex>', help='PAN id ( 4 hex chars )')
         parser.add_argument('--src-ieee', required=True, metavar='<hex>',
-                            help='spoofed source (coordinator) IEEE, 16 hex chars')
+                            help='spoofed source ( coordinator ) IEEE, 16 hex chars')
         parser.add_argument('--src', default='0000', metavar='<hex>',
-                            help='spoofed source short address (default 0000 = coordinator)')
+                            help='spoofed source short address ( default 0000 = coordinator )')
         parser.add_argument('--counter', type=lambda s: int(s, 0), default=1, metavar='<n>',
-                            help='NWK frame counter, ahead of the target (default 1)')
-        parser.add_argument('--key-seq', type=int, default=0, metavar='<n>', help='network key sequence (default 0)')
-        parser.add_argument('--repeat', type=int, default=3, metavar='<n>', help='retransmit N times (default 3)')
+                            help='NWK frame counter, ahead of the target ( default 1 )')
+        parser.add_argument('--key-seq', type=int, default=0, metavar='<n>', help='network key sequence ( default 0 )')
+        parser.add_argument('--repeat', type=int, default=3, metavar='<n>', help='retransmit N times ( default 3 )')
         parser.add_argument('--no-rejoin', action='store_true', help='leave without the rejoin flag')
         return parser
 
@@ -7409,7 +7409,7 @@ class StandaloneZbLeave(DeviceRequiredUnit):
             print(color_string((CR, "--key/--target/--dst-pan/--src/--src-ieee must be hex")))
             return
         if len(key) != 16:
-            print(color_string((CR, "--key must be 16 bytes (32 hex chars)")))
+            print(color_string((CR, f"--key must be 16 bytes {C0}( {CR}32 hex chars{C0} ){CR}")))
             return
         if not (11 <= args.channel <= 26):
             print(color_string((CR, "--channel must be 11..26")))
@@ -7423,7 +7423,7 @@ class StandaloneZbLeave(DeviceRequiredUnit):
             print(color_string((CR, f"could not build Leave: {e}")))
             return
         if len(frame) > 60:
-            print(color_string((CR, f"frame too large for config ({len(frame)}B)")))
+            print(color_string((CR, f"frame too large for config {C0}( {CR}{len(frame)}B{C0} ){CR}")))
             return
 
         resp = self.cmd.standalone_set_mode(StandaloneMode.ZB_TX)
@@ -7437,7 +7437,7 @@ class StandaloneZbLeave(DeviceRequiredUnit):
             return
         resp = self.cmd.standalone_trigger()
         if resp.status == Status.SUCCESS:
-            rj = "" if args.no_rejoin else " (rejoin)"
+            rj = "" if args.no_rejoin else " ( rejoin )"
             print(color_string((CG, f"transmitted Leave{rj} to {target:04X} on ch {args.channel} "
                                     f"x{max(1, args.repeat)}. Capture the rejoin on another CU "
                                     "and recover the key with cli_zigbee.")))
@@ -7473,14 +7473,14 @@ class StandaloneDisarm(DeviceRequiredUnit):
             try:
                 from chameleon_enum import StandaloneState
                 if self.cmd.standalone_get_mode()[0] == StandaloneState.DISARMED:
-                    print(color_string((CG, "disarmed (ack was slow — confirmed via state)")))
+                    print(color_string((CG, f"disarmed {C0}( {CG}ack was slow — confirmed via state{C0} ){CG}")))
                     return
             except Exception as confirm_e:
                 # Don't hide a broken confirmation check behind the original
                 # error — an ImportError here means the fallback never ran at
                 # all, which is worth knowing even though the outcome (report
                 # the original failure) is the same either way.
-                print(color_string((CY, f"(disarm-state check also failed: {confirm_e})")))
+                print(color_string((CY, f"{C0}( {CY}disarm-state check also failed: {confirm_e}{C0} ){CY}")))
             print(color_string((CR, f"disarm failed: {e}")))
             print(color_string((CY, "Use a button bound to STANDALONE_DISARM to disarm manually.")))
 
@@ -7506,7 +7506,7 @@ def parse_read_replay_buffer(raw: bytes):
 
 def read_replay_table(recs):
     if not recs:
-        return "  (no clones recorded)"
+        return "  ( no clones recorded )"
     return "\n".join(
         f"  [{i}] uid {r['uid']}  atqa {r['atqa']}  sak {r['sak']:02x}  "
         f"sectors {r['sectors_read']}/{r['sectors_total']}"
@@ -7533,7 +7533,7 @@ def parse_autoclone_buffer(raw: bytes):
 
 def autoclone_table(recs):
     if not recs:
-        return "  (no clone attempts recorded)"
+        return "  ( no clone attempts recorded )"
     return "\n".join(
         f"  [{i}] {r['result_name']:<10}  uid {r['uid'] or '-'}  blocks {r['blocks_written']}"
         for i, r in enumerate(recs))
@@ -7556,7 +7556,7 @@ def parse_dict_check_buffer(raw: bytes):
 
 def dict_check_table(recs):
     if not recs:
-        return "  (no sectors checked)"
+        return "  ( no sectors checked )"
     lines = []
     for r in recs:
         a = r['key_a'] if r['found_a'] else "--"
@@ -7574,19 +7574,19 @@ def _standalone_result_args_parser(description: str) -> ArgumentParserNoExit:
                         help='write output to file instead of stdout')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--raw',  action='store_true',
-                       help='dump raw bytes (no parsing)')
+                       help='dump raw bytes ( no parsing )')
     group.add_argument('--json', action='store_true',
                        help='emit parsed sessions as JSON')
     group.add_argument('--dump', action='store_true',
                        help='dump every frame in each session')
     group.add_argument('--pm3', default=None, metavar='<prefix>',
-                       help='write each session as a Proxmark3 .trace (<prefix>-NN.trace)')
+                       help='write each session as a Proxmark3 .trace ( <prefix>-NN.trace )')
     parser.add_argument('--pairing', action='store_true',
                         help='[esb] derive the Unifying AES link key from captured pairing frames')
     parser.add_argument('--key', default=None, metavar='<hex>',
-                        help='[esb] 16-byte device key (hex) to decrypt captured keyboard frames to text')
+                        help='[esb] 16-byte device key ( hex ) to decrypt captured keyboard frames to text')
     parser.add_argument('--layout', default='us', choices=['us', 'dk'],
-                        help='[esb] keyboard layout for --key decryption (default us)')
+                        help='[esb] keyboard layout for --key decryption ( default us )')
     return parser
 
 
@@ -7599,7 +7599,7 @@ def _esb_unifying_analyze(payloads, args):
         info = cli_esb.unifying_pairing_key(payloads)
         if info is None:
             print(color_string((CY, "pairing: req1/req2/rsp1/rsp2 not all present in capture "
-                                     "(need the full handshake to derive the key)")))
+                                     f"{C0}( {CY}need the full handshake to derive the key{C0} ){CY}")))
         else:
             name = f" name '{info['device_name']}'" if info['device_name'] else ""
             scope = "full pairing" if info['full_pairing'] else "key material only"
@@ -7613,7 +7613,7 @@ def _esb_unifying_analyze(payloads, args):
             print(color_string((CR, "--key must be hex")))
             return
         if len(key) != 16:
-            print(color_string((CR, "--key must be 16 bytes (32 hex chars)")))
+            print(color_string((CR, f"--key must be 16 bytes {C0}( {CR}32 hex chars{C0} ){CR}")))
             return
         n = sum(1 for p in payloads if cli_esb.esb_decrypt_keyboard_frame(key, p) is not None)
         if not n:
@@ -7639,7 +7639,7 @@ def _standalone_render_result(args, mode, raw: bytes):
 
     if args.pm3:
         if mode != StandaloneMode.HF14A_TAP_SNIFF:
-            print(color_string((CY, f"--pm3 applies to hf14a_tap_sniff (mode={mode.name})")))
+            print(color_string((CY, f"--pm3 applies to hf14a_tap_sniff {C0}( {CY}mode={mode.name}{C0} ){CY}")))
             return
         import pm3_trace
         written = pm3_trace.export_tap_sniff_sessions_to_pm3(raw, args.pm3)
@@ -7647,7 +7647,7 @@ def _standalone_render_result(args, mode, raw: bytes):
             print(color_string((CY, "no sessions to export")))
         else:
             for fn, nframes, status in written:
-                print(color_string((CG, f"  {fn}  ({nframes} frame(s), status 0x{status:02x})")))
+                print(color_string((CG, f"  {fn}  {C0}( {CG}{nframes} frame(s), status 0x{status:02x}{C0} ){CG}")))
         return
 
     if args.raw or (args.file and not (args.json or args.dump)):
@@ -8047,7 +8047,7 @@ def find_chamdata_drive():
         if 'microsoft' in Path('/proc/version').read_text().lower():
             out = subprocess.run(
                 ['powershell.exe', '-NoProfile', '-Command',
-                 f"(Get-Volume -FileSystemLabel {CHAMDATA_LABEL}).DriveLetter"],
+                 f"( Get-Volume -FileSystemLabel {CHAMDATA_LABEL} ).DriveLetter"],
                 capture_output=True, text=True, timeout=15).stdout.strip()
             if len(out) == 1 and out.isalpha():
                 p = Path('/mnt') / out.lower()
@@ -8071,8 +8071,8 @@ class StandaloneDecode(BaseCLIUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = _standalone_result_args_parser('Decode saved standalone results offline')
         parser.add_argument('path', metavar='<path>', nargs='?', default=None,
-                            help='a <mode>.bin file or a folder of them (default: the mounted '
-                                 'CHAMDATA drive)')
+                            help='a <mode>.bin file or a folder of them ( default: the mounted '
+                                 'CHAMDATA drive )')
         parser.add_argument('--mode', default=None, metavar='<name|hex>',
                             help='mode for a file not named <mode>.bin')
         return parser
@@ -8108,7 +8108,7 @@ class StandaloneDecode(BaseCLIUnit):
                 print(color_string((CR, f"{f.name}: unknown mode, use --mode <name|hex>")))
                 continue
             if many:
-                print(color_string((CG, f"== {f.name} ({mode.name.lower().replace('_', '-')}) ==")))
+                print(color_string((CG, f"== {f.name} {C0}( {CG}{mode.name.lower().replace('_', '-')}{C0} ){CG} ==")))
             fargs = argparse.Namespace(**vars(args))
             if many and args.pm3:
                 fargs.pm3 = f"{args.pm3}-{f.stem[4:].lower()}"
@@ -8143,7 +8143,7 @@ class StandaloneModes(DeviceRequiredUnit):
         if not avail:
             print(color_string((CR,
                 "failed to read mode availability from device "
-                "(older firmware without this command?)")))
+                f"{C0}( {CR}older firmware without this command?{C0} ){CR}")))
             return
 
         print(f"  {'mode':<16}  available")
@@ -8271,20 +8271,20 @@ class StandaloneConfig(DeviceRequiredUnit):
         parser.description = 'Read or write mode-specific config'
         parser.add_argument('mode', help='target mode name')
         parser.add_argument('--block',    type=int, default=None,
-                            help='[authtrace] target block (0-255)')
+                            help='[authtrace] target block ( 0-255 )')
         parser.add_argument('--key-type', choices=['A', 'B'], default=None,
                             help='[authtrace] MIFARE key type')
         parser.add_argument('--key',      default=None,
                             help='[authtrace] 12-hex-char sector key '
-                                 '(e.g. FFFFFFFFFFFF)')
+                                 '( e.g. FFFFFFFFFFFF )')
         parser.add_argument('--timeout',  type=int, default=None,
-                            help='[authtrace] tag-poll timeout in ms (100-30000); '
-                                 '[hf14a-tap-sniff] capture duration in ms (100-30000); '
-                                 '[relay] WTX ms (500-10000)')
+                            help='[authtrace] tag-poll timeout in ms ( 100-30000 ); '
+                                 '[hf14a-tap-sniff] capture duration in ms ( 100-30000 ); '
+                                 '[relay] WTX ms ( 500-10000 )')
         parser.add_argument('--min-level', choices=list(CANARY_LEVELS), default=None,
                             help='[nfc-canary] ignore windows that never get this deep')
         parser.add_argument('--cooldown', type=int, default=None,
-                            help='[nfc-canary] quiet seconds before a window closes (1-255)')
+                            help='[nfc-canary] quiet seconds before a window closes ( 1-255 )')
         parser.add_argument('--ble', choices=['off', 'alert', 'end', 'both'], default=None,
                             help='[nfc-canary] which BLE notifications to send')
         parser.add_argument('--read-blocks', choices=['on', 'off'], default=None,
@@ -8292,42 +8292,42 @@ class StandaloneConfig(DeviceRequiredUnit):
         parser.add_argument('--also-slot', choices=['on', 'off'], default=None,
                             help='[autoclone] also clone the source into the active slot')
         parser.add_argument('--sectors', type=int, default=None,
-                            help='[dict-check] number of sectors to test (1-16)')
+                            help='[dict-check] number of sectors to test ( 1-16 )')
         parser.add_argument('--port', type=int, default=None,
-                            help='[usb-net] TCP port (1-65535, default 18888)')
+                            help='[usb-net] TCP port ( 1-65535, default 18888 )')
         parser.add_argument('--gateway', choices=['on', 'off'], default=None,
-                            help='[usb-net] DHCP offers the CU as default gateway (default off)')
+                            help='[usb-net] DHCP offers the CU as default gateway ( default off )')
         parser.add_argument('--auto', choices=['on', 'off'], default=None,
                             help='[usb-net/usb-msc] keep it on whenever USB is attached, beside any other mode')
         parser.add_argument('--class', dest='net_class', choices=['ecm', 'rndis', 'default'], default=None,
-                            help='[usb-net] host class: ecm (Linux, macOS), rndis (Windows), default = build default')
+                            help='[usb-net] host class: ecm ( Linux, macOS ), rndis ( Windows ), default = build default')
         parser.add_argument('--channel', type=int, default=None,
-                            help='[zigbee] 802.15.4 channel 11-26, or 0 to hop over all (default 11); '
-                                 '[esb] MHz offset from 2400, 0-100, or 255 to hop over the whole range (default 5)')
+                            help='[zigbee] 802.15.4 channel 11-26, or 0 to hop over all ( default 11 ); '
+                                 '[esb] MHz offset from 2400, 0-100, or 255 to hop over the whole range ( default 5 )')
         parser.add_argument('--channels', default=None, metavar='<list>',
                             help='[zigbee] hop only over these channels, e.g. "15,20,25" or '
-                                 '"15,20-23" (11-26) -- instead of --channel 0\'s full 11-26 sweep')
+                                 '"15,20-23" ( 11-26 ) -- instead of --channel 0\'s full 11-26 sweep')
         parser.add_argument('--dwell', type=int, default=None,
-                            help='[zigbee/esb] hop dwell per channel in ms (50-60000, default 500)')
+                            help='[zigbee/esb] hop dwell per channel in ms ( 50-60000, default 500 )')
         parser.add_argument('--address', default=None,
                             help='[esb] 10-hex-char known address, base-first as a capture shows it '
-                                 '(e.g. a paired Logitech Unifying receiver\'s address)')
+                                 '( e.g. a paired Logitech Unifying receiver\'s address )')
         parser.add_argument('--bitrate', choices=['1m', '2m'], default=None,
-                            help='[esb] PHY bitrate (default 2m)')
+                            help='[esb] PHY bitrate ( default 2m )')
         parser.add_argument('--prefix-lo', type=int, default=None,
-                            help='[esb-promisc] low end of the device-ID guess range (0-255, default 0)')
+                            help='[esb-promisc] low end of the device-ID guess range ( 0-255, default 0 )')
         parser.add_argument('--prefix-hi', type=int, default=None,
-                            help='[esb-promisc] high end of the device-ID guess range, inclusive (0-255, default 7)')
+                            help='[esb-promisc] high end of the device-ID guess range, inclusive ( 0-255, default 7 )')
         parser.add_argument('--hop', choices=['on', 'off'], default=None,
                             help='[esb-promisc] sweep the Unifying channel set instead of one fixed channel')
         parser.add_argument('--strict', choices=['on', 'off'], default=None,
                             help='[esb-promisc] only log Unifying frames with a valid vendor checksum')
         parser.add_argument('--start', type=int, default=None,
-                            help='[spectrum] sweep start MHz (2400-2483, default 2400)')
+                            help='[spectrum] sweep start MHz ( 2400-2483, default 2400 )')
         parser.add_argument('--end', type=int, default=None,
-                            help='[spectrum] sweep end MHz, inclusive (2400-2483, default 2483)')
+                            help='[spectrum] sweep end MHz, inclusive ( 2400-2483, default 2483 )')
         parser.add_argument('--repeat', type=int, default=None,
-                            help='[spectrum] ED samples per point, peak-hold (1-32, default 1); '
+                            help='[spectrum] ED samples per point, peak-hold ( 1-32, default 1 ); '
                                  'raises the odds of catching an intermittent/bursty emitter '
                                  'at the cost of a slower sweep')
         return parser
@@ -8404,12 +8404,12 @@ class StandaloneConfig(DeviceRequiredUnit):
             else:
                 wtx_ms = 2000  # firmware default
             lines = [
-                f"wtx    {wtx_ms} ms  (time to request from reader via WTX "
-                f"while BLE round-trip completes)"
+                f"wtx    {wtx_ms} ms  ( time to request from reader via WTX "
+                f"while BLE round-trip completes )"
                 + (color_string((CY, "  [default]")) if not raw or len(raw) < 4 else ""),
                 "link   auto-pair nearest available CU in relay mode",
-                "role   lower MAC = RELAY_CARD (reader side), "
-                "higher MAC = RELAY_READER (card side)",
+                "role   lower MAC = RELAY_CARD ( reader side ), "
+                "higher MAC = RELAY_READER ( card side )",
                 "",
                 color_string((CY, "Ultra only. Arm both units with `standalone trigger` "
                                    "or a STANDALONE_TOGGLE button.")),
@@ -8479,7 +8479,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                     if resp.status == Status.SUCCESS:
                         chans = ','.join(str(11 + i) for i in range(16) if mask & (1 << i))
                         print(color_string((CG,
-                            f"zigbee set to hop {{{chans}}}, dwell {dw} ms (applied immediately if armed)")))
+                            f"zigbee set to hop {{{chans}}}, dwell {dw} ms {C0}( {CG}applied immediately if armed{C0} ){CG}")))
                     else:
                         print(color_string((CR, f"set-config failed: status={resp.status}")))
                     return
@@ -8490,7 +8490,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                 resp = self.cmd.standalone_set_config(mode, struct.pack('<BBH', 1, ch, dw))
                 if resp.status == Status.SUCCESS:
                     what = f"channel {ch}" if ch else f"hopping 11-26, dwell {dw} ms"
-                    print(color_string((CG, f"zigbee set to {what} (applied immediately if armed)")))
+                    print(color_string((CG, f"zigbee set to {what} {C0}( {CG}applied immediately if armed{C0} ){CG}")))
                 else:
                     print(color_string((CR, f"set-config failed: status={resp.status}")))
                 return
@@ -8540,7 +8540,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                 resp = self.cmd.standalone_set_config(mode, struct.pack('<BHBB', 1, start, count, repeat))
                 if resp.status == Status.SUCCESS:
                     print(color_string((CG,
-                        f"spectrum set to {start}-{end} MHz ({count} point(s)), repeat={repeat}; "
+                        f"spectrum set to {start}-{end} MHz {C0}( {CG}{count} point(s){C0} ){CG}, repeat={repeat}; "
                         f"applies to the next trigger")))
                 else:
                     print(color_string((CR, f"set-config failed: status={resp.status}")))
@@ -8551,13 +8551,13 @@ class StandaloneConfig(DeviceRequiredUnit):
                 count = blob[3]
                 repeat = blob[4] if len(blob) >= 5 else 1
                 lines = [
-                    f"range:   {start}-{start + count - 1} MHz ({count} point(s))",
-                    f"repeat:  {repeat} ED sample(s)/point (peak-hold)",
+                    f"range:   {start}-{start + count - 1} MHz ( {count} point(s) )",
+                    f"repeat:  {repeat} ED sample(s)/point ( peak-hold )",
                 ]
                 for line in _box("Spectrum Config", lines, color=CC, min_width=36):
                     print(line)
             else:
-                print(color_string((CY, f"no persisted config — full band {SA_MIN}-{SA_MAX} MHz (84 points), repeat=1")))
+                print(color_string((CY, f"no persisted config — full band {SA_MIN}-{SA_MAX} MHz {C0}( {CY}84 points{C0} ){CY}, repeat=1")))
             return
 
         if mode == StandaloneMode.ESB:
@@ -8575,7 +8575,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                 if args.address is not None:
                     hexstr = args.address.strip().replace(':', '')
                     if len(hexstr) != 10:
-                        print(color_string((CR, "--address must be 10 hex chars (5 bytes)")))
+                        print(color_string((CR, f"--address must be 10 hex chars {C0}( {CR}5 bytes{C0} ){CR}")))
                         return
                     try:
                         addr = bytes.fromhex(hexstr)
@@ -8606,7 +8606,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                     what = f"channel {ch}" if ch != 0xFF else f"hopping 0-100, dwell {dw} ms"
                     print(color_string((CG,
                         f"esb set to address {addr.hex()}, {what}, bitrate {'2M' if br else '1M'} "
-                        f"(applied immediately if armed)")))
+                        f"{C0}( {CG}applied immediately if armed{C0} ){CG}")))
                 else:
                     print(color_string((CR, f"set-config failed: status={resp.status}")))
                 return
@@ -8615,7 +8615,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                 addr = blob[1:6]
                 ch, br = blob[6], blob[7]
                 dw = int.from_bytes(blob[8:10], 'little')
-                addr_str = addr.hex() if any(addr) else '(unset)'
+                addr_str = addr.hex() if any(addr) else '( unset )'
                 lines = [
                     f"address:  {addr_str}",
                     f"channel:  {ch if ch != 0xFF else 'hop'}",
@@ -8625,7 +8625,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                 for line in _box("ESB Config", lines, color=CC, min_width=36):
                     print(line)
             else:
-                print(color_string((CY, "no persisted config — address unset (mode will refuse to arm)")))
+                print(color_string((CY, f"no persisted config — address unset {C0}( {CY}mode will refuse to arm{C0} ){CY}")))
             return
 
         if mode == StandaloneMode.ESB_PROMISC:
@@ -8662,7 +8662,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                     where = "hopping the Unifying set" if (flags & 0x01) else f"channel {ch}"
                     strict = ", strict Unifying-checksum filter" if (flags & 0x02) else ""
                     print(color_string((CG,
-                        f"esb-promisc set to {where}{strict} (takes effect on next trigger)")))
+                        f"esb-promisc set to {where}{strict} {C0}( {CG}takes effect on next trigger{C0} ){CG}")))
                 else:
                     print(color_string((CR, f"set-config failed: status={resp.status}")))
                 return
@@ -8670,7 +8670,7 @@ class StandaloneConfig(DeviceRequiredUnit):
             if blob and len(blob) >= 4 and blob[0] == 1:
                 fl = blob[4] if len(blob) >= 5 else 0
                 lines = [
-                    f"channel:    {blob[1]}" + ("  (hop: Unifying set)" if (fl & 0x01) else ""),
+                    f"channel:    {blob[1]}" + ("  ( hop: Unifying set )" if (fl & 0x01) else ""),
                     f"prefix-lo:  {blob[2]}",
                     f"prefix-hi:  {blob[3]}",
                     f"hop:        {'on' if (fl & 0x01) else 'off'}",
@@ -8709,7 +8709,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                 resp = self.cmd.standalone_set_config(mode, struct.pack('<BBH', 1, flags, port))
                 if resp.status == Status.SUCCESS:
                     print(color_string((CG, "usb-net config stored; applied now"
-                                            + (" (USB re-enumerates)" if args.auto or args.net_class else ""))))
+                                            + (" ( USB re-enumerates )" if args.auto or args.net_class else ""))))
                 else:
                     print(color_string((CR, f"set-config failed: status={resp.status}")))
                 return
@@ -8797,14 +8797,14 @@ class StandaloneConfig(DeviceRequiredUnit):
                     f"version:    {ver}",
                     f"also-slot:  {'on' if als else 'off'}",
                     "",
-                    color_string((CY, "Scan source (1st action press), present magic card "
-                                       "(2nd action press). Needs --opt-in to arm.")),
+                    color_string((CY, f"Scan source {C0}( {CY}1st action press{C0} ){CY}, present magic card "
+                                       f"{C0}( {CY}2nd action press{C0} ){CY}. Needs --opt-in to arm.")),
                 ]
                 for line in _box("Autoclone Config", lines, color=CC, min_width=50):
                     print(line)
             else:
                 print(color_string((CY, "no persisted config — default also-slot off")))
-                print(color_string((CY, "Scan source (1st action press), present magic card (2nd action press). Needs --opt-in to arm.")))
+                print(color_string((CY, f"Scan source {C0}( {CY}1st action press{C0} ){CY}, present magic card {C0}( {CY}2nd action press{C0} ){CY}. Needs --opt-in to arm.")))
             return
 
         if mode == StandaloneMode.DICT_CHECK:
@@ -8845,7 +8845,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                 kname = {0x60: 'A', 0x61: 'B'}.get(typ, f'?(0x{typ:02x})')
                 lines = [
                     f"version:  {ver}",
-                    f"type:     {kname} (0x{typ:02x})",
+                    f"type:     {kname} ( 0x{typ:02x} )",
                     f"block:    {block}",
                     f"timeout:  {timeout} ms",
                     f"key:      {key}",
@@ -8853,7 +8853,7 @@ class StandaloneConfig(DeviceRequiredUnit):
                 for line in _box("AuthTrace Config", lines, color=CC, min_width=36):
                     print(line)
             else:
-                print(f"  raw ({len(blob)} bytes): {blob.hex()}")
+                print(f"  raw ( {len(blob)} bytes ): {blob.hex()}")
             return
 
         if mode != StandaloneMode.AUTHTRACE:
@@ -8941,13 +8941,13 @@ class HFSeosELoad(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
         self.add_slot_args(parser)
         self.add_hf14a_anticoll_args(parser)
         parser.add_argument("-d", "--data", type=str, default=None, metavar="<hex>",
-                            help="Data to present to reader (2-255 bytes). Must be valid BER-TLV.")
+                            help="Data to present to reader ( 2-255 bytes ). Must be valid BER-TLV.")
         parser.add_argument("-o", "--oid", type=str, default=None, metavar="<hex>",
-                            help=f"Target OID (1-32 bytes).")
+                            help=f"Target OID ( 1-32 bytes ).")
         parser.add_argument("-t", "--tag", type=str, default=None, metavar="<hex>",
-                            help=f"Tag of presented data (1-2 bytes).")
+                            help=f"Tag of presented data ( 1-2 bytes ).")
         parser.add_argument("--diversifier", type=str, default=None, metavar="<hex>",
-                            help=f"Simulated card diversifier (1-16 bytes).")
+                            help=f"Simulated card diversifier ( 1-16 bytes ).")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -9027,11 +9027,11 @@ class HFSeosKeys(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
         parser.description = "Load data into emulator memory"
         self.add_slot_args(parser)
         parser.add_argument("-a", "--auth", type=str, metavar="<hex>", required=True,
-                            help="Auth key (16 bytes)")
+                            help="Auth key ( 16 bytes )")
         parser.add_argument("-e", "--privenc", type=str, metavar="<hex>", required=True,
-                            help="PrivEnc key (16 bytes)")
+                            help="PrivEnc key ( 16 bytes )")
         parser.add_argument("-m", "--privmac", type=str, metavar="<hex>", required=True,
-                            help="PrivMac key (16 bytes)")
+                            help="PrivMac key ( 16 bytes )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -9171,6 +9171,6 @@ def indala_encode_raw(fc: int, cn: int) -> bytes:
 def indala_format_output(raw: bytes) -> str:
     """Format Indala raw bytes as PM3-style output string."""
     fc, cn = indala_decode_raw(raw)
-    lines = [f"Indala (len 64)  Raw: {raw.hex().upper()}"]
+    lines = [f"Indala ( len 64 )  Raw: {raw.hex().upper()}"]
     lines.append(f"   Fmt 26  FC: {fc}  Card: {cn}")
     return "\n".join(lines)

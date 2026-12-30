@@ -34,11 +34,11 @@ class HWU2fSetAttestation(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = ("Provision the U2F attestation key + cert into FDS "
-                              "(no recompile). Accepts PEM or DER.")
+                              "( no recompile ). Accepts PEM or DER.")
         parser.add_argument("-k", "--key", required=True, metavar="<file>",
-                            help="P-256 attestation private key (PEM or DER)")
+                            help="P-256 attestation private key ( PEM or DER )")
         parser.add_argument("-c", "--cert", required=True, metavar="<file>",
-                            help="attestation certificate (PEM or DER)")
+                            help="attestation certificate ( PEM or DER )")
         parser.epilog = ("example:\n"
                          "  firmware/tools/gen_u2f_attestation.sh   # or your own openssl key+cert\n"
                          "  hw u2f set-attestation -k att.key -c att.crt")

@@ -20,7 +20,7 @@ MANUFACTURERS = {
     0x0F: 'Hynix / Hyundai, Korea',
     0x10: 'LG-Semiconductors Co. Ltd Korea',
     0x11: 'Emosyn-EM Microelectronics USA',
-    0x12: 'Wisekey Semiconductors (previously INSIDE Technology) France',
+    0x12: 'Wisekey Semiconductors ( previously INSIDE Technology ) France',
     0x13: 'ORGA Kartensysteme GmbH Germany',
     0x14: 'SHARP Corporation Japan',
     0x15: 'ATMEL France',
@@ -65,8 +65,8 @@ MANUFACTURERS = {
     0x3C: 'Verayo Inc. USA',
     0x3D: 'HID Global USA',
     0x3E: 'Productivity Engineering Gmbh Germany',
-    0x3F: 'Austriamicrosystems AG (reserved) Austria',
-    0x40: 'Thales DIS (previously Gemalto SA) France',
+    0x3F: 'Austriamicrosystems AG ( reserved ) Austria',
+    0x40: 'Thales DIS ( previously Gemalto SA ) France',
     0x41: 'Renesas Electronics Corporation Japan',
     0x42: '3Alogics Inc Korea',
     0x43: 'Top TroniQ Asia Limited Hong Kong',
@@ -77,7 +77,7 @@ MANUFACTURERS = {
     0x48: 'Shanghai Quanray Electronics Co. Ltd. China',
     0x49: 'MediaTek Inc Taiwan',
     0x4A: 'Angstrem PJSC Russia',
-    0x4B: 'Celisic Semiconductor (Hong Kong) Limited China',
+    0x4B: 'Celisic Semiconductor ( Hong Kong ) Limited China',
     0x4C: 'LEGIC Identsystems AG Switzerland',
     0x4D: 'Balluff GmbH Germany',
     0x4E: 'Oberthur Technologies France',
@@ -109,7 +109,7 @@ MANUFACTURERS = {
     0x68: 'TÜBITAK BILGEM Turkey',
     0x69: 'Huada Semiconductor Co., Ltd China',
     0x6A: 'SEVENEY France',
-    0x6B: 'THALES DIS Design Services SAS (previously ISSM) France',
+    0x6B: 'THALES DIS Design Services SAS ( previously ISSM ) France',
     0x6C: 'Wisesec Ltd Israel',
     0x6D: 'LTD \\"NM-Teh\\" Russia',
     0x70: 'ifm electronic gmbh Germany',
@@ -137,7 +137,7 @@ MANUFACTURERS = {
     0x86: 'Schreiner Group GmbH & Co. KG Germany',
     0x87: 'Beijing SmartChip Microelectronics Technology Company Limited China',
     0x88: 'Datang Microelectronics Technology Co., Ltd. China',
-    0x89: 'Wise Security Technology (Guangzhou) Co., Ltd. China',
+    0x89: 'Wise Security Technology ( Guangzhou ) Co., Ltd. China',
     0x8A: 'CEC Huada Electronic Design Co., Ltd. China',
     0x8B: 'Shanghai Techsun RFID Technology Co., Ltd. China',
     0x8C: 'North China Institute of Computing Technology China',
@@ -148,7 +148,7 @@ MANUFACTURERS = {
     0x91: 'Novo Nordisk A/S Denmark',
     0x92: 'Shandong Huayi Micro-Electronics Technology Co., Ltd. China',
     0x93: 'Abbott Heart Failure USA',
-    0x94: 'P&M Information Technology (Shenzhen) Co., Ltd. China',
+    0x94: 'P&M Information Technology ( Shenzhen ) Co., Ltd. China',
     0x95: 'MARS TECHNOLOGY PTE. LTD. Singapore',
     0x96: 'Trovan Limited Isle of Man',
 }
@@ -327,7 +327,7 @@ def detect_types(sak, atqa, has_ats, hist, hw=None):
             t.append("MIFARE Plus 4K in SL2" if sak & 0x01 else "MIFARE Plus 2K in SL2")
             f |= MTPLUS
         elif sak & 0x01:
-            t.append("TNP3xxx (TagNPlay, Activision Game Appliance)"); f |= MTCLASSIC
+            t.append("TNP3xxx ( TagNPlay, Activision Game Appliance )"); f |= MTCLASSIC
         elif sak & 0x20:
             if has_ats and hw:
                 pt = hw[1]
@@ -358,7 +358,7 @@ def detect_types(sak, atqa, has_ats, hist, hw=None):
                     f |= MTPLUS
                 elif hist:
                     if atqa in (0x0001, 0x0004):
-                        t.append("HID SEOS (smartmx / javacard)"); f |= MTSEOS
+                        t.append("HID SEOS ( smartmx / javacard )"); f |= MTSEOS
                     if atqa in (0x0004, 0x0048):
                         t.append("EMV"); f |= MTEMV
             else:
@@ -369,11 +369,11 @@ def detect_types(sak, atqa, has_ats, hist, hw=None):
             t.append("MIFARE Ultralight"); f |= MTULTRALIGHT
     elif sak == 0x0A:
         if atqa == 0x0003:
-            t.append("FM11RF005SH (FUDAN Shanghai Metro)"); f |= MTFUDAN
+            t.append("FM11RF005SH ( FUDAN Shanghai Metro )"); f |= MTFUDAN
         elif atqa == 0x0005:
-            t.append("FM11RF005M (FUDAN ISO14443A w Crypto-1 algo)"); f |= MTFUDAN
+            t.append("FM11RF005M ( FUDAN ISO14443A w Crypto-1 algo )"); f |= MTFUDAN
     elif sak == 0x53:
-        t.append("FM11RF08SH (FUDAN)"); f |= MTFUDAN
+        t.append("FM11RF08SH ( FUDAN )"); f |= MTFUDAN
     return t, f
 
 
@@ -387,7 +387,7 @@ def multi_uid_types(uid, sak, atqa):
     elif u0 == 0x05:
         h = uid[1] & 0xF0
         names = {0x10: "my-d(tm) command set SLE 66R04/16/32P, SLE 66R04/16/32S",
-                 0x20: "my-d(tm) command set SLE 66R01/16/32P (Type 2 Tag)",
+                 0x20: "my-d(tm) command set SLE 66R01/16/32P ( Type 2 Tag )",
                  0x30: "my-d(tm) move lean SLE 66R01P/66R01PN",
                  0x70: "my-d(tm) move lean SLE 66R01L"}
         if h in names:
@@ -397,30 +397,30 @@ def multi_uid_types(uid, sak, atqa):
             t.append("Infineon MIFARE CLASSIC 1K")
             f = MTCLASSIC
     elif u0 == 0x46 and uid[:7] == b"FSTN10m":
-        t.append('Waveshare NFC-Powered e-Paper 1.54" (please disregard MANUFACTURER mapping above)')
+        t.append('Waveshare NFC-Powered e-Paper 1.54" ( please disregard MANUFACTURER mapping above )')
     elif u0 == 0x57 and uid[:7] == b"WSDZ10m":
-        t.append("Waveshare NFC-Powered e-Paper (please disregard MANUFACTURER mapping above)")
+        t.append("Waveshare NFC-Powered e-Paper ( please disregard MANUFACTURER mapping above )")
     elif u0 == 0x04:
         return None  # NXP: caller uses detect_types
     else:
         sak_map = {0x20: "JCOP 31/41", 0x28: "JCOP31 or JCOP41 v2.3.1",
-                   0x38: "Nokia 6212 or 6131", 0x53: "FM11RF08SH (FUDAN)",
+                   0x38: "Nokia 6212 or 6131", 0x53: "FM11RF08SH ( FUDAN )",
                    0x98: "Gemplus MPCOS"}
         if sak == 0x00:
             t.append("MIFARE Ultralight/C/NTAG Compatible"); f |= MTULTRALIGHT
         elif sak == 0x0A:
             if atqa & 0xFF == 0x03:
-                t.append("FM11RF005SH (FUDAN Shanghai Metro)")
+                t.append("FM11RF005SH ( FUDAN Shanghai Metro )")
             elif atqa & 0xFF == 0x05:
-                t.append("FM11RF005M (FUDAN ISO14443A w Crypto-1 algo)")
+                t.append("FM11RF005M ( FUDAN ISO14443A w Crypto-1 algo )")
         elif sak in sak_map:
             t.append(sak_map[sak])
     return t, f
 
 
 _CTLV_LABEL = {
-    1: "Country code in (ISO 3166-1)",
-    2: "Issuer identification number (ISO 7812-1)",
+    1: "Country code in ( ISO 3166-1 )",
+    2: "Issuer identification number ( ISO 7812-1 )",
     3: "Card service data byte",
     4: "Initial access data",
     5: "Card issuer data",
@@ -494,7 +494,7 @@ def ats_lines(ats, hl=lambda s: s, no=lambda s: s):
     ln = len(ats)
     bad = ats[0] != ln
     if bad:
-        out.append(f"ATS may be corrupted. Length of ATS ({ln} bytes) doesn't match TL")
+        out.append(f"ATS may be corrupted. Length of ATS ( {ln} bytes ) doesn't match TL")
     out.append(f"ATS: {hl(ats.hex(' ').upper())}")
     out.append(f"     {hl(f'{ats[0]:02X}')}...............  TL    length is {hl(ats[0])} bytes")
     if bad:
@@ -507,7 +507,7 @@ def ats_lines(ats, hl=lambda s: s, no=lambda s: s):
         fsc = ATS_FSC[fsci] if fsci < len(ATS_FSC) else -1
         out.append(f"     ...{hl(f'{t0:02X}')}............  T0    TA1 is{'' if ta else no(' NOT')} present, "
                    f"TB1 is{'' if tb else no(' NOT')} present, TC1 is{'' if tc else no(' NOT')} present, "
-                   f"FSCI is {fsci} (FSC = {fsc})")
+                   f"FSCI is {fsci} ( FSC = {fsc} )")
     pos = 2
     if ta and ln > pos:
         b = ats[pos]
@@ -520,8 +520,8 @@ def ats_lines(ats, hl=lambda s: s, no=lambda s: s):
         b = ats[pos]
         sfgi, fwi = b & 0x0F, b >> 4
         sfgt = f"{'' if sfgi else '(not needed) '}{(1 << 12) << sfgi if sfgi else 0}/fc"
-        out.append(f"     .........{hl(f'{b:02X}')}......  TB1   SFGI = {sfgi} (SFGT = {sfgt}), "
-                   f"FWI = {hl(fwi)} (FWT = {(1 << 12) << fwi}/fc)")
+        out.append(f"     .........{hl(f'{b:02X}')}......  TB1   SFGI = {sfgi} ( SFGT = {sfgt} ), "
+                   f"FWI = {hl(fwi)} ( FWT = {(1 << 12) << fwi}/fc )")
         pos += 1
     if tc and ln > pos:
         b = ats[pos]
@@ -533,7 +533,7 @@ def ats_lines(ats, hl=lambda s: s, no=lambda s: s):
         c = len(h)
         if h[0] == 0xC1:
             hist_out.append(f"    {h.hex(' ').upper()}")
-            hist_out.append("    C1.....................   Mifare or (multiple) virtual cards of various type")
+            hist_out.append("    C1.....................   Mifare or ( multiple ) virtual cards of various type")
             if c > 2:
                 hist_out.append(f"       {h[1]:02X}..................   length is {hl(h[1])} bytes")
                 hi, lo = h[2] & 0xF0, h[2] & 0x0F
@@ -560,7 +560,7 @@ def ats_lines(ats, hl=lambda s: s, no=lambda s: s):
                 if lo in vc:
                     hist_out.append(f"                x{lo:X}.........   {vc[lo]}")
         elif h[0] in (0x80, 0x00):
-            hist_out.append(f"{h.hex().upper()}  (compact TLV data object)")
+            hist_out.append(f"{h.hex().upper()}  ( compact TLV data object )")
             hist_out += compact_tlv(h, hl)
         else:
             asc = "".join(chr(x) if 32 <= x < 127 else "." for x in h)

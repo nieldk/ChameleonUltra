@@ -46,7 +46,7 @@ class Tcl:
         # raw_cmd's autoSelect is SELECT-only, so this is the single RATS.
         ats = self.cmd.hf14a_raw(OPT_SELECT, 300, bytes.fromhex("E080"))
         if not ats:
-            raise RuntimeError("no ATS — card not selected (is u2f armed, antennas aligned?)")
+            raise RuntimeError("no ATS — card not selected ( is u2f armed, antennas aligned? )")
         return bytes(ats)
 
     # A CU reader has a 64-byte RC522 FIFO, so one on-air block is PCB + frag +
@@ -115,7 +115,7 @@ def need(cond, msg):
 
 def main():
     ap = argparse.ArgumentParser(description="Test U2F mode via a second ChameleonUltra reader.")
-    ap.add_argument("--port", "-p", help="serial port of the READER CU (auto if omitted)")
+    ap.add_argument("--port", "-p", help="serial port of the READER CU ( auto if omitted )")
     ap.add_argument("--ble", action="store_true", help="connect the reader CU over BLE")
     ap.add_argument("--debug", action="store_true", help="dump raw TX/RX frames")
     args = ap.parse_args()
@@ -132,7 +132,7 @@ def main():
         dev.open(port)
     cmd = chameleon_cmd.ChameleonCMD(dev)
     cmd.set_device_reader_mode(True)
-    print("Reader ready. Hold the two CU antennas together (u2f armed on the other).")
+    print("Reader ready. Hold the two CU antennas together ( u2f armed on the other ).")
 
     t = Tcl(cmd, dbg=args.debug)
     ats = t.open()
@@ -145,7 +145,7 @@ def main():
     data, sw = t.apdu(bytes([0x00, 0x03, 0x00, 0x00, 0x00]))
     ok = (sw == 0x9000 and data == b"U2F_V2")
     print(("  OK  " if ok else "  ..  ") + f"VERSION -> {data!r} sw={sw:04X}"
-          + ("" if ok else "  (non-fatal)"))
+          + ("" if ok else "  ( non-fatal )"))
 
     challenge, app = os.urandom(32), os.urandom(32)
     data, sw = t.apdu(ext_apdu(0x00, 0x01, 0x00, 0x00, challenge + app))
@@ -157,7 +157,7 @@ def main():
 
     body = challenge + app + bytes([khlen]) + kh
     _, sw = t.apdu(ext_apdu(0x00, 0x02, 0x07, 0x00, body))
-    need(sw == 0x6985, f"AUTH check-only -> sw={sw:04X} (expect 6985)")
+    need(sw == 0x6985, f"AUTH check-only -> sw={sw:04X} ( expect 6985 )")
 
     data, sw = t.apdu(ext_apdu(0x00, 0x02, 0x03, 0x00, body))
     need(sw == 0x9000 and len(data) >= 7, f"AUTH sign sw={sw:04X} len={len(data)}")
@@ -174,7 +174,7 @@ def main():
         pk.verify(sig_der, msg, ec.ECDSA(hashes.SHA256()))
         need(True, "signature verifies against the REGISTER public key")
     except ImportError:
-        print("  ..  signature check skipped (pip install cryptography)")
+        print("  ..  signature check skipped ( pip install cryptography )")
 
     print("\n[OK] U2F register + authenticate round-trip verified over RF.")
     dev.close()

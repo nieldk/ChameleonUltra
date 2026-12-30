@@ -15,6 +15,7 @@ import argparse
 from cli_core import (
     CrackEffect,
     ArgumentParserNoExit,
+    C0,
     CG,
     CR,
     CY,
@@ -61,8 +62,8 @@ class MFUAuthArgsUnit(ReaderRequiredUnit):
             "--key",
             type=key_parser,
             metavar="<hex>",
-            help="Authentication key: 4 bytes (UL EV1/NTAG password) "
-                 "or 16 bytes (Ultralight-C 3DES key, cipher order).",
+            help="Authentication key: 4 bytes ( UL EV1/NTAG password ) "
+                 "or 16 bytes ( Ultralight-C 3DES key, cipher order ).",
         )
         parser.add_argument(
             "-l",
@@ -119,7 +120,7 @@ def detect_mfu_page_count(cmd):
     elif tags[0]["atqa"] != b"\x44\x00" or tags[0]["sak"] != b"\x00":
         raise RuntimeError(
             f"Tag is not Mifare Ultralight compatible "
-            f"(ATQA {tags[0]['atqa'].hex()} SAK {tags[0]['sak'].hex()})."
+            f"( ATQA {tags[0]['atqa'].hex()} SAK {tags[0]['sak'].hex()} )."
         )
 
     options = {
@@ -227,7 +228,7 @@ class HFMFUERCNT(DeviceRequiredUnit):
 
     def on_exec(self, args: argparse.Namespace):
         value, no_tearing = self.cmd.mfu_read_emu_counter_data(args.counter)
-        print(f" - Value: {value:06x} ({value})")
+        print(f" - Value: {value:06x} ( {value} )")
         if no_tearing:
             print(f" - Tearing: {color_string((CG, 'not set'))}")
         else:
@@ -243,7 +244,7 @@ class HFMFUEWCNT(DeviceRequiredUnit):
             "-c", "--counter", type=int, required=True, help="Counter index."
         )
         parser.add_argument(
-            "-v", "--value", type=int, required=True, help="Counter value (24-bit)."
+            "-v", "--value", type=int, required=True, help="Counter value ( 24-bit )."
         )
         parser.add_argument(
             "-t",
@@ -360,7 +361,7 @@ class HFMFUWRPG(MFUAuthArgsUnit):
             type=bytes.fromhex,
             required=True,
             metavar="<hex>",
-            help="Your page data, as a 4 byte (8 character) hex string.",
+            help="Your page data, as a 4 byte ( 8 character ) hex string.",
         )
         return parser
 
@@ -371,7 +372,7 @@ class HFMFUWRPG(MFUAuthArgsUnit):
         if len(data) != 4:
             print(
                 color_string(
-                    (CR, "Page data should be a 4 byte (8 character) hex string")
+                    (CR, f"Page data should be a 4 byte {C0}( {CR}8 character{C0} ){CR} hex string")
                 )
             )
             return
@@ -426,7 +427,7 @@ class HFMFUWRPG(MFUAuthArgsUnit):
             if resp[0] == 0x0A:
                 print(" - Ok")
             else:
-                print(color_string((CR, f"Write failed ({resp[0]:#04x}).")))
+                print(color_string((CR, f"Write failed {C0}( {CR}{resp[0]:#04x}{C0} ){CR}.")))
         else:
             # send a command just to disable the field. use read to avoid corrupting the data
             try:
@@ -447,7 +448,7 @@ class HFMFUNDEFREAD(MFUAuthArgsUnit):
         parser = super().args_parser()
         parser.description = (
             "Read an NDEF message from a MIFARE Ultralight / NTAG tag "
-            "(Type 2 Tag TLV area, starting at the first user memory page)."
+            "( Type 2 Tag TLV area, starting at the first user memory page )."
         )
         parser.add_argument(
             "-p",
@@ -456,7 +457,7 @@ class HFMFUNDEFREAD(MFUAuthArgsUnit):
             required=False,
             default=4,
             metavar="<dec>",
-            help="First page to start scanning the TLV area from (default: 4).",
+            help="First page to start scanning the TLV area from ( default: 4 ).",
         )
         parser.add_argument(
             "-q",
@@ -465,8 +466,8 @@ class HFMFUNDEFREAD(MFUAuthArgsUnit):
             required=False,
             default=None,
             metavar="<dec>",
-            help="Number of pages to read before giving up (default: read until "
-            "an empty response or a Terminator TLV is found).",
+            help="Number of pages to read before giving up ( default: read until "
+            "an empty response or a Terminator TLV is found ).",
         )
         parser.add_argument(
             "-f",
@@ -636,7 +637,7 @@ class HFMFUNDEFWRITE(MFUAuthArgsUnit):
         parser = super().args_parser()
         parser.description = (
             "Write an NDEF message to a MIFARE Ultralight / NTAG tag "
-            "(Type 2 Tag TLV area, starting at the first user memory page)."
+            "( Type 2 Tag TLV area, starting at the first user memory page )."
         )
         record_group = parser.add_mutually_exclusive_group(required=True)
         record_group.add_argument(
@@ -662,14 +663,14 @@ class HFMFUNDEFWRITE(MFUAuthArgsUnit):
             type=str,
             metavar="<hex>",
             help="Write a complete, already-encoded raw NDEF message as hex "
-            "(will still be TLV-wrapped).",
+            "( will still be TLV-wrapped ).",
         )
         parser.add_argument(
             "--lang",
             type=str,
             default="en",
             metavar="<lang>",
-            help="Text record language code (default: en).",
+            help="Text record language code ( default: en ).",
         )
         parser.add_argument(
             "--mime-type",
@@ -685,7 +686,7 @@ class HFMFUNDEFWRITE(MFUAuthArgsUnit):
             required=False,
             default=4,
             metavar="<dec>",
-            help="First page to write the TLV area at (default: 4).",
+            help="First page to write the TLV area at ( default: 4 ).",
         )
         parser.add_argument(
             "-q",
@@ -695,7 +696,7 @@ class HFMFUNDEFWRITE(MFUAuthArgsUnit):
             default=None,
             metavar="<dec>",
             help="Number of available user pages on the tag, used as a safety "
-            "check before writing (default: no check).",
+            "check before writing ( default: no check ).",
         )
         return parser
 
@@ -765,7 +766,7 @@ class HFMFUNDEFWRITE(MFUAuthArgsUnit):
             return
 
         print(
-            f" - NDEF message: {len(message)} bytes ({len(pages)} pages incl. TLV wrapper)"
+            f" - NDEF message: {len(message)} bytes ( {len(pages)} pages incl. TLV wrapper )"
         )
 
         options = {
@@ -821,14 +822,14 @@ class HFMFUNDEFWRITE(MFUAuthArgsUnit):
                     data=struct.pack("!BB", 0xA2, page) + page_data,
                 )
             except (ValueError, chameleon_com.CMDInvalidException, TimeoutError):
-                print(color_string((CR, f"- Write failed at page {page} (tag lost).")))
+                print(color_string((CR, f"- Write failed at page {page} {C0}( {CR}tag lost{C0} ){CR}.")))
                 return
 
             options["auto_select"] = 0
 
             if len(resp) == 0 or resp[0] != 0x0A:
                 code = resp[0] if len(resp) else None
-                print(color_string((CR, f"- Write failed at page {page} ({code}).")))
+                print(color_string((CR, f"- Write failed at page {page} {C0}( {CR}{code}{C0} ){CR}.")))
                 return
 
         print(color_string((CG, "- Ok, NDEF message written.")))
@@ -838,7 +839,7 @@ class HFMFUNDEFWRITE(MFUAuthArgsUnit):
 class HFMFUSETKEY(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Change the MIFARE Ultralight C 3DES key (authenticate with the current key, then write the new key)"
+        parser.description = "Change the MIFARE Ultralight C 3DES key ( authenticate with the current key, then write the new key )"
 
         def key16(key: str) -> bytes:
             try:
@@ -855,7 +856,7 @@ class HFMFUSETKEY(ReaderRequiredUnit):
             type=key16,
             required=True,
             metavar="<hex>",
-            help="Current 16-byte 3DES key (cipher order).",
+            help="Current 16-byte 3DES key ( cipher order ).",
         )
         parser.add_argument(
             "-n",
@@ -863,7 +864,7 @@ class HFMFUSETKEY(ReaderRequiredUnit):
             type=key16,
             required=True,
             metavar="<hex>",
-            help="New 16-byte 3DES key (cipher order).",
+            help="New 16-byte 3DES key ( cipher order ).",
         )
         return parser
 
@@ -872,7 +873,7 @@ class HFMFUSETKEY(ReaderRequiredUnit):
             self.cmd.mf0_ulc_set_key(args.key, args.new_key)
             print(" - Ok")
         except UnexpectedResponseError:
-            print(color_string((CR, " - Failed (wrong current key or key page locked)")))
+            print(color_string((CR, f" - Failed {C0}( {CR}wrong current key or key page locked{C0} ){CR}")))
 
 
 @hf_mfu.command("eview")
@@ -943,7 +944,7 @@ class HFMFUELOAD(DeviceRequiredUnit):
                 color_string(
                     (
                         CR,
-                        f"Dump file is too large for the current slot (expected {size} bytes).",
+                        f"Dump file is too large for the current slot ( expected {size} bytes ).",
                     )
                 )
             )
@@ -958,7 +959,7 @@ class HFMFUELOAD(DeviceRequiredUnit):
                 color_string(
                     (
                         CY,
-                        f"Dump file is smaller than the current slot's memory ({len(data)} < {size}).",
+                        f"Dump file is smaller than the current slot's memory ( {len(data)} < {size} ).",
                     )
                 )
             )
@@ -1072,7 +1073,7 @@ class HFMFURCNT(MFUAuthArgsUnit):
             type=int,
             required=True,
             metavar="<dec>",
-            help="Index of the counter to read (always 0 for NTAG, 0-2 for Ultralight EV1).",
+            help="Index of the counter to read ( always 0 for NTAG, 0-2 for Ultralight EV1 ).",
         )
         return parser
 
@@ -1080,7 +1081,7 @@ class HFMFURCNT(MFUAuthArgsUnit):
         param = self.get_param(args)
 
         if param.key is not None and len(param.key) == 16:
-            print(color_string((CR, "rcnt is not available for Ultralight-C (3DES) tags.")))
+            print(color_string((CR, f"rcnt is not available for Ultralight-C {C0}( {CR}3DES{C0} ){CR} tags.")))
             return
 
         options = {
@@ -1190,7 +1191,7 @@ class HFMFUDUMP(MFUAuthArgsUnit):
             err = color_string(
                 (
                     CR,
-                    f"Tag is not Mifare Ultralight compatible (ATQA {tags[0]['atqa'].hex()} SAK {tags[0]['sak'].hex()}).",
+                    f"Tag is not Mifare Ultralight compatible ( ATQA {tags[0]['atqa'].hex()} SAK {tags[0]['sak'].hex()} ).",
                 )
             )
             print(f"- {err}")
@@ -1505,20 +1506,20 @@ class HFMFUAUTHNONCE(ReaderRequiredUnit):
 class HFMFUULCG(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Key recovery for Giantec ULCG and USCUID-UL cards (won't work on NXP cards!)"
+        parser.description = "Key recovery for Giantec ULCG and USCUID-UL cards ( won't work on NXP cards! )"
         parser.add_argument(
             "-c",
             "--challenges",
             type=int,
             default=1000,
-            help="Number of challenges to collect (default: 1000)",
+            help="Number of challenges to collect ( default: 1000 )",
         )
         parser.add_argument(
             "-t",
             "--threads",
             type=int,
             default=1,
-            help="Number of threads for key recovery (default: 1)",
+            help="Number of threads for key recovery ( default: 1 )",
         )
         parser.add_argument(
             "-j",
@@ -1599,7 +1600,7 @@ class HFMFUULCG(ReaderRequiredUnit):
         # Check lock bit
         is_locked_key = ((resp[1] & 0x80) >> 7) == 1
         if is_locked_key:
-            print("[-] Error: Card is not vulnerable (key is locked)")
+            print("[-] Error: Card is not vulnerable ( key is locked )")
             return None
 
         print(
@@ -1867,7 +1868,7 @@ class HFMFUNfcImport(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
             "--amiibo",
             action="store_true",
             default=False,
-            help="Derive and write correct PWD/PACK for amiibo (NTAG215)",
+            help="Derive and write correct PWD/PACK for amiibo ( NTAG215 )",
         )
         return parser
 
@@ -2070,14 +2071,14 @@ class HFMFUNfcImport(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
                     color_string(
                         (
                             CY,
-                            f"  Warning: --amiibo flag ignored (tag type is {tag_type}, not NTAG 215).",
+                            f"  Warning: --amiibo flag ignored ( tag type is {tag_type}, not NTAG 215 ).",
                         )
                     )
                 )
             elif uid is None or len(uid) != 7:
                 print(
                     color_string(
-                        (CY, "  Warning: --amiibo flag ignored (UID is not 7 bytes).")
+                        (CY, f"  Warning: --amiibo flag ignored {C0}( {CY}UID is not 7 bytes{C0} ){CY}.")
                     )
                 )
             else:
@@ -2102,7 +2103,7 @@ class HFMFUNfcImport(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
         print()
         print(
             f" - Import complete. Slot {self.slot_num} is now emulating "
-            f"{device_type} ({file_name})"
+            f"{device_type} ( {file_name} )"
         )
 
 
@@ -2323,7 +2324,7 @@ class HFMFUEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequired
         if change_done or aux_data_changed:
             print(" - MFU/NTAG Emulator settings updated")
         if not (change_requested or aux_data_change_requested):
-            atqa_string = f"{atqa.hex().upper()} (0x{int.from_bytes(atqa, byteorder='little'):04x})"
+            atqa_string = f"{atqa.hex().upper()} ( 0x{int.from_bytes(atqa, byteorder='little'):04x} )"
             print(f'- {"Type:":40}{color_string((CY, hf_tag_type))}')
             print(f'- {"UID:":40}{color_string((CY, uid.hex().upper()))}')
             print(f'- {"ATQA:":40}{color_string((CY, atqa_string))}')
@@ -2385,7 +2386,7 @@ class HFMFUEDetect(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
             "--index",
             type=int,
             default=0,
-            help="Starting index (default: 0)",
+            help="Starting index ( default: 0 )",
             metavar="INDEX",
         )
         return parser
@@ -2415,7 +2416,7 @@ class HFMFUEDetect(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
         logs = self.cmd.mf0_ntag_get_detection_log(args.index)
 
         print(
-            f"\nPassword detection logs (showing {len(logs)} entries from index {args.index}):"
+            f"\nPassword detection logs ( showing {len(logs)} entries from index {args.index} ):"
         )
         print("-" * 50)
 

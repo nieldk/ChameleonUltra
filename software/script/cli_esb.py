@@ -26,7 +26,7 @@ UNIFYING_LENS = {5: "short(5)", 10: "short(10)", 22: "long(22)"}
 # Printed by commands that surface the Unifying analysis, so the attribution is
 # visible at the point of use. See README "Logitech Unifying / ESB research".
 UNIFYING_CREDIT = ("Unifying/ESB analysis ported from LOGITacker by Marcus Mengs "
-                   "(mame82), original Unifying researcher (CVE-2019-13052).")
+                   "( mame82 ), original Unifying researcher ( CVE-2019-13052 ).")
 
 
 def parse_records(blob: bytes):
@@ -186,7 +186,7 @@ def summarize_promisc(recs) -> str:
     # bare CRC is not proof. Trust a checksum-verified or repeated address.
     addrs = promisc_addresses(recs)
     trusted = {a: d for a, d in addrs.items() if d['cksum'] or d['count'] > 1}
-    msg = (f"{head}; {valid} passed CRC ({unif} Unifying-shaped, {ck} checksum-verified)")
+    msg = (f"{head}; {valid} passed CRC ( {unif} Unifying-shaped, {ck} checksum-verified )")
     if trusted:
         ts = "; ".join(
             f"{a} (x{d['count']}{', cksum ok' if d['cksum'] else ''})"

@@ -61,10 +61,10 @@ class HWBlPush(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = ("Write a bootloader image to 0xF3000, bypassing Secure DFU and the MBR: "
-                              "NVMC-write 0xF3000 directly and convert UICR (NRFFW/REGOUT0). "
-                              "No journaling - a power loss mid-write bricks the device (SWD-only recovery). "
+                              "NVMC-write 0xF3000 directly and convert UICR ( NRFFW/REGOUT0 ). "
+                              "No journaling - a power loss mid-write bricks the device ( SWD-only recovery ). "
                               "The device resets into the new bootloader.")
-        parser.add_argument("file", help="bootloader .hex (UICR records are ignored) or raw .bin linked for 0xF3000")
+        parser.add_argument("file", help="bootloader .hex ( UICR records are ignored ) or raw .bin linked for 0xF3000")
         parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
         parser.add_argument("--force", action="store_true",
                             help="write a bootloader that is not a Phreakbyte or RRG bootloader for this "
@@ -86,7 +86,7 @@ class HWBlPush(DeviceRequiredUnit):
         except chameleon_dfu.DFUError as e:
             if not args.force:
                 raise ArgsParserError(f"Refusing: {e}\nUse --force to write it anyway.")
-            print(f" - --force: writing it anyway ({e})")
+            print(f" - --force: writing it anyway ( {e} )")
             ident = None
         crc = zlib.crc32(data) & 0xFFFFFFFF
         sp, rv = struct.unpack("<II", data[:8])
@@ -95,7 +95,7 @@ class HWBlPush(DeviceRequiredUnit):
         if ident and not ident["stamped"]:
             names = chameleon_dfu.DEVICE_NAMES
             print(f" - No identity block: a stock/RRG or older Phreakbyte bootloader for "
-                  f"{names.get(ident['device'], ident['device'])} (by device name). It will not check app images.")
+                  f"{names.get(ident['device'], ident['device'])} ( by device name ). It will not check app images.")
         if not args.yes:
             if input(" - Replace the bootloader now? [y/N] ").strip().lower() != "y":
                 print(" - Aborted")
@@ -115,14 +115,14 @@ class HWBlInfo(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = ("Read-only bootloader-forwarding snapshot: where the MBR boots from "
-                              "(UICR NRFFW / MBR flash words), REGOUT0, and the vector table at 0xF3000. "
+                              "( UICR NRFFW / MBR flash words ), REGOUT0, and the vector table at 0xF3000. "
                               "Does not write anything.")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         resp = self.cmd.bl_info()
         if resp.status != Status.SUCCESS or not resp.data or len(resp.data) < 28:
-            print(" - bl info not supported by this app build (reflash the app)")
+            print(" - bl info not supported by this app build ( reflash the app )")
             return
         nrffw0, nrffw1, mbr_bl, mbr_pp, regout0, sp, rst = struct.unpack("<7I", resp.data[:28])
 
@@ -137,7 +137,7 @@ class HWBlInfo(DeviceRequiredUnit):
             f"{'UICR NRFFW[1] MBR param page':<{lw}} {a(nrffw1)}",
             f"{'MBR flash 0xFF8 (bl addr)':<{lw}} {a(mbr_bl)}",
             f"{'MBR flash 0xFFC (param page)':<{lw}} {a(mbr_pp)}",
-            f"{'UICR REGOUT0':<{lw}} {a(regout0)}  (VOUT {vout.get(rv, rv)})",
+            f"{'UICR REGOUT0':<{lw}} {a(regout0)}  ( VOUT {vout.get(rv, rv)} )",
             f"{'Vector @0xF3000  SP / reset':<{lw}} 0x{sp:08X} / 0x{rst:08X}",
         ]
         for line in _box("Bootloader Forwarding", lines, color=CC, min_width=46):
@@ -148,12 +148,12 @@ class HWBlInfo(DeviceRequiredUnit):
             print("   so a bootloader at 0xF3000 is never entered via MBR forwarding.")
         else:
             print(f" - MBR boots the bootloader at {a(boot)}"
-                  + ("  (matches 0xF3000)" if boot == 0xF3000 else "  (NOT 0xF3000)"))
+                  + ("  ( matches 0xF3000 )" if boot == 0xF3000 else "  ( NOT 0xF3000 )"))
 
         BL = 0x000F3000
         if len(resp.data) >= 7 * 4 + 8 * 3 * 4:
             acl = struct.unpack("<24I", resp.data[28:28 + 96])
-            print(" ACL regions (flash write/erase lock):")
+            print(" ACL regions ( flash write/erase lock ):")
             any_region = False
             blocks_bl = False
             for i in range(8):
@@ -169,9 +169,9 @@ class HWBlInfo(DeviceRequiredUnit):
                     blocks_bl = True
                 print(f"   [{i}] 0x{addr:08X} +0x{size:X}  {w}, {r}{flag}")
             if not any_region:
-                print("   (none set)")
+                print("   ( none set )")
             if blocks_bl:
-                print(" - 0xF3000 is ACL write-locked: no app-side write (raw NVMC or COPY_BL)")
+                print(" - 0xF3000 is ACL write-locked: no app-side write ( raw NVMC or COPY_BL )")
                 print("   can change the bootloader. ACL is re-applied every boot and clears")
                 print("   only on reset, so this needs SWD or the bootloader's own update path.")
 
@@ -181,7 +181,7 @@ class HWVersion(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = ("Alias for 'hw info'. With -a/-b, set the app/bootloader version "
-                              "counters stored in the DFU settings page (0xFF000 + backup). "
+                              "counters stored in the DFU settings page ( 0xFF000 + backup ). "
                               "These are the versions the Secure-DFU bootloader checks for "
                               "anti-rollback. Set them to restore a known value or to let a "
                               "signed DFU of a given version through.")

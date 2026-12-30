@@ -266,7 +266,7 @@ class LFIOProxIdArgsUnit(DeviceRequiredUnit):
             "--raw8",
             type=str,
             required=False,
-            help="ioProx raw 8 bytes hex (e.g. 00AABBCCDDEEFF55)",
+            help="ioProx raw 8 bytes hex ( e.g. 00AABBCCDDEEFF55 )",
             metavar="<hex8>",
         )
         return parser
@@ -287,7 +287,7 @@ class LFIOProxIdArgsUnit(DeviceRequiredUnit):
         b = bytes.fromhex(s)
         if len(b) != 8:
             raise ArgsParserError(
-                "ioProx --raw must be exactly 8 bytes (16 hex chars), e.g. 007854E03A5D65AB"
+                "ioProx --raw must be exactly 8 bytes ( 16 hex chars ), e.g. 007854E03A5D65AB"
             )
         return b
 
@@ -329,13 +329,13 @@ class LFParadoxIdArgsUnit(DeviceRequiredUnit):
     @staticmethod
     def add_card_arg(parser: ArgumentParserNoExit, required=False):
         parser.add_argument(
-            "--id", type=str, required=False, help="Paradox tag data (6 bytes hex)", metavar="<hex>"
+            "--id", type=str, required=False, help="Paradox tag data ( 6 bytes hex )", metavar="<hex>"
         )
         parser.add_argument(
-            "--fc", type=int, required=False, help="Paradox facility code (0-255)", metavar="<dec>"
+            "--fc", type=int, required=False, help="Paradox facility code ( 0-255 )", metavar="<dec>"
         )
         parser.add_argument(
-            "--cn", type=int, required=False, help="Paradox card number (0-65535)", metavar="<dec>"
+            "--cn", type=int, required=False, help="Paradox card number ( 0-65535 )", metavar="<dec>"
         )
         return parser
 
@@ -393,7 +393,7 @@ class LFJablotronIdArgsUnit(DeviceRequiredUnit):
             "--id",
             type=str,
             required=required,
-            help="Jablotron tag id (5 bytes hex)",
+            help="Jablotron tag id ( 5 bytes hex )",
             metavar="<hex>",
         )
         return parser
@@ -402,7 +402,7 @@ class LFJablotronIdArgsUnit(DeviceRequiredUnit):
         if not super().before_exec(args):
             return False
         if args.id is None or not re.match(r"^[a-fA-F0-9]{10}$", args.id):
-            raise ArgsParserError("ID must include 10 HEX symbols (5 bytes)")
+            raise ArgsParserError("ID must include 10 HEX symbols ( 5 bytes )")
         return True
 
     def args_parser(self) -> ArgumentParserNoExit:
@@ -421,7 +421,7 @@ class LFFdxbIdArgsUnit(DeviceRequiredUnit):
             "--id",
             type=str,
             required=required,
-            help="FDX-B frame (13 bytes hex: national_id[5] + country[2] + crc[2] + reserved[4])",
+            help="FDX-B frame ( 13 bytes hex: national_id[5] + country[2] + crc[2] + reserved[4] )",
             metavar="<hex>",
         )
         return parser
@@ -430,7 +430,7 @@ class LFFdxbIdArgsUnit(DeviceRequiredUnit):
         if not super().before_exec(args):
             return False
         if args.id is None or not re.match(r"^[a-fA-F0-9]{26}$", args.id):
-            raise ArgsParserError("FDX-B ID must include 26 HEX symbols (13 bytes)")
+            raise ArgsParserError("FDX-B ID must include 26 HEX symbols ( 13 bytes )")
         # Structural sanity: the CRC-16 in bytes 8-9 must cover bytes 0-7.
         # A hand-edited ID whose CRC no longer matches will not round-trip and
         # may be rejected by third-party readers.  Warn rather than block, so a
@@ -459,7 +459,7 @@ class LFIdteckIdArgsUnit(DeviceRequiredUnit):
             type=str,
             required=required,
             help="IDTECK frame in hex: 16 chars for the full 64-bit frame, or "
-            "8 chars for the 32-bit payload only (preamble 4944544B is auto-prepended).",
+            "8 chars for the 32-bit payload only ( preamble 4944544B is auto-prepended ).",
             metavar="<hex>",
         )
         return parser
@@ -493,7 +493,7 @@ class LFIdteckIdArgsUnit(DeviceRequiredUnit):
             print(
                 f"{color_string((CY, 'note'))}: payload checksum 0x{info['checksum']:02X} "
                 f"does not match computed 0x{info['checksum_expected']:02X} "
-                f"(some readers ignore this, some may reject)"
+                f"( some readers ignore this, some may reject )"
             )
         return True
 
@@ -511,7 +511,7 @@ class LFIdteckIdArgsUnit(DeviceRequiredUnit):
 class LFFdxbRead(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Scan FDX-B animal tag (134.2 kHz) and print id"
+        parser.description = "Scan FDX-B animal tag ( 134.2 kHz ) and print id"
         parser.add_argument(
             "--raw", action="store_true", help="also print the raw 13-byte frame"
         )
@@ -519,7 +519,7 @@ class LFFdxbRead(ReaderRequiredUnit):
             "-@",
             dest="continuous",
             action="store_true",
-            help="continuous scan until a key is pressed (helps locate an implant)",
+            help="continuous scan until a key is pressed ( helps locate an implant )",
         )
         return parser
 
@@ -574,38 +574,38 @@ class LFFdxbRead(ReaderRequiredUnit):
 class LFFdxbWriteT55xx(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Write FDX-B frame to T55xx (by fields, or raw --id)"
+        parser.description = "Write FDX-B frame to T55xx ( by fields, or raw --id )"
         parser.add_argument(
             "--country",
             type=int,
             metavar="<0-1023>",
-            help="country/manufacturer code (ISO 3166 numeric, e.g. 208 for Denmark)",
+            help="country/manufacturer code ( ISO 3166 numeric, e.g. 208 for Denmark )",
         )
         parser.add_argument(
             "--national",
             type=int,
             metavar="<id>",
-            help="national ID, up to 274877906943 (38-bit)",
+            help="national ID, up to 274877906943 ( 38-bit )",
         )
         parser.add_argument(
             "--animal",
             type=int,
             default=1,
             choices=(0, 1),
-            help="animal flag (default 1)",
+            help="animal flag ( default 1 )",
         )
         parser.add_argument(
             "--extended",
             type=lambda x: int(x, 0),
             default=0,
             metavar="<0-0xFFFFFF>",
-            help="optional 24-bit extended data (default 0)",
+            help="optional 24-bit extended data ( default 0 )",
         )
         parser.add_argument(
             "--id",
             type=str,
             metavar="<hex>",
-            help="raw 26-hex frame instead of fields (advanced; not validated for reserved bits)",
+            help="raw 26-hex frame instead of fields ( advanced; not validated for reserved bits )",
         )
         return parser
 
@@ -621,7 +621,7 @@ class LFFdxbWriteT55xx(ReaderRequiredUnit):
             )
         if args.id is not None:
             if not re.match(r"^[a-fA-F0-9]{26}$", args.id):
-                raise ArgsParserError("FDX-B --id must be 26 HEX symbols (13 bytes)")
+                raise ArgsParserError("FDX-B --id must be 26 HEX symbols ( 13 bytes )")
             frame = bytes.fromhex(args.id)
             ok, reason = _fdxb_frame_ok(frame)
             if not ok:
@@ -634,7 +634,7 @@ class LFFdxbWriteT55xx(ReaderRequiredUnit):
         if not _fdxb_crc_ok(data_bytes):
             calc = _fdxb_crc16(data_bytes[0:8])
             print(
-                f" [!] CRC-16 in frame does not match data (expected 0x{calc:04x}); "
+                f" [!] CRC-16 in frame does not match data ( expected 0x{calc:04x} ); "
                 f"writing anyway, but the tag may not verify on other readers"
             )
         self.cmd.fdxb_write_to_t55xx(data_bytes)
@@ -645,7 +645,7 @@ class LFFdxbWriteT55xx(ReaderRequiredUnit):
 class LFFdxbClone(LFFdxbWriteT55xx):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = super().args_parser()
-        parser.description = "Clone FDX-B animal tag to T55xx (alias for 'write')"
+        parser.description = "Clone FDX-B animal tag to T55xx ( alias for 'write' )"
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -653,7 +653,7 @@ class LFFdxbClone(LFFdxbWriteT55xx):
         if not _fdxb_crc_ok(data_bytes):
             calc = _fdxb_crc16(data_bytes[0:8])
             print(
-                f" [!] CRC-16 in frame does not match data (expected 0x{calc:04x}); "
+                f" [!] CRC-16 in frame does not match data ( expected 0x{calc:04x} ); "
                 f"cloning anyway, but the tag may not verify on other readers"
             )
         self.cmd.fdxb_write_to_t55xx(data_bytes)
@@ -682,7 +682,7 @@ class LFFdxbEconfig(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
             if not _fdxb_crc_ok(frame):
                 calc = _fdxb_crc16(frame[0:8])
                 print(
-                    f" [!] CRC-16 in frame does not match data (expected 0x{calc:04x}); "
+                    f" [!] CRC-16 in frame does not match data ( expected 0x{calc:04x} ); "
                     f"emulating anyway, readers may reject it"
                 )
             slotinfo = self.cmd.get_slot_info()
@@ -849,7 +849,7 @@ def _lf_check_chiptype(cmd, rates):
 class LFSearch(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Search for any supported LF tag — tries every decoder in turn (PM3-style) and reports the first match"
+        parser.description = "Search for any supported LF tag — tries every decoder in turn ( PM3-style ) and reports the first match"
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -952,12 +952,12 @@ class LFEM410xWriteT55xx(LFEMIdArgsUnit, ReaderRequiredUnit):
         id_hex = args.id
         if len(id_hex) not in (10, 26):
             raise ArgsParserError(
-                "Writing to T55xx supports 5-byte EM410X (10 hex) or 13-byte Electra (26 hex) IDs."
+                "Writing to T55xx supports 5-byte EM410X ( 10 hex ) or 13-byte Electra ( 26 hex ) IDs."
             )
         id_bytes = bytes.fromhex(id_hex)
         # raises on non-OK status (expect_response)
         self.cmd.em410x_write_to_t55xx(id_bytes)
-        print(f" - EM410x ID write sent: {id_hex} (verify with `lf em 410x read`)")
+        print(f" - EM410x ID write sent: {id_hex} ( verify with `lf em 410x read` )")
 
 
 def _t55_hex4(s: str, name: str) -> bytes:
@@ -965,9 +965,9 @@ def _t55_hex4(s: str, name: str) -> bytes:
     try:
         b = bytes.fromhex(s)
     except ValueError:
-        raise ArgsParserError(f"{name} must be 8 hex digits (4 bytes)")
+        raise ArgsParserError(f"{name} must be 8 hex digits ( 4 bytes )")
     if len(b) != 4:
-        raise ArgsParserError(f"{name} must be 8 hex digits (4 bytes)")
+        raise ArgsParserError(f"{name} must be 8 hex digits ( 4 bytes )")
     return b
 
 
@@ -1130,7 +1130,7 @@ def _t55_stream_block(bits):
 # configs 0x000880E0 (Manchester RF/32, maxblock 7) and 0x00148040 (em410x:
 # Manchester RF/64, maxblock 2).
 _T55_MOD = {
-    0: "DIRECT (ASK/NRZ)",
+    0: "DIRECT ( ASK/NRZ )",
     1: "PSK1",
     2: "PSK2",
     3: "PSK3",
@@ -1140,7 +1140,7 @@ _T55_MOD = {
     7: "FSK2a",
     8: "Manchester",
     16: "Biphase",
-    24: "Biphase-a (CDP)",
+    24: "Biphase-a ( CDP )",
 }
 _T55_BITRATE = [8, 16, 32, 40, 50, 64, 100, 128]  # 3-bit non-extended dbr index
 
@@ -1441,7 +1441,7 @@ def _t55_fsk_frame(samples, rf, block):
     if block == 0:
         res = _t55_lock_config(bits, rf, (4, 5, 6, 7), allow_single=True)
         if res:
-            return res[0], "FSK config (rotation/polarity resolved)", bits
+            return res[0], "FSK config ( rotation/polarity resolved )", bits
     return int(bits[:32], 2), "32-bit FSK word", bits
 
 
@@ -1538,7 +1538,7 @@ class LFT55xxWrite(ReaderRequiredUnit):
             type=int,
             required=True,
             metavar="<0-7>",
-            help="Block number (0-7 on page 0, 0-3 on page 1)",
+            help="Block number ( 0-7 on page 0, 0-3 on page 1 )",
         )
         parser.add_argument(
             "-d",
@@ -1554,7 +1554,7 @@ class LFT55xxWrite(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<hex>",
-            help="Password, 4 hex bytes (password-protected write)",
+            help="Password, 4 hex bytes ( password-protected write )",
         )
         parser.add_argument("--pg1", action="store_true", help="Target page 1")
         _t55_add_dl_args(parser)
@@ -1589,7 +1589,7 @@ class LFT55xxWipe(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<hex>",
-            help="Override config block 0 (4 hex bytes)",
+            help="Override config block 0 ( 4 hex bytes )",
         )
         parser.add_argument(
             "-p",
@@ -1597,15 +1597,15 @@ class LFT55xxWipe(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<hex>",
-            help="Current password, 4 hex bytes (to auth the wipe)",
+            help="Current password, 4 hex bytes ( to auth the wipe )",
         )
         parser.add_argument(
-            "--q5", action="store_true", help="Target Q5/T5555 (config 0x6001F004)"
+            "--q5", action="store_true", help="Target Q5/T5555 ( config 0x6001F004 )"
         )
         parser.add_argument(
             "--extended",
             action="store_true",
-            help="Also zero block 3 page 1 (extended-mode config)",
+            help="Also zero block 3 page 1 ( extended-mode config )",
         )
         _t55_add_dl_args(parser)
         return parser
@@ -1626,8 +1626,8 @@ class LFT55xxWipe(ReaderRequiredUnit):
         if args.extended:
             self.cmd.lf_t55xx_write(3, zero, None, page1=True, dl_mode=dl)
         print(
-            f" - T55xx wiped (block 0 = {cfg.hex().upper()}"
-            f"{', Q5' if args.q5 else ''}{', +pg1 blk3' if args.extended else ''})"
+            f" - T55xx wiped ( block 0 = {cfg.hex().upper()}"
+            f"{', Q5' if args.q5 else ''}{', +pg1 blk3' if args.extended else ''} )"
         )
 
 
@@ -1658,24 +1658,24 @@ class LFT55xxBruteforce(ReaderRequiredUnit):
         parser = ArgumentParserNoExit()
         parser.description = (
             "Sequential password range search on a T55xx block. Same accept test as "
-            "`chk`: a wrong password gets no response (PWD-gated read), so a stable "
+            "`chk`: a wrong password gets no response ( PWD-gated read ), so a stable "
             "32-bit block decode is proof the password was accepted.\n"
             "WARNING: may brick a non-password-protected chip — a password frame "
             "sent to a tag with no password set is interpreted as a write."
         )
         parser.add_argument("-s", "--start", type=str, default="00000000", metavar="<hex>",
-                            help="search start password (4 hex bytes, default 00000000)")
+                            help="search start password ( 4 hex bytes, default 00000000 )")
         parser.add_argument("-e", "--end", type=str, default="FFFFFFFF", metavar="<hex>",
-                            help="search end password (4 hex bytes, default FFFFFFFF)")
+                            help="search end password ( 4 hex bytes, default FFFFFFFF )")
         parser.add_argument("-b", "--block", type=int, default=7, metavar="<0-7>",
-                            help="block to probe (default 7, the config block)")
+                            help="block to probe ( default 7, the config block )")
         parser.add_argument("--rf", type=int, default=None, metavar="<n>")
         parser.add_argument("--pg1", action="store_true", help="Target page 1")
         parser.add_argument(
             "--envelope",
             action="store_true",
             help="Accept by raw SAADC envelope response, not a clean 32-bit decode "
-                 "(catches weak or odd-rate responses the decoder misses)",
+                 "( catches weak or odd-rate responses the decoder misses )",
         )
         _t55_add_dl_args(parser)
         return parser
@@ -1690,15 +1690,15 @@ class LFT55xxBruteforce(ReaderRequiredUnit):
             return
         base = None
         if args.envelope:
-            print(f"{CY} - envelope oracle: baselining silent response (RF/{rf})...{C0}")
+            print(f"{CY} - envelope oracle: baselining silent response {C0}( {CY}RF/{rf}{C0} ){CY}...{C0}")
             base, unprotected = _t55_env_baseline(self.cmd, args.block, rf, args.pg1, dl)
             if unprotected:
                 print(f"{CR} - tag answers wrong passwords too: it looks unprotected, "
                       f"so there is no password to find. Stopping.{C0}")
                 return
         total = end - start + 1
-        print(f"{CY} - searching [{start:08X} -> {end:08X}] ({total} candidates) "
-              f"against block {args.block} (RF/{rf})... Ctrl-C to stop.{C0}")
+        print(f"{CY} - searching [{start:08X} -> {end:08X}] {C0}( {CY}{total} candidates{C0} ){CY} "
+              f"against block {args.block} {C0}( {CY}RF/{rf}{C0} ){CY}... Ctrl-C to stop.{C0}")
         curr = start
         try:
             while True:
@@ -1708,18 +1708,18 @@ class LFT55xxBruteforce(ReaderRequiredUnit):
                     if score >= _T55_ENV_RATIO:
                         word = _t55_read_word(self.cmd, args.block, rf, pwd, args.pg1, dl)
                         tail = f", block {args.block} = {word:08X}" if word is not None else \
-                            " (envelope response, no clean decode)"
+                            " ( envelope response, no clean decode )"
                         print(f"{CG} - password found: {curr:08X} "
-                              f"(score {score:.1f}x{tail}){C0}")
+                              f"{C0}( {CG}score {score:.1f}x{tail}{C0} )")
                         return
                 else:
                     bits = _t55_decode_bits(self.cmd, args.block, rf, pwd, args.pg1, modulation=0, dl=dl)
                     period, unit = _t55_stream_block(bits) if bits else (None, None)
                     if period == 32:
-                        print(f"{CG} - password found: {curr:08X} (block {args.block} = {int(unit, 2):08X}){C0}")
+                        print(f"{CG} - password found: {curr:08X} {C0}( {CG}block {args.block} = {int(unit, 2):08X}{C0} )")
                         return
                 if (curr - start + 1) % 256 == 0:
-                    print(f"   ...{curr - start + 1}/{total} ({curr:08X})")
+                    print(f"   ...{curr - start + 1}/{total} ( {curr:08X} )")
                 if curr == end:
                     break
                 curr += 1
@@ -1737,9 +1737,9 @@ class LFT55xxChk(ReaderRequiredUnit):
         parser = ArgumentParserNoExit()
         parser.description = (
             "Dictionary attack on a T55xx block. A wrong password gets no response from "
-            "the tag (PWD-gated read), so a stable 32-bit block decode is proof the "
+            "the tag ( PWD-gated read ), so a stable 32-bit block decode is proof the "
             "password was accepted. Default dictionary is pm3's t55xx_default_pwds.dic "
-            "(126 known cloner/default keys)."
+            "( 126 known cloner/default keys )."
         )
         parser.add_argument("-b", "--block", type=int, default=0, metavar="<0-7>")
         parser.add_argument("--rf", type=int, default=None, metavar="<n>")
@@ -1749,21 +1749,21 @@ class LFT55xxChk(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<file>",
-            help="Password dictionary file (default: built-in t55xx_default_pwds.dic)",
+            help="Password dictionary file ( default: built-in t55xx_default_pwds.dic )",
         )
         parser.add_argument(
             "--envelope",
             action="store_true",
             help="Accept by raw SAADC envelope response, not a clean 32-bit decode "
-                 "(catches weak or odd-rate responses the decoder misses)",
+                 "( catches weak or odd-rate responses the decoder misses )",
         )
         parser.add_argument(
             "--rank",
             type=int,
             default=0,
             metavar="<N>",
-            help="Best effort (implies --envelope): after the sweep, list the N "
-                 "highest-scoring passwords by envelope response (0 = off)",
+            help="Best effort ( implies --envelope ): after the sweep, list the N "
+                 "highest-scoring passwords by envelope response ( 0 = off )",
         )
         _t55_add_dl_args(parser)
         return parser
@@ -1788,7 +1788,7 @@ class LFT55xxChk(ReaderRequiredUnit):
         if args.envelope or args.rank:
             return self._exec_envelope(args, dl, rates[0], cands)
         shown = "/".join(f"RF/{r}" for r in rates)
-        print(f"{CY} - trying {len(cands)} password(s) against block {args.block} ({shown})...{C0}")
+        print(f"{CY} - trying {len(cands)} password(s) against block {args.block} {C0}( {CY}{shown}{C0} ){CY}...{C0}")
         for i, cand in enumerate(cands):
             try:
                 pwd = _t55_hex4(cand, "dict entry")
@@ -1799,7 +1799,7 @@ class LFT55xxChk(ReaderRequiredUnit):
                     period, unit = _t55_stream_block(bits)
                     if period == 32:
                         print(f"{CG} - password found: {cand.upper()} at RF/{rf} "
-                              f"(block {args.block} = {int(unit, 2):08X}){C0}")
+                              f"{C0}( {CG}block {args.block} = {int(unit, 2):08X}{C0} )")
                         return
             if (i + 1) % 20 == 0:
                 print(f"   ...{i + 1}/{len(cands)}")
@@ -1811,7 +1811,7 @@ class LFT55xxChk(ReaderRequiredUnit):
         clean decode, so weak or odd-rate responses still register. Best effort:
         a high score is a likely password, confirmed by a clean decode when one is
         available."""
-        print(f"{CY} - envelope oracle: baselining silent response (RF/{rf})...{C0}")
+        print(f"{CY} - envelope oracle: baselining silent response {C0}( {CY}RF/{rf}{C0} ){CY}...{C0}")
         base, unprotected = _t55_env_baseline(self.cmd, args.block, rf, args.pg1, dl)
         if unprotected:
             print(f"{CR} - tag answers wrong passwords too: it looks unprotected, so "
@@ -1819,7 +1819,7 @@ class LFT55xxChk(ReaderRequiredUnit):
                   f"unprotected tag risks a bad write - stopping.{C0}")
             return
         print(f"{CY} - scoring {len(cands)} password(s) against block {args.block} "
-              f"(RF/{rf}, accept >= {_T55_ENV_RATIO:.0f}x baseline)...{C0}")
+              f"{C0}( {CY}RF/{rf}, accept >= {_T55_ENV_RATIO:.0f}x baseline{C0} ){CY}...{C0}")
         scored = []
         for i, cand in enumerate(cands):
             try:
@@ -1831,9 +1831,9 @@ class LFT55xxChk(ReaderRequiredUnit):
                 scored.append((score, cand.upper(), pwd))
             if score >= _T55_ENV_RATIO and not args.rank:
                 word = _t55_read_word(self.cmd, args.block, rf, pwd, args.pg1, dl)
-                tail = f", block {args.block} = {word:08X}" if word is not None else                     " (envelope response, no clean decode)"
+                tail = f", block {args.block} = {word:08X}" if word is not None else                     " ( envelope response, no clean decode )"
                 print(f"{CG} - password found: {cand.upper()} at RF/{rf} "
-                      f"(score {score:.1f}x{tail}){C0}")
+                      f"{C0}( {CG}score {score:.1f}x{tail}{C0} )")
                 return
             if (i + 1) % 20 == 0:
                 print(f"   ...{i + 1}/{len(cands)}")
@@ -1843,7 +1843,7 @@ class LFT55xxChk(ReaderRequiredUnit):
             if not top:
                 print(f"{CR} - no candidate produced a response above the noise.{C0}")
                 return
-            print(f"{CY} - best-effort ranking (envelope score, higher = more likely):{C0}")
+            print(f"{CY} - best-effort ranking {C0}( {CY}envelope score, higher = more likely{C0} ){CY}:{C0}")
             for score, name, _ in top:
                 mark = CG if score >= _T55_ENV_RATIO else CY
                 print(f"   {mark}{name}  {score:6.1f}x{C0}")
@@ -1860,9 +1860,9 @@ class LFT55xxDetect(ReaderRequiredUnit):
             "Detect a T55xx tag by reading block 0 and stride-locking its config: "
             "slides a 32-bit window over the demodulated stream and accepts the first "
             "window that repeats and parses to a valid config at the read rate. Tries "
-            "Manchester (amplitude path), biphase (firmware diphase) and FSK (host "
-            "envelope demod, e.g. ioProx/HID). PSK is not wired; streaming tags with no "
-            "addressable config block (e.g. FDX-B) are reported as such. Sets the default "
+            "Manchester ( amplitude path ), biphase ( firmware diphase ) and FSK ( host "
+            "envelope demod, e.g. ioProx/HID ). PSK is not wired; streaming tags with no "
+            "addressable config block ( e.g. FDX-B ) are reported as such. Sets the default "
             "RF/n for subsequent `read`."
         )
         parser.add_argument(
@@ -1871,7 +1871,7 @@ class LFT55xxDetect(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<hex>",
-            help="Password, 4 hex bytes (if block 0 is read-protected)",
+            help="Password, 4 hex bytes ( if block 0 is read-protected )",
         )
         parser.add_argument(
             "-o",
@@ -1940,7 +1940,7 @@ class LFT55xxDetect(ReaderRequiredUnit):
                         _T55_DETECTED["pwd_set"] = f["pwd"]
                         _T55_DETECTED["pwd"] = pwd if f["pwd"] else None
                         _T55_DETECTED["dl"] = dl
-                        print(f" - T55xx detected  (block 0 = {f['block0']:08X})")
+                        print(f" - T55xx detected  ( block 0 = {f['block0']:08X} )")
                         print(f"     modulation : {f['mod_name']}")
                         print(f"     bit rate   : RF/{f['rf']}")
                         print(f"     downlink   : {_T55_DL_NAMES[dl]}")
@@ -1948,17 +1948,17 @@ class LFT55xxDetect(ReaderRequiredUnit):
                         print(f"     password   : {'yes' if f['pwd'] else 'no'}")
                         print(f"     seq term   : {'yes' if f['st'] else 'no'}")
                         print(f"     inverted   : {'yes' if f['inverted'] else 'no'}")
-                        print(f"{CG} - read now defaults to RF/{rf} ({modname}, "
-                              f"{_T55_DL_NAMES[dl]}).{C0}")
+                        print(f"{CG} - read now defaults to RF/{rf} {C0}( {CG}{modname}, "
+                              f"{_T55_DL_NAMES[dl]}{C0} ){CG}.{C0}")
                         return
         # Page 0 block 0 never locked onto a config word - likely PWD-gated (the
         # addressed read gets no response without the password). Page 1 isn't
         # gated by the page-0 PWD bit (same fact `p1detect` relies on), so a hit
         # there still confirms a T55xx chip even when the config is unreadable.
         if hint:
-            print(f"{CG} - page 1 trace answers at RF/{hint[0]} ({hint[1]}) - "
+            print(f"{CG} - page 1 trace answers at RF/{hint[0]} {C0}( {CG}{hint[1]}{C0} ){CG} - "
                   f"this is a T55xx chip.{C0}")
-            print(f"{CY}   Block 0 (config) gave no response - likely PWD-gated. "
+            print(f"{CY}   Block 0 {C0}( {CY}config{C0} ){CY} gave no response - likely PWD-gated. "
                   f"Try `lf t55xx detect -p <hex> -o`, or `lf t55xx chk` if the "
                   f"password is unknown.{C0}")
             return
@@ -1972,17 +1972,17 @@ class LFT55xxDetect(ReaderRequiredUnit):
                     for bits in srcs:
                         period, unit = _t55_stream_block(bits)
                         if period == 32 or _t55_trace_match(bits):
-                            print(f"{CG} - page 1 answers at RF/{rf} ({modname}, "
-                                  f"{_T55_DL_NAMES[dl]}) - this is a T55xx chip.{C0}")
-                            print(f"{CY}   Block 0 (config) gave no response - likely "
+                            print(f"{CG} - page 1 answers at RF/{rf} {C0}( {CG}{modname}, "
+                                  f"{_T55_DL_NAMES[dl]}{C0} ){CG} - this is a T55xx chip.{C0}")
+                            print(f"{CY}   Block 0 {C0}( {CY}config{C0} ){CY} gave no response - likely "
                                   f"PWD-gated. Try `lf t55xx detect -p <hex> -o`, or "
                                   f"`lf t55xx chk` if the password is unknown.{C0}")
                             return
         print(f"{CR} - detect failed: no repeating 32-bit config block found, and "
               f"page 1 is silent too.{C0}")
         print(
-            f"{CY}   Likely a streaming tag with no addressable config block (e.g. FDX-B — "
-            f"use `lf fdxb`), or PSK (not wired into t55xx read), or a rate not tried. "
+            f"{CY}   Likely a streaming tag with no addressable config block {C0}( {CY}e.g. FDX-B — "
+            f"use `lf fdxb`{C0} ){CY}, or PSK {C0}( {CY}not wired into t55xx read{C0} ){CY}, or a rate not tried. "
             f"`lf t55xx read -b 0 --adc` shows the raw envelope.{C0}"
         )
 
@@ -2010,7 +2010,7 @@ class LFT55xxConfig(BaseCLIUnit):
         parser = ArgumentParserNoExit()
         parser.description = (
             "View or set the default rf/downlink/password used by other t55xx "
-            "commands when their own flags are omitted (normally filled by `detect`)."
+            "commands when their own flags are omitted ( normally filled by `detect` )."
         )
         parser.add_argument("--rf", type=int, default=None, metavar="<n>",
                             help="default bitrate divisor RF/n")
@@ -2051,7 +2051,7 @@ class LFT55xxConfig(BaseCLIUnit):
             f"{'modulation':<{lw}} {d['mod']}",
             f"{'max block':<{lw}} {d['maxblock']}",
             f"{'password':<{lw}} {d['pwd'].hex().upper() if d['pwd'] else '(none)'}"
-            f" (set: {'yes' if d['pwd_set'] else 'no'})",
+            f" ( set: {'yes' if d['pwd_set'] else 'no'} )",
             f"{'downlink':<{lw}} {_T55_DL_NAMES[d['dl']]}",
         ]
         for line in _box("T55xx Config", lines, color=CY, min_width=34):
@@ -2070,8 +2070,8 @@ class LFT55xxP1Detect(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Probe for data on T55xx page 1 (the ISO11784/85 animal-tag trace block "
-            "on many T5577s). Presence only, via Manchester/biphase - this fork has "
+            "Probe for data on T55xx page 1 ( the ISO11784/85 animal-tag trace block "
+            "on many T5577s ). Presence only, via Manchester/biphase - this fork has "
             "no FSK/PSK/NRZ demod, so pm3's trace-preamble match isn't ported; a hit "
             "here means page 1 answers cleanly, not that it decodes as ISO11784/85."
         )
@@ -2089,17 +2089,17 @@ class LFT55xxP1Detect(ReaderRequiredUnit):
             for modname, modcode in (("manchester", 0), ("biphase", 1)):
                 for bits in _t55_p1_sources(self.cmd, rf, modcode, dl):
                     if _t55_trace_match(bits):
-                        print(f"{CG} - page 1 trace preamble found (RF/{rf}, {modname}).{C0}")
+                        print(f"{CG} - page 1 trace preamble found {C0}( {CG}RF/{rf}, {modname}{C0} ){CG}.{C0}")
                         return
                     period, unit = _t55_stream_block(bits)
                     if period == 32 and seen is None:
                         seen = (rf, modname, unit)
         if seen:
             rf, modname, unit = seen
-            print(f"{CG} - page 1 data found (RF/{rf}, {modname}, block 1 = {int(unit, 2):08X}).{C0}")
-            print(f"{CY}   Not confirmed as ISO11784/85 trace (no preamble match).{C0}")
+            print(f"{CG} - page 1 data found {C0}( {CG}RF/{rf}, {modname}, block 1 = {int(unit, 2):08X}{C0} ){CG}.{C0}")
+            print(f"{CY}   Not confirmed as ISO11784/85 trace {C0}( {CY}no preamble match{C0} ){CY}.{C0}")
             return
-        print(f"{CR} - no page 1 data found (tried manchester/biphase).{C0}")
+        print(f"{CR} - no page 1 data found {C0}( {CR}tried manchester/biphase{C0} ){CR}.{C0}")
 
 
 @lf_t55xx.command("protect")
@@ -2122,7 +2122,7 @@ class LFT55xxProtect(ReaderRequiredUnit):
         )
         parser.formatter_class = argparse.RawDescriptionHelpFormatter
         parser.add_argument("-p", "--pwd", type=str, default=None, metavar="<hex>",
-                            help="current password, 4 hex bytes (omit if not yet protected)")
+                            help="current password, 4 hex bytes ( omit if not yet protected )")
         parser.add_argument("-n", "--new", type=str, required=True, metavar="<hex>",
                             help="new password, 4 hex bytes")
         _t55_add_dl_args(parser)
@@ -2134,7 +2134,7 @@ class LFT55xxProtect(ReaderRequiredUnit):
         cur_pwd = _t55_hex4(args.pwd, "pwd") if args.pwd is not None else None
         new_pwd = _t55_hex4(args.new, "new")
 
-        print(f"{CY} - reading current config (block 0)...{C0}")
+        print(f"{CY} - reading current config {C0}( {CY}block 0{C0} ){CY}...{C0}")
         block0 = _t55_read_word(self.cmd, 0, rf, cur_pwd, False, dl)
         if block0 is None:
             print(f"{CR} - failed to read block 0. Wrong password, or run `lf t55xx detect` first.{C0}")
@@ -2156,7 +2156,7 @@ class LFT55xxProtect(ReaderRequiredUnit):
         print(f"{CG} - validated new password.{C0}")
 
         curr_pwd = new_pwd if pwd_already_set else cur_pwd
-        print(f"{CY} - writing modified config block (PWD bit set, {block0:08X})...{C0}")
+        print(f"{CY} - writing modified config block {C0}( {CY}PWD bit set, {block0:08X}{C0} ){CY}...{C0}")
         self.cmd.lf_t55xx_write(0, block0.to_bytes(4, "big"), curr_pwd, False, dl_mode=dl)
         if _t55_read_word(self.cmd, 0, rf, new_pwd, False, dl) != block0:
             print(f"{CR} - failed to validate config write. Tag may be left in an inconsistent state - "
@@ -2175,17 +2175,17 @@ class LFT55xxRecoverPW(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Recover a mangled T55xx password (e.g. from a write interrupted mid-EEPROM-"
-            "program) by probing bit-flips and bit-masked variants of a known/expected "
+            "Recover a mangled T55xx password ( e.g. from a write interrupted mid-EEPROM-"
+            "program ) by probing bit-flips and bit-masked variants of a known/expected "
             "password, same three passes pm3 uses.\n"
             f"{CR}WARNING{C0}: like pm3's version, this sends password-gated frames "
             "repeatedly and may brick a non-password-protected chip."
         )
         parser.add_argument("-p", "--pwd", type=str, default="51243648", metavar="<hex>",
-                            help="expected/original password (4 hex bytes, default 51243648 - "
-                                 "pm3's own default)")
+                            help="expected/original password ( 4 hex bytes, default 51243648 - "
+                                 "pm3's own default )")
         parser.add_argument("-b", "--block", type=int, default=7, metavar="<0-7>",
-                            help="block to probe (default 7, the config block)")
+                            help="block to probe ( default 7, the config block )")
         _t55_add_dl_args(parser)
         return parser
 
@@ -2239,7 +2239,7 @@ class LFT55xxRead(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Read a T55xx block (Manchester) and dump the demodulated bitstream"
+            "Read a T55xx block ( Manchester ) and dump the demodulated bitstream"
         )
         parser.add_argument("-b", "--block", type=int, required=True, metavar="<0-7>")
         parser.add_argument(
@@ -2247,7 +2247,7 @@ class LFT55xxRead(ReaderRequiredUnit):
             type=int,
             default=None,
             metavar="<n>",
-            help="Bitrate divisor RF/n (default: from `detect`, else 32; em410x uses 64)",
+            help="Bitrate divisor RF/n ( default: from `detect`, else 32; em410x uses 64 )",
         )
         parser.add_argument(
             "-p",
@@ -2263,17 +2263,17 @@ class LFT55xxRead(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<hex>",
-            help="Verify: report whether this 32-bit word (4 hex bytes) is present",
+            help="Verify: report whether this 32-bit word ( 4 hex bytes ) is present",
         )
         parser.add_argument(
             "--raw",
             action="store_true",
-            help="Diagnostic: dump raw edge intervals (carrier cycles) instead of decoding",
+            help="Diagnostic: dump raw edge intervals ( carrier cycles ) instead of decoding",
         )
         parser.add_argument(
             "--adc",
             action="store_true",
-            help="Diagnostic: dump raw SAADC envelope amplitude (robust for dense data)",
+            help="Diagnostic: dump raw SAADC envelope amplitude ( robust for dense data )",
         )
         parser.add_argument(
             "--regread",
@@ -2284,9 +2284,9 @@ class LFT55xxRead(ReaderRequiredUnit):
             "--mod",
             choices=("auto", "manchester", "biphase", "fsk"),
             default="auto",
-            help="Demod: manchester (SAADC amplitude, robust), biphase "
-            "(firmware diphase_feed), or fsk (host envelope demod, ioProx/HID). "
-            "auto = whatever `detect` found (else manchester).",
+            help="Demod: manchester ( SAADC amplitude, robust ), biphase "
+            "( firmware diphase_feed ), or fsk ( host envelope demod, ioProx/HID ). "
+            "auto = whatever `detect` found ( else manchester ).",
         )
         parser.add_argument(
             "-o",
@@ -2324,9 +2324,9 @@ class LFT55xxRead(ReaderRequiredUnit):
                 dl_mode=dl,
             )
             if n == 0:
-                print(f"{CR} - no response ({mode}; try --adc to see the envelope){C0}")
+                print(f"{CR} - no response {C0}( {CR}{mode}; try --adc to see the envelope{C0} )")
                 return
-            print(f" - {n} edge intervals ({mode}):")
+            print(f" - {n} edge intervals ( {mode} ):")
             for i in range(0, n, 20):
                 print("   " + " ".join(f"{v:3d}" for v in items[i : i + 20]))
             nz = [v for v in items if v]
@@ -2337,8 +2337,8 @@ class LFT55xxRead(ReaderRequiredUnit):
                 top = sorted(hi.items(), key=lambda kv: -kv[1])[:6]
                 print("   most common: " + ", ".join(f"{v}({c})" for v, c in top))
                 print(
-                    f"   min={min(nz)} max={max(nz)}  (expect clusters near {args.rf}, "
-                    f"{args.rf * 3 // 2}, {args.rf * 2} for RF/{args.rf} Manchester)"
+                    f"   min={min(nz)} max={max(nz)}  ( expect clusters near {args.rf}, "
+                    f"{args.rf * 3 // 2}, {args.rf * 2} for RF/{args.rf} Manchester )"
                 )
             return
 
@@ -2354,7 +2354,7 @@ class LFT55xxRead(ReaderRequiredUnit):
                 adc_samples = samples
                 mean = sum(samples) / n
                 print(
-                    f" - {n} amplitude samples ({mode}), mean={mean:.1f} "
+                    f" - {n} amplitude samples ( {mode} ), mean={mean:.1f} "
                     f"min={min(samples)} max={max(samples)}:"
                 )
                 for i in range(0, n, 32):
@@ -2374,7 +2374,7 @@ class LFT55xxRead(ReaderRequiredUnit):
                     dl_mode=dl,
                 )
             if not adc_samples:
-                print(f"{CR} - no response ({mode}; check --rf / --mod){C0}")
+                print(f"{CR} - no response {C0}( {CR}{mode}; check --rf / --mod{C0} )")
                 return
             fval, fnote, fbits = _t55_fsk_frame(adc_samples, args.rf, args.block)
             want = (
@@ -2382,18 +2382,18 @@ class LFT55xxRead(ReaderRequiredUnit):
                 if args.expect is not None else None
             )
             if fval is None:
-                print(f"{CY} - no FSK block ({len(fbits)} bits demodulated @ "
-                      f"RF/{args.rf}, {mode}):{C0}")
+                print(f"{CY} - no FSK block {C0}( {CY}{len(fbits)} bits demodulated @ "
+                      f"RF/{args.rf}, {mode}{C0} ){CY}:{C0}")
                 for i in range(0, len(fbits), 64):
                     print(f"   {fbits[i:i + 64]}")
                 return
-            print(f" - block {args.block} @ RF/{args.rf} ({mode}, fsk): {fval:08X}  "
+            print(f" - block {args.block} @ RF/{args.rf} ( {mode}, fsk ): {fval:08X}  "
                   f"[{fnote}]")
             if want is not None:
                 ok = _t55_expect_match(fbits, want) or _t55_expect_partial(fbits, want)
                 if ok:
                     print(f"{CG} - verify OK: {args.expect.upper()} present "
-                          f"(some rotation/polarity){C0}")
+                          f"{C0}( {CG}some rotation/polarity{C0} )")
                 else:
                     print(f"{CR} - verify MISMATCH: {args.expect.upper()} not in "
                           f"stream{C0}")
@@ -2406,7 +2406,7 @@ class LFT55xxRead(ReaderRequiredUnit):
             downlink=downlink, dl_mode=dl,
         )
         if not items and modulation == 1:
-            print(f"{CR} - no response ({mode}; check --rf / --mod){C0}")
+            print(f"{CR} - no response {C0}( {CR}{mode}; check --rf / --mod{C0} )")
             return
         bits = "".join("1" if b else "0" for b in items)
         label = "biphase" if modulation == 1 else "manchester"
@@ -2432,7 +2432,7 @@ class LFT55xxRead(ReaderRequiredUnit):
             aval, anote = _t55_frame_partial(abits)
             if aval is not None:
                 print(
-                    f" - block {args.block} @ RF/{args.rf} ({mode}, {label}): "
+                    f" - block {args.block} @ RF/{args.rf} ( {mode}, {label} ): "
                     f"{aval:08X}  [{anote}; may be inverted/rotated, use --expect "
                     f"to test a value]"
                 )
@@ -2440,7 +2440,7 @@ class LFT55xxRead(ReaderRequiredUnit):
                     if _t55_expect_partial(abits, want):
                         print(
                             f"{CG} - verify OK: {args.expect.upper()} present "
-                            f"(some rotation/polarity){C0}"
+                            f"{C0}( {CG}some rotation/polarity{C0} )"
                         )
                     else:
                         print(
@@ -2449,18 +2449,18 @@ class LFT55xxRead(ReaderRequiredUnit):
                         )
                 return
         if not bits:
-            print(f"{CR} - no response ({mode}; check --rf / --mod){C0}")
+            print(f"{CR} - no response {C0}( {CR}{mode}; check --rf / --mod{C0} )")
             return
         if val is None:
             print(
-                f"{CY} - no stable block ({len(bits)} bits demodulated @ RF/{args.rf}, "
-                f"{mode}, {label}):{C0}"
+                f"{CY} - no stable block {C0}( {CY}{len(bits)} bits demodulated @ RF/{args.rf}, "
+                f"{mode}, {label}{C0} ){CY}:{C0}"
             )
             for i in range(0, len(bits), 64):
                 print(f"   {bits[i:i + 64]}")
             return
         print(
-            f" - block {args.block} @ RF/{args.rf} ({mode}, {label}): {val:08X}  "
+            f" - block {args.block} @ RF/{args.rf} ( {mode}, {label} ): {val:08X}  "
             f"[{note}; may be inverted/rotated — use --expect to test a value]"
         )
         if args.expect is not None:
@@ -2468,7 +2468,7 @@ class LFT55xxRead(ReaderRequiredUnit):
             if _t55_expect_match(bits, want):
                 print(
                     f"{CG} - verify OK: {args.expect.upper()} present "
-                    f"(some rotation/polarity){C0}"
+                    f"{C0}( {CG}some rotation/polarity{C0} )"
                 )
             else:
                 print(
@@ -2523,7 +2523,7 @@ class LFT55xxDump(ReaderRequiredUnit):
         parser = ArgumentParserNoExit()
         parser.description = (
             "Dump a T55xx card: page 0 blocks 0-7 and page 1 blocks 0-3. "
-            "Saves .bin and .json (PM3 format) when page 0 reads completely. "
+            "Saves .bin and .json ( PM3 format ) when page 0 reads completely. "
             "Run `lf t55xx detect` first, or pass --rf/--mod."
         )
         parser.epilog = (
@@ -2534,24 +2534,24 @@ class LFT55xxDump(ReaderRequiredUnit):
         )
         parser.formatter_class = argparse.RawDescriptionHelpFormatter
         parser.add_argument("-f", "--file", type=str, default=None, metavar="<fn>",
-                            help="filename (default is generated on blk 0)")
+                            help="filename ( default is generated on blk 0 )")
         parser.add_argument("-o", "--override", action="store_true",
                             help="override, force pwd read despite danger to card")
         parser.add_argument("-p", "--pwd", type=str, default=None, metavar="<hex>",
-                            help="password (4 hex bytes)")
+                            help="password ( 4 hex bytes )")
         parser.add_argument("--ns", action="store_true", help="no save to file")
         _t55_add_dl_args(parser)
         parser.add_argument("--rf", type=int, default=None, metavar="<n>",
-                            help="Bitrate divisor RF/n (default: from `detect`)")
+                            help="Bitrate divisor RF/n ( default: from `detect` )")
         parser.add_argument("--mod", choices=("auto", "manchester", "biphase"),
                             default="auto",
-                            help="Demod (default: from `detect`)")
+                            help="Demod ( default: from `detect` )")
         parser.add_argument("--blk0", type=int, default=0, metavar="<n>",
-                            help="First block of page 0 to dump (default 0; partial dumps are not saved)")
+                            help="First block of page 0 to dump ( default 0; partial dumps are not saved )")
         parser.add_argument("--maxblock", type=int, default=7, metavar="<n>",
-                            help="Last block of page 0 to dump (default 7; partial dumps are not saved)")
+                            help="Last block of page 0 to dump ( default 7; partial dumps are not saved )")
         parser.add_argument("--no-page1", action="store_true",
-                            help="Skip page 1 (partial dumps are not saved)")
+                            help="Skip page 1 ( partial dumps are not saved )")
         return parser
 
     def _read_word(self, blk, rf, pwd, modulation, page1, dl):
@@ -2559,10 +2559,10 @@ class LFT55xxDump(ReaderRequiredUnit):
             blk, rf, pwd, page1, modulation=modulation, downlink=True, dl_mode=dl
         )
         if not items:
-            return None, "(no response)"
+            return None, "( no response )"
         val, _note = _t55_frame_block("".join("1" if b else "0" for b in items))
         if val is None:
-            return None, "(no stable block)"
+            return None, "( no stable block )"
         return val, None
 
     def on_exec(self, args: argparse.Namespace):
@@ -2589,8 +2589,8 @@ class LFT55xxDump(ReaderRequiredUnit):
                     pwd = None
 
         print()
-        print(f"{CY} T55xx tag memory -- RF/{rf} ({modname}, "
-              f"downlink: {_T55_DL_NAMES[dl]}){C0}")
+        print(f"{CY} T55xx tag memory -- RF/{rf} {C0}( {CY}{modname}, "
+              f"downlink: {_T55_DL_NAMES[dl]}{C0} )")
 
         words = [0] * 12
         success = True
@@ -2629,8 +2629,8 @@ class LFT55xxDump(ReaderRequiredUnit):
             print()
             return
         if not success:
-            print(f"{CY} - Dump incomplete (page 0 blocks 0-7 and page 1 must be "
-                  f"read); not saved.{C0}")
+            print(f"{CY} - Dump incomplete {C0}( {CY}page 0 blocks 0-7 and page 1 must be "
+                  f"read{C0} ){CY}; not saved.{C0}")
             print()
             return
 
@@ -2721,7 +2721,7 @@ def _t55_load_dump(fn):
 class LFT55xxView(BaseCLIUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Print a T55xx dump file (bin/eml/json)"
+        parser.description = "Print a T55xx dump file ( bin/eml/json )"
         parser.add_argument("-f", "--file", type=str, required=True, metavar="<fn>",
                             help="Specify a filename for dump file")
         return parser
@@ -2746,14 +2746,14 @@ class LFT55xxRestore(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Restore T55xx card page 0/1 blocks from a (bin/eml/json) dump file"
+            "Restore T55xx card page 0/1 blocks from a ( bin/eml/json ) dump file"
         )
         parser.epilog = "example:\n  lf t55xx restore -f lf-t55xx-00148040-dump.bin"
         parser.formatter_class = argparse.RawDescriptionHelpFormatter
         parser.add_argument("-f", "--file", type=str, required=True, metavar="<fn>",
                             help="Specify a filename for dump file")
         parser.add_argument("-p", "--pwd", type=str, default=None, metavar="<hex>",
-                            help="password if target card has password set (4 hex bytes)")
+                            help="password if target card has password set ( 4 hex bytes )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -2788,7 +2788,7 @@ class LFT55xxRestore(ReaderRequiredUnit):
 _T55_BITRATE_STR = {0: "RF/8", 1: "RF/16", 2: "RF/32", 3: "RF/40", 4: "RF/50",
                     5: "RF/64", 6: "RF/100", 7: "RF/128"}
 _T55_MOD_STR = {
-    0: "DIRECT (ASK/NRZ)",
+    0: "DIRECT ( ASK/NRZ )",
     1: "PSK 1 phase change when input changes",
     2: "PSK 2 phase change on bitclk if input high",
     3: "PSK 3 phase change on rising edge of input",
@@ -2816,7 +2816,7 @@ def _t55_psk_cf(v, q5):
     names = {0: "RF/2", 1: "RF/4", 2: "RF/8"}
     if v == 3 and q5:
         return "3 - RF/8"
-    return f"{v} - {names[v]}" if v in names else f"{v} - {CR}(Unknown){C0}"
+    return f"{v} - {names[v]}" if v in names else f"{v} - ( {CR}Unknown{C0} )"
 
 
 def _t55_print_info(b0, q5):
@@ -2856,7 +2856,7 @@ def _t55_print_info(b0, q5):
                              if ext else f"{CY}Reserved{C0}")
         else:
             mod = f"{dm} - {_T55_MOD_STR[dm]}" if dm in _T55_MOD_STR else \
-                f"0x{dm:02X} {CR}(Unknown){C0}"
+                f"0x{dm:02X} ( {CR}Unknown{C0} )"
         otp = (b0 >> 8) & 1
         print(f" --- {CY}T55x7 Configuration & Information{C0} ---------")
         print(f" Safer key                 : {safer_s}")
@@ -2888,7 +2888,7 @@ class LFT55xxInfo(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Show T55x7 configuration data (page 0 blk 0) read from the tag. "
+            "Show T55x7 configuration data ( page 0 blk 0 ) read from the tag. "
             "Use -c to decode given config block data instead of reading the tag."
         )
         parser.epilog = (
@@ -2900,15 +2900,15 @@ class LFT55xxInfo(ReaderRequiredUnit):
         )
         parser.formatter_class = argparse.RawDescriptionHelpFormatter
         parser.add_argument("-p", "--pwd", type=str, default=None, metavar="<hex>",
-                            help="password (4 hex bytes)")
+                            help="password ( 4 hex bytes )")
         parser.add_argument("-c", "--blk0", type=str, default=None, metavar="<hex>",
-                            help="use these data instead (4 hex bytes)")
+                            help="use these data instead ( 4 hex bytes )")
         parser.add_argument("--q5", action="store_true",
                             help="interpret provided data as T5555/Q5 config")
         parser.add_argument("--rf", type=int, default=None, metavar="<n>",
-                            help="Bitrate divisor RF/n (default: from `detect`)")
+                            help="Bitrate divisor RF/n ( default: from `detect` )")
         parser.add_argument("--mod", choices=("auto", "manchester", "biphase"),
-                            default="auto", help="Demod (default: from `detect`)")
+                            default="auto", help="Demod ( default: from `detect` )")
         _t55_add_dl_args(parser)
         return parser
 
@@ -2935,7 +2935,7 @@ class LFT55xxInfo(ReaderRequiredUnit):
             if res:
                 _t55_print_info(res[0], False)
                 return
-        print(f"{CR} - no config block found at RF/{rf} ({modname}); "
+        print(f"{CR} - no config block found at RF/{rf} {C0}( {CR}{modname}{C0} ){CR}; "
               f"run `lf t55xx detect` or pass --rf/--mod{C0}")
 
 
@@ -3099,7 +3099,7 @@ class LFIOProxWriteT55xx(LFIOProxIdArgsUnit, ReaderRequiredUnit):
 class LFIOProxEconfig(SlotIndexArgsAndGoUnit, LFIOProxIdArgsUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set/Get emulated ioProx card id (stored in slot)"
+        parser.description = "Set/Get emulated ioProx card id ( stored in slot )"
         self.add_slot_args(parser)
         self.add_card_arg(
             parser, required=False
@@ -3163,7 +3163,7 @@ def pac_decode_raw(raw: bytes) -> bytes:
     Validates sync, UART framing, header, and checksum.
     """
     if len(raw) != 16:
-        raise ValueError("Raw data must be exactly 16 bytes (128 bits)")
+        raise ValueError("Raw data must be exactly 16 bytes ( 128 bits )")
 
     def get_bit(pos):
         return (raw[pos >> 3] >> (7 - (pos & 7))) & 1
@@ -3171,7 +3171,7 @@ def pac_decode_raw(raw: bytes) -> bytes:
     # Sync marker
     for i in range(8):
         if not get_bit(i):
-            raise ValueError("Invalid sync marker (expected 0xFF)")
+            raise ValueError("Invalid sync marker ( expected 0xFF )")
 
     decoded = []
     for f in range(12):
@@ -3195,7 +3195,7 @@ def pac_decode_raw(raw: bytes) -> bytes:
     if decoded[0] != 0x02:
         raise ValueError(f"Invalid STX: 0x{decoded[0]:02X}")
     if decoded[1] != 0x32 or decoded[2] != 0x30:
-        raise ValueError("Invalid header (expected '20')")
+        raise ValueError("Invalid header ( expected '20' )")
 
     card_id = bytes(decoded[3:11])
     xor_check = 0
@@ -3232,13 +3232,13 @@ class LFPacIdArgsUnit(DeviceRequiredUnit):
         group.add_argument(
             "--cn",
             type=str,
-            help="Card number (8 ASCII characters, e.g. CARD0001)",
+            help="Card number ( 8 ASCII characters, e.g. CARD0001 )",
             metavar="<ascii>",
         )
         group.add_argument(
             "--raw",
             type=str,
-            help="T55XX bitstream (32 hex chars, PM3 raw format)",
+            help="T55XX bitstream ( 32 hex chars, PM3 raw format )",
             metavar="<hex>",
         )
         return parser
@@ -3256,7 +3256,7 @@ class LFPacIdArgsUnit(DeviceRequiredUnit):
         elif args.raw is not None:
             if not re.match(r"^[a-fA-F0-9]{32}$", args.raw):
                 raise ArgsParserError(
-                    "Raw must be exactly 32 hex characters (128-bit T55XX bitstream)"
+                    "Raw must be exactly 32 hex characters ( 128-bit T55XX bitstream )"
                 )
             try:
                 card_id = pac_decode_raw(bytes.fromhex(args.raw))
@@ -3270,7 +3270,7 @@ class LFPacIdArgsUnit(DeviceRequiredUnit):
         id_bytes = bytes.fromhex(args.id)
         if any(b > 0x7F for b in id_bytes):
             raise ArgsParserError(
-                "PAC card IDs are 7-bit only (each byte must be 0x00-0x7F)"
+                "PAC card IDs are 7-bit only ( each byte must be 0x00-0x7F )"
             )
         return True
 
@@ -3330,7 +3330,7 @@ def _print_paradox(data: bytes):
     print(f"   Data: {color_string((CY, data.hex().upper()))}")
     print(f"   FC: {color_string((CG, fc))}")
     print(f"   Card: {color_string((CG, card_id))}")
-    print(f"   CRC: {color_string((CG, crc))} ({paradox_crc_status(data)})")
+    print(f"   CRC: {color_string((CG, crc))} ( {paradox_crc_status(data)} )")
 
 
 def write_and_verify_paradox(cmd, id_bytes: bytes) -> bool:
@@ -3484,14 +3484,14 @@ class LFIdteckEconfig(SlotIndexArgsAndGoUnit, LFIdteckIdArgsUnit):
                 )
             )
             print(f"   Payload  : {info['payload_hex']}")
-            print(f"   Card ID  : {info['card_id']} (0x{info['card_id']:06X})")
+            print(f"   Card ID  : {info['card_id']} ( 0x{info['card_id']:06X} )")
             chk_tag = (
                 color_string((CG, "ok"))
                 if info["checksum_valid"]
                 else color_string((CY, "mismatch"))
             )
             print(
-                f"   Checksum : 0x{info['checksum']:02X} (expected 0x{info['checksum_expected']:02X}, {chk_tag})"
+                f"   Checksum : 0x{info['checksum']:02X} ( expected 0x{info['checksum_expected']:02X}, {chk_tag} )"
             )
 
 
@@ -3522,7 +3522,7 @@ class LFT55xxClone(ReaderRequiredUnit):
         parser.description = (
             "Clone a LF card ID onto a blank T55xx tag.\n"
             "Supported types: em410x, electra, hid, ioprox, paradox, pac, viking, idteck.\n"
-            "Only supported on Chameleon Ultra (Lite has no LF writer)."
+            "Only supported on Chameleon Ultra ( Lite has no LF writer )."
         )
         parser.add_argument(
             "-t",
@@ -3549,35 +3549,35 @@ class LFT55xxClone(ReaderRequiredUnit):
             required=False,
             choices=[x.name for x in HIDFormat],
             metavar="FORMAT",
-            help="HID Prox format, e.g. H10301 (required for hid type)",
+            help="HID Prox format, e.g. H10301 ( required for hid type )",
         )
         parser.add_argument(
             "--fc",
             type=int,
             required=False,
             metavar="INT",
-            help="Facility code (HID / ioProx)",
+            help="Facility code ( HID / ioProx )",
         )
         parser.add_argument(
             "--cn",
             type=int,
             required=False,
             metavar="INT",
-            help="Card number (HID / ioProx)",
+            help="Card number ( HID / ioProx )",
         )
         parser.add_argument(
             "--il",
             type=int,
             required=False,
             metavar="INT",
-            help="Issue level (HID, optional)",
+            help="Issue level ( HID, optional )",
         )
         parser.add_argument(
             "--oem",
             type=int,
             required=False,
             metavar="INT",
-            help="OEM code (HID, optional)",
+            help="OEM code ( HID, optional )",
         )
         # ioProx
         parser.add_argument(
@@ -3585,7 +3585,7 @@ class LFT55xxClone(ReaderRequiredUnit):
             type=int,
             required=False,
             metavar="INT",
-            help="Version byte (ioProx)",
+            help="Version byte ( ioProx )",
         )
         parser.add_argument(
             "--raw8",
@@ -3671,7 +3671,7 @@ class LFT55xxClone(ReaderRequiredUnit):
 
         elif t == "pac":
             if args.id is None:
-                raise ArgsParserError("--id is required for pac (8 ASCII characters)")
+                raise ArgsParserError("--id is required for pac ( 8 ASCII characters )")
             if len(args.id) != 8:
                 raise ArgsParserError("--id must be exactly 8 ASCII characters for pac")
             id_bytes = args.id.encode("ascii")
@@ -3700,7 +3700,7 @@ class LFT55xxClone(ReaderRequiredUnit):
 
         elif t == "idteck":
             if args.id is None:
-                raise ArgsParserError("--id is required for idteck (8 or 16 hex)")
+                raise ArgsParserError("--id is required for idteck ( 8 or 16 hex )")
             if re.match(r"^[a-fA-F0-9]{16}$", args.id):
                 id_hex = args.id
             elif re.match(r"^[a-fA-F0-9]{8}$", args.id):
@@ -3803,7 +3803,7 @@ def pyramid_decode(raw: bytes):
     format length. Returns (fmt_len, facility_code_or_None, card_number).
     """
     if len(raw) != 16:
-        raise ValueError("Pyramid frame must be exactly 16 bytes (128 bits)")
+        raise ValueError("Pyramid frame must be exactly 16 bytes ( 128 bits )")
     bits = [(raw[i >> 3] >> (7 - (i & 7))) & 1 for i in range(128)]
 
     # strip odd parity: 15 groups of 8 (bits 8..127) -> 105 data bits
@@ -3894,7 +3894,7 @@ class LFEm4x05Read(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Scan EM4x05 or EM4x69 tag (reader-talk-first) and print config, UID"
+            "Scan EM4x05 or EM4x69 tag ( reader-talk-first ) and print config, UID"
         )
         return parser
 
@@ -3912,11 +3912,11 @@ class LFEm4x05Read(ReaderRequiredUnit):
         print(f" UID block: {CG}{uid_block}{C0}")
         if rl:
             print(
-                f" Auth     : {CG}LOGIN used (pwd={args.pwd.upper() if hasattr(args, 'pwd') and args.pwd else '00000000'}){C0}"
+                f" Auth     : {CG}LOGIN used {C0}( {CG}pwd={args.pwd.upper() if hasattr(args, 'pwd') and args.pwd else '00000000'}{C0} )"
             )
         if is_em4x69:
             uid64 = (uid_hi << 32) | uid
-            print(f" UID (64) : {CG}{uid64:016x}{C0}")
+            print(f" UID ( 64 ) : {CG}{uid64:016x}{C0}")
         else:
             print(f" UID      : {CG}{uid:08x}{C0}")
 
@@ -3926,7 +3926,7 @@ class LFSniff(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Capture raw LF field ADC samples (125kHz, 8µs/sample). "
+            "Capture raw LF field ADC samples ( 125kHz, 8µs/sample ). "
             "~0x80 = field on, lower values = gap or no field."
         )
         parser.add_argument(
@@ -3934,14 +3934,14 @@ class LFSniff(ReaderRequiredUnit):
             type=int,
             default=2000,
             metavar="MS",
-            help="Capture duration in milliseconds (default: 2000, max: 10000, firmware blocks for full duration)",
+            help="Capture duration in milliseconds ( default: 2000, max: 10000, firmware blocks for full duration )",
         )
         parser.add_argument(
             "--out",
             type=str,
             default=None,
             metavar="FILE",
-            help="Save raw samples to binary file (for offline analysis)",
+            help="Save raw samples to binary file ( for offline analysis )",
         )
         parser.add_argument(
             "--hex", action="store_true", help="Print hex dump of samples to screen"
@@ -3949,15 +3949,15 @@ class LFSniff(ReaderRequiredUnit):
         parser.add_argument(
             "--passive", action="store_true",
             help="Keep this device's own LF field OFF during capture — use when "
-                 "observing another ACTIVE transmitter (e.g. another Chameleon in "
-                 "emulation mode) facing this one, so this device's own carrier "
+                 "observing another ACTIVE transmitter ( e.g. another Chameleon in "
+                 "emulation mode ) facing this one, so this device's own carrier "
                  "doesn't beat against / dominate the capture.",
         )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         timeout = max(1, min(10000, args.timeout))
-        mode_str = "passively (own field off)" if args.passive else "at 125kHz (8µs/sample)"
+        mode_str = "passively ( own field off )" if args.passive else "at 125kHz ( 8µs/sample )"
         print(f" Capturing LF field for {timeout}ms {mode_str}...")
         resp = self.cmd.lf_sniff(timeout_ms=timeout, passive=args.passive)
 
@@ -3974,7 +3974,7 @@ class LFSniff(ReaderRequiredUnit):
 
         n = len(data)
         duration_ms = n * rate_us / 1000
-        print(f" Captured : {CG}{n}{C0} bytes ({duration_ms:.1f}ms @ {1000//rate_us}kHz)")
+        print(f" Captured : {CG}{n}{C0} bytes ( {duration_ms:.1f}ms @ {1000//rate_us}kHz )")
 
         mn = min(data)
         mx = max(data)
@@ -3992,11 +3992,11 @@ class LFSniff(ReaderRequiredUnit):
         gap_count = sum(1 for b in steady_data if b < gap_threshold)
         if gap_count > 0:
             print(
-                f" Gaps     : {CG}{gap_count}{C0} samples below 0x{gap_threshold:02x} (real field drops)"
+                f" Gaps     : {CG}{gap_count}{C0} samples below 0x{gap_threshold:02x} ( real field drops )"
             )
         else:
             print(
-                f" Gaps     : {CR}none detected — flat carrier (no gap commands sent){C0}"
+                f" Gaps     : {CR}none detected — flat carrier {C0}( {CR}no gap commands sent{C0} )"
             )
 
         if args.hex:
@@ -4024,7 +4024,7 @@ class LFSniff(ReaderRequiredUnit):
                         bar += "#"  # clipped 0xff
                 print(f"  {i:04x}  {hex_part:<47s}  {bar}")
             if n > 256:
-                print(f"  ... ({n - 256} more bytes, use --out to save all)")
+                print(f"  ... ( {n - 256} more bytes, use --out to save all )")
             print()
             print("  _ gap  . ringing  - low  + mid  o carrier  O high  # clipped")
 
@@ -4032,7 +4032,7 @@ class LFSniff(ReaderRequiredUnit):
             try:
                 with open(args.out, "wb") as f:
                     f.write(data)
-                print(f" Saved    : {CG}{args.out}{C0} ({n} bytes)")
+                print(f" Saved    : {CG}{args.out}{C0} ( {n} bytes )")
             except Exception as e:
                 print(f"{CR}Failed to save: {e}{C0}")
 
@@ -4045,21 +4045,21 @@ class LFIndalaIdArgsUnit(DeviceRequiredUnit):
             "-r",
             "--raw",
             type=str,
-            help="Raw 64-bit frame (16 hex chars)",
+            help="Raw 64-bit frame ( 16 hex chars )",
             metavar="<hex>",
         )
         group.add_argument(
             "--fc",
             type=int,
             dest="_indala_fc",
-            help="Facility code (26-bit format, use with --cn)",
+            help="Facility code ( 26-bit format, use with --cn )",
             metavar="<dec>",
         )
         parser.add_argument(
             "--cn",
             type=int,
             dest="_indala_cn",
-            help="Card number (26-bit format, use with --fc)",
+            help="Card number ( 26-bit format, use with --fc )",
             metavar="<dec>",
         )
         return parser
@@ -4108,7 +4108,7 @@ class LFIndalaWriteT55xx(LFIndalaIdArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Clone Indala tag to T55XX (use -r <hex>, or --fc <n> --cn <n>)"
+            "Clone Indala tag to T55XX ( use -r <hex>, or --fc <n> --cn <n> )"
         )
         parser = self.add_card_arg(parser, required=True)
         return parser

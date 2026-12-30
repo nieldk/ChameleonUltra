@@ -25,7 +25,7 @@ from cli_core import (
 )
 from chameleon_enum import SlotNumber, TagSpecificType
 
-lf_hitag2 = lf.subgroup("hitag2", "Hitag2 commands (125 kHz) -- password mode, and known-key crypto mode for emulation")
+lf_hitag2 = lf.subgroup("hitag2", "Hitag2 commands ( 125 kHz ) -- password mode, and known-key crypto mode for emulation")
 
 
 # Tag information and page table as printed by RfidResearchGroup/proxmark3's
@@ -99,13 +99,13 @@ def _fail_text(fail, rejected):
         return f"No answer, or {rejected}."
     stage, attempts, uid = fail
     if stage <= 1:
-        return f"No usable answer to START_AUTH in {attempts} attempts (no tag, or the reply did not decode)."
+        return f"No usable answer to START_AUTH in {attempts} attempts ( no tag, or the reply did not decode )."
     if stage == 2:
         return f"UID {uid.hex().upper()} read, then no answer: {rejected}."
     if stage == 3:
         return f"UID {uid.hex().upper()} read and authenticated, but a page read got no answer."
     return (f"UID {uid.hex().upper()} read, but no two reads in {attempts} attempts returned "
-            f"the same data (link too noisy).")
+            f"the same data ( link too noisy ).")
 
 
 # Published Hitag2 defaults. 8 hex digits = password mode, 12 = crypto mode.
@@ -123,21 +123,21 @@ _DEFAULT_KEYS = [
 def _parse_hex4(s, label):
     s = s.strip()
     if len(s) != 8:
-        raise ValueError(f"{label} must be 8 hex digits (4 bytes)")
+        raise ValueError(f"{label} must be 8 hex digits ( 4 bytes )")
     return bytes.fromhex(s)
 
 
 def _parse_hex6(s, label):
     s = s.strip()
     if len(s) != 12:
-        raise ValueError(f"{label} must be 12 hex digits (6 bytes)")
+        raise ValueError(f"{label} must be 12 hex digits ( 6 bytes )")
     return bytes.fromhex(s)
 
 
 def _parse_hex8(s, label):
     s = s.strip()
     if len(s) != 16:
-        raise ValueError(f"{label} must be 16 hex digits (8 bytes)")
+        raise ValueError(f"{label} must be 16 hex digits ( 8 bytes )")
     return bytes.fromhex(s)
 
 
@@ -147,13 +147,13 @@ def _crack_fail_text(fail):
         return "No answer from the tag."
     status, uid = fail
     if status == 1:
-        return "No usable answer to START_AUTH (no tag, or the reply did not decode)."
+        return "No usable answer to START_AUTH ( no tag, or the reply did not decode )."
     if status == 2:
         return ("No encrypted command was answered: the tag is not in crypto mode, "
                 "or this {nR}{aR} is not valid for it.")
     if status == 3:
         return (f"UID {uid.hex().upper()} authenticated, but the read-page-0 command "
-                f"was not found (link too noisy).")
+                f"was not found ( link too noisy ).")
     return "Crack failed."
 
 
@@ -163,21 +163,21 @@ class LFHitag2Econfig(SlotIndexArgsAndGoUnit):
         p = ArgumentParserNoExit()
         p.description = (
             "Set or show the Hitag2 tag emulated by a slot: password mode, or "
-            "known-key crypto mode (page 3 byte 0 bit 3 set -- no key recovery, "
-            "and no writes in either mode). With no options, shows the slot's "
+            "known-key crypto mode ( page 3 byte 0 bit 3 set -- no key recovery, "
+            "and no writes in either mode ). With no options, shows the slot's "
             "current 8 pages. Any option given overlays onto the slot's current "
-            "pages (read first) and writes the result back -- so setting --pwd "
+            "pages ( read first ) and writes the result back -- so setting --pwd "
             "alone, for instance, does not erase the UID or other pages already "
             "configured."
         )
         self.add_slot_args(p)
         p.add_argument("--uid", metavar="HEX8", help="page 0: UID, 4 bytes")
         p.add_argument("--pwd", metavar="HEX8",
-                       help="page 1: reader's password (password mode) or key bytes 2-5 (crypto mode)")
-        p.add_argument("--config", metavar="HEX2", help="page 3 byte 0: config (bit 3 set = crypto mode)")
+                       help="page 1: reader's password ( password mode ) or key bytes 2-5 ( crypto mode )")
+        p.add_argument("--config", metavar="HEX2", help="page 3 byte 0: config ( bit 3 set = crypto mode )")
         p.add_argument("--tag-pwd", metavar="HEX6", help="page 3 bytes 1-3: tag's own password, 3 bytes")
         p.add_argument("--page", nargs=2, action="append", metavar=("N", "HEX8"),
-                       help="set page N (0-7) to raw 4-byte hex; repeatable")
+                       help="set page N ( 0-7 ) to raw 4-byte hex; repeatable")
         return p
 
     def on_exec(self, args: argparse.Namespace):
@@ -209,7 +209,7 @@ class LFHitag2Econfig(SlotIndexArgsAndGoUnit):
                 config_byte = bytes.fromhex(args.config)[0] if args.config else pages[3][0]
                 tag_pwd = bytes.fromhex(args.tag_pwd) if args.tag_pwd else bytes(pages[3][1:4])
                 if len(tag_pwd) != 3:
-                    raise ValueError("--tag-pwd must be 6 hex digits (3 bytes)")
+                    raise ValueError("--tag-pwd must be 6 hex digits ( 3 bytes )")
                 pages[3] = bytearray([config_byte]) + bytearray(tag_pwd)
             if args.page:
                 for n_str, hex8 in args.page:
@@ -237,7 +237,7 @@ class LFHitag2Read(ReaderRequiredUnit):
             "the remaining 7 pages."
         )
         p.add_argument("-k", "--pwd", required=True, metavar="HEX8",
-                       help="4-byte reader password, 8 hex digits (e.g. 55667788)")
+                       help="4-byte reader password, 8 hex digits ( e.g. 55667788 )")
         return p
 
     def on_exec(self, args: argparse.Namespace):
@@ -260,14 +260,14 @@ class LFHitag2CryptoRead(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
         p.description = (
-            "Read a Hitag2 tag in crypto mode with a known key (no key "
-            "recovery). Sends START_AUTH, reads the UID, sends a Nr/Ar "
+            "Read a Hitag2 tag in crypto mode with a known key ( no key "
+            "recovery ). Sends START_AUTH, reads the UID, sends a Nr/Ar "
             "challenge built from -k, and on acceptance reads the "
             "remaining pages under the resulting keystream."
         )
         p.add_argument("-k", "--key", required=True, metavar="HEX12",
                        help="6-byte crypto-mode key, 12 hex digits "
-                            "(same byte order as econfig's --pwd/--page 1-2)")
+                            "( same byte order as econfig's --pwd/--page 1-2 )")
         return p
 
     def on_exec(self, args: argparse.Namespace):
@@ -291,7 +291,7 @@ class LFHitag2Crack(ReaderRequiredUnit):
         p = ArgumentParserNoExit()
         p.description = (
             "Recover a crypto-mode Hitag2's memory without its key, using the "
-            "malleability attack from 'Gone in 360 Seconds' (sect. 5.1). "
+            "malleability attack from 'Gone in 360 Seconds' ( sect. 5.1 ). "
             "Needs one valid {nR}{aR} pair eavesdropped from a genuine "
             "reader/tag authentication. The tag issues no challenge, so the "
             "pair is replayed to authenticate, the encrypted read command is "
@@ -318,7 +318,7 @@ class LFHitag2Crack(ReaderRequiredUnit):
         # the cipher resets from and as cread -k expects.
         p1, p2 = bytes(pages[1]), bytes(pages[2])
         key = bytes([p2[2], p2[3], p1[0], p1[1], p1[2], p1[3]]).hex().upper()
-        print(f" {CG}Cracked{C0}: all 8 pages recovered without the key (malleability)")
+        print(f" {CG}Cracked{C0}: all 8 pages recovered without the key ( malleability )")
         print(f" Key {CG}{key}{C0}   ->  lf hitag2 cread -k {key}")
         _print_tag(pages, title="Hitag2 Crack")
 
@@ -329,9 +329,9 @@ class LFHitag2Nonces(DeviceRequiredUnit):
         p = ArgumentParserNoExit()
         p.description = (
             "Show the {nR}{aR} reader auth attempts captured while this device "
-            "emulates a Hitag2 tag (sect. 5.3 key recovery). Arm Hitag2 emulation, "
+            "emulates a Hitag2 tag ( sect. 5.3 key recovery ). Arm Hitag2 emulation, "
             "let a reader authenticate repeatedly, then read the pairs here and "
-            "recover the key on a PC with proxmark3 tools/hitag2crack (ht2crack5)."
+            "recover the key on a PC with proxmark3 tools/hitag2crack ( ht2crack5 )."
         )
         p.add_argument("-f", "--file", metavar="PATH",
                        help="write the UID and pairs to a file for ht2crack5")
@@ -347,7 +347,7 @@ class LFHitag2Nonces(DeviceRequiredUnit):
         uid = bytes(self.cmd.hitag2_get_emu_id()[0])
         pairs = self.cmd.hitag2_get_nonces()
         if not pairs:
-            print(f" {CY}no nonces captured (arm Hitag2 emulation and let a reader authenticate){C0}")
+            print(f" {CY}no nonces captured {C0}( {CY}arm Hitag2 emulation and let a reader authenticate{C0} )")
             return
 
         lines = [f"UID {CG}{uid.hex().upper()}{C0}   {CG}{len(pairs)}{C0} pair(s)", ""]
@@ -371,16 +371,16 @@ class LFHitag2GenNonces(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
         p.description = (
-            "Bench stand-in for a car (sect. 5.3): run N crypto auths with a "
+            "Bench stand-in for a car ( sect. 5.3 ): run N crypto auths with a "
             "distinct reader nonce each, against a Hitag2 tag being emulated on "
             "another CU, so that tag captures distinct {nR}{aR} traces for "
-            "ht2crack5. Needs the key; only for a CU-vs-CU bench (a real car "
-            "varies its own nonce)."
+            "ht2crack5. Needs the key; only for a CU-vs-CU bench ( a real car "
+            "varies its own nonce )."
         )
         p.add_argument("-k", "--key", required=True, metavar="HEX12",
                        help="6-byte crypto-mode key, 12 hex digits")
         p.add_argument("-n", "--count", type=int, default=16, metavar="N",
-                       help="number of auths to send, 1-32 (default 16)")
+                       help="number of auths to send, 1-32 ( default 16 )")
         return p
 
     def on_exec(self, args: argparse.Namespace):
@@ -404,7 +404,7 @@ class LFHitag2RawCapture(ReaderRequiredUnit):
         p = ArgumentParserNoExit()
         p.description = (
             "Debug: send START_AUTH and print the raw GPIOTE edge intervals "
-            "the device captured, in Tc units (1 Tc = 8us), instead of "
+            "the device captured, in Tc units ( 1 Tc = 8us ), instead of "
             "decoding them. Use this to see what the comparator actually "
             "produces on real hardware when `read`/`cread` report no "
             "answer."
@@ -418,15 +418,15 @@ class LFHitag2RawCapture(ReaderRequiredUnit):
     def on_exec(self, args: argparse.Namespace):
         rx_arm_gap_us, hfclk_running, intervals = self.cmd.hitag2_raw_capture(args.both_edges)
         print(f" RX armed {rx_arm_gap_us} us after the last TX edge "
-              f"(Hitag2's reply window is ~1600-1650 us after that edge).")
+              f"( Hitag2's reply window is ~1600-1650 us after that edge ).")
         if not hfclk_running:
             print(f" {CR}HFCLK was on the RC oscillator, not the crystal, "
                   f"during this TX burst -- bit timing was off nominal "
-                  f"16 MHz (request_timeslot() does not guarantee the "
-                  f"crystal).{C0}")
+                  f"16 MHz {C0}( {CR}request_timeslot() does not guarantee the "
+                  f"crystal{C0} ){CR}.{C0}")
         if not intervals:
             print(f" {CR}No edges captured at all -- comparator saw nothing "
-                  f"(check the tag is actually in the field).{C0}")
+                  f"{C0}( {CR}check the tag is actually in the field{C0} ){CR}.{C0}")
             return
         print(f" Captured {len(intervals)} interval(s), Tc units:")
         if args.both_edges:
@@ -481,9 +481,9 @@ class LFHitag2Dict(ReaderRequiredUnit):
             "only finds keys already in the list -- it is not key recovery."
         )
         p.add_argument("-f", "--file", metavar="FILE",
-                       help="key list, one per line (8 or 12 hex digits; # comments ok)")
+                       help="key list, one per line ( 8 or 12 hex digits; # comments ok )")
         p.add_argument("-k", "--key", metavar="HEX", action="append",
-                       help="extra key to try, tried before the list (repeatable)")
+                       help="extra key to try, tried before the list ( repeatable )")
         return p
 
     def on_exec(self, args: argparse.Namespace):
@@ -522,14 +522,14 @@ class LFHitag2Dict(ReaderRequiredUnit):
                     pages = (self.cmd.hitag2_read(kb) if len(kb) == 4
                              else self.cmd.hitag2_crypto_read(kb))[1]
                 except NotOpenException:
-                    print(f" {CR}Device disconnected (it reset during the read). "
+                    print(f" {CR}Device disconnected {C0}( {CR}it reset during the read{C0} ){CR}. "
                           f"Reconnect with `hw connect` and retry.{C0}")
                     return
                 except (TimeoutError, OSError, CMDInvalidException) as e:
                     print(f" {CY}[{i + 1}/{len(ordered)}] {k}: {e}{C0}")
                     pages = None
                 if pages is not None:
-                    print(f" {CG}[{i + 1}/{len(ordered)}] {k}: FOUND ({kind} mode){C0}")
+                    print(f" {CG}[{i + 1}/{len(ordered)}] {k}: FOUND {C0}( {CG}{kind} mode{C0} )")
                     _print_tag(pages)
                     return
                 print(f" [{i + 1}/{len(ordered)}] {k}: no")

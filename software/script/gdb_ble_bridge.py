@@ -27,7 +27,7 @@ def ble_connect(ble, target):
             ble.connect(target)
             return
         except BLEConnectException as e:
-            print(f"BLE connect failed ({e}), retrying in 2s...")
+            print(f"BLE connect failed ( {e} ), retrying in 2s...")
             time.sleep(2)
 
 
@@ -90,7 +90,7 @@ def serve(ble, target, host, port):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("ble_target", nargs="?", default="",
-                     help="BLE address or name filter (default: first Chameleon found)")
+                     help="BLE address or name filter ( default: first Chameleon found )")
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=3333)
     args = ap.parse_args()

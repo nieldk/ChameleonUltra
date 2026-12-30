@@ -93,7 +93,7 @@ def indala_lines(raw, fc, cn, hl=lambda s: s):
         if bit(31 + n):
             heden += w
     return [
-        f"Indala (len 64)  Raw: {hl(raw.hex().upper())}",
+        f"Indala ( len 64 )  Raw: {hl(raw.hex().upper())}",
         f"Fmt {hl('26')} FC: {hl(fc)} Card: {hl(cn)} Parity: {hl(f'{par >> 1}{par & 1}')}",
         "",
         "Possible de-scramble patterns",
@@ -123,7 +123,7 @@ def fdxb_lines(frame, country, country_name, crc_ok, hl=lambda s: s,
         f"Animal ID......... {hl(f'{country:03d}-{national:012d}')}",
         f"National Code..... {hl(f'{national:012d}')} ( 0x{national:X} )",
         f"Country Code...... {hl(f'{country:03d}')} - {country_name}",
-        f"Reserved/RFU...... {reserved} (0x{reserved:04X})",
+        f"Reserved/RFU...... {reserved} ( 0x{reserved:04X} )",
         f"Animal bit set?... {yes(animal)}",
         f"Data block?....... {yes(data_blk)}  ( 0x{ext:X} )",
         f"RUDI bit?......... {yes(rudi, ' ( advanced transponder )')}",

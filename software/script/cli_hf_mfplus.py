@@ -13,6 +13,7 @@ import argparse
 
 from cli_core import (
     ArgumentParserNoExit,
+    C0,
     CG,
     CR,
     CY,
@@ -64,7 +65,7 @@ def _parse_addr(addr_str: str):
 class HFMfPlusInfo(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Show MIFARE Plus emulator state (security level, block count)"
+        parser.description = "Show MIFARE Plus emulator state ( security level, block count )"
         self.add_slot_args(parser)
         return parser
 
@@ -81,8 +82,8 @@ class HFMfPlusInfo(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
             lines.append(f"{'SAK':<{lw}} {color_string((CY, anti['sak'].hex().upper()))}")
             lines.append(f"{'ATS':<{lw}} {color_string((CY, anti['ats'].hex().upper()))}")
         level = info["level"]
-        level_str = {MFPLUS_LEVEL_SL0: "SL0 (not personalized)",
-                     MFPLUS_LEVEL_SL3: "SL3 (AES)"}.get(level, f"unknown ({level})")
+        level_str = {MFPLUS_LEVEL_SL0: "SL0 ( not personalized )",
+                     MFPLUS_LEVEL_SL3: "SL3 ( AES )"}.get(level, f"unknown ({level})")
         lines.append(f"{'Security level':<{lw}} {color_string((CY, level_str))}")
         lines.append(f"{'Blocks':<{lw}} {info['block_max']}")
         for line in _box("MIFARE Plus", lines, color=CG, min_width=34):
@@ -90,7 +91,7 @@ class HFMfPlusInfo(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
         if level == MFPLUS_LEVEL_SL0:
             print()
             print(color_string((CY,
-                "Card is in SL0 (transport configuration). Use 'hf mfplus wrp' "
+                f"Card is in SL0 {C0}( {CY}transport configuration{C0} ){CY}. Use 'hf mfplus wrp' "
                 "to write the mandatory admin keys and any per-sector keys, "
                 "then 'hf mfplus commitp' to switch to SL3.")))
 
@@ -106,19 +107,19 @@ class HFMfPlusWritePerso(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
         self.add_slot_args(parser)
         parser.add_argument(
             "-a", "--addr", type=str, required=True, metavar="<addr>",
-            help="Key slot: 'master', 'config', 'l3switch' (the three mandatory "
-                 "admin keys), '<sector>:A' / '<sector>:B' for a per-sector key, "
-                 "or a raw 4-hex-digit key number (e.g. 4002)")
+            help="Key slot: 'master', 'config', 'l3switch' ( the three mandatory "
+                 "admin keys ), '<sector>:A' / '<sector>:B' for a per-sector key, "
+                 "or a raw 4-hex-digit key number ( e.g. 4002 )")
         parser.add_argument(
             "-k", "--key", type=str, required=True, metavar="<hex32>",
-            help="16-byte AES key (32 hex chars)")
+            help="16-byte AES key ( 32 hex chars )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         _require_mfplus_slot(self.cmd)
         key = bytes.fromhex(args.key.strip())
         if len(key) != 16:
-            print(color_string((CR, "Error: key must be 16 bytes (32 hex chars)")))
+            print(color_string((CR, f"Error: key must be 16 bytes {C0}( {CR}32 hex chars{C0} ){CR}")))
             return
         addr_hi, addr_lo = _parse_addr(args.addr)
         self.cmd.mfplus_write_perso(addr_hi, addr_lo, key)
@@ -132,7 +133,7 @@ class HFMfPlusCommitPerso(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
         parser = ArgumentParserNoExit()
         parser.description = (
             "CommitPerso: switch SL0 -> SL3. Requires the three mandatory "
-            "admin keys (master/config/l3switch) to have been written first."
+            "admin keys ( master/config/l3switch ) to have been written first."
         )
         self.add_slot_args(parser)
         return parser

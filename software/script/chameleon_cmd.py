@@ -134,20 +134,20 @@ class ChameleonCMD:
         return self.device.send_cmd_sync(Command.LOG_CLEAR)
 
     BL_STAGE_ERRORS = {
-        1: "bad length or offset", 2: "MBR param page not set in UICR (flash the bootloader once via SWD)",
+        1: "bad length or offset", 2: "MBR param page not set in UICR ( flash the bootloader once via SWD )",
         3: "bootloader address is not 0xF3000", 4: "flash erase/write failed",
         5: "wrong command order", 6: "CRC mismatch", 7: "image is not a bootloader", 8: "bad commit magic",
-        9: "0xF3000 is ACL write-locked by the bootloader - no app-side update possible (SWD required)",
-        10: "not a ChameleonUltra/Lite bootloader (no identity block or device name), "
-            "or it cannot host the running app (layout/features)",
-        11: "bootloader image is built for the other device (Ultra vs Lite)",
+        9: "0xF3000 is ACL write-locked by the bootloader - no app-side update possible ( SWD required )",
+        10: "not a ChameleonUltra/Lite bootloader ( no identity block or device name ), "
+            "or it cannot host the running app ( layout/features )",
+        11: "bootloader image is built for the other device ( Ultra vs Lite )",
     }
 
     def _bl_stage(self, cmd, payload):
         resp = self.device.send_cmd_sync(cmd, payload, timeout=15)
         if resp.status != Status.SUCCESS:
             why = self.BL_STAGE_ERRORS.get(resp.data[0], "unknown") if resp.data else "unknown"
-            raise UnexpectedResponseError(f"bootloader stage failed (status 0x{resp.status:02X}): {why}")
+            raise UnexpectedResponseError(f"bootloader stage failed ( status 0x{resp.status:02X} ): {why}")
 
     def bl_stage_begin(self, length, crc32):
         """Erase the staging area and announce an image of `length` bytes."""
@@ -891,7 +891,7 @@ class ChameleonCMD:
             if len(data) == 0:
                 raise ValueError(f'bitlen={bitlen} but missing data')
             if not ((len(data) - 1) * 8 < bitlen <= len(data) * 8):
-                raise ValueError(f'bitlen={bitlen} incompatible with provided data ({len(data)} bytes), '
+                raise ValueError(f'bitlen={bitlen} incompatible with provided data ( {len(data)} bytes ), '
                                  f'must be between {((len(data) - 1) * 8)+1} and {len(data) * 8} included')
 
         data = bytes(cs)+struct.pack(f'!HH{len(data)}s', resp_timeout_ms, bitlen, bytearray(data))
@@ -1087,7 +1087,7 @@ class ChameleonCMD:
         :return: Raw response — check .status and .data
         """
         if key_type not in (0x60, 0x61):
-            raise ValueError("key_type must be 0x60 (Key A) or 0x61 (Key B)")
+            raise ValueError("key_type must be 0x60 ( Key A ) or 0x61 ( Key B )")
         if len(key) != 6:
             raise ValueError("key must be exactly 6 bytes")
         timeout_ms = max(1, min(30000, int(timeout_ms)))
@@ -1173,7 +1173,7 @@ class ChameleonCMD:
         if len(id_bytes) == 13:
             data = struct.pack(f'!13s4s{4*len(old_keys)}s', id_bytes, new_key, b''.join(old_keys))
             return self.device.send_cmd_sync(Command.EM410X_ELECTRA_WRITE_TO_T55XX, data)
-        raise ValueError("The id bytes length must equal 5 (EM410X) or 13 (Electra)")
+        raise ValueError("The id bytes length must equal 5 ( EM410X ) or 13 ( Electra )")
 
     @expect_response(Status.LF_TAG_OK)
     def lf_t55xx_write(self, block: int, word: bytes, pwd: bytes = None, page1: bool = False,
@@ -2418,7 +2418,7 @@ class ChameleonCMD:
                 # The device may append a 1-byte DfcDerStatus code:
                 # 1 = malformed (bad DER/order/semantic), 2 = unsupported
                 # (well-formed but this build lacks it), 3 = capacity.
-                der = {1: "malformed", 2: "unsupported (build lacks this feature)",
+                der = {1: "malformed", 2: "unsupported ( build lacks this feature )",
                        3: "too large for device"}
                 stages = {1: "decode", 2: "ATS-consistency", 3: "materialize/capacity",
                           4: "reload/bind_session"}

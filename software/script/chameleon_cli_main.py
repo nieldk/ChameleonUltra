@@ -439,8 +439,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="ChameleonUltra CLI")
     ap.add_argument(
         "-p", "--port", default=None,
-        help="Connect at startup to this port/transport (e.g. /dev/ttyACM0, ble, "
-             "tcp:host:port); omit to auto-detect a USB serial Chameleon",
+        help="Connect at startup to this port/transport ( e.g. /dev/ttyACM0, ble, "
+             "tcp:host:port ); omit to auto-detect a USB serial Chameleon",
     )
     ap.add_argument("--no-connect", action="store_true", help="Skip auto-connect at startup")
     cli_args = ap.parse_args()

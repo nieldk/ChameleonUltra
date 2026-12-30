@@ -223,13 +223,13 @@ def _derive_bac_keys(mrz_info):
 # listed here; on_exec() checks result != _BAC_OK for success.
 _BAC_OK = 8
 _BAC_FAILURE_STEPS = {
-    0: "SELECT AID: no reply (desync)",
+    0: "SELECT AID: no reply ( desync )",
     1: "SELECT AID failed, SW={sw}",
-    2: "GET CHALLENGE: no reply (desync)",
+    2: "GET CHALLENGE: no reply ( desync )",
     3: "GET CHALLENGE failed, SW={sw}",
-    4: "EXTERNAL AUTHENTICATE: no reply (desync)",
-    5: "EXTERNAL AUTHENTICATE failed, SW={sw} -- wrong keys (check the MRZ "
-       "fields), or this document enforces PACE instead of BAC",
+    4: "EXTERNAL AUTHENTICATE: no reply ( desync )",
+    5: "EXTERNAL AUTHENTICATE failed, SW={sw} -- wrong keys ( check the MRZ "
+       "fields ), or this document enforces PACE instead of BAC",
     6: "EXTERNAL AUTHENTICATE: M.ICC did not verify against E.ICC -- "
        "corrupted reply or wrong keys",
     7: "EXTERNAL AUTHENTICATE: decrypted reply doesn't echo our own "
@@ -268,24 +268,24 @@ def _derive_pace_kpi_can(can, keylen=16):
 # not listed here; on_exec() checks result != _PACE_OK for success.
 _PACE_OK = 14
 _PACE_FAILURE_STEPS = {
-    0: "MSE:Set AT: no reply (desync)",
+    0: "MSE:Set AT: no reply ( desync )",
     1: "MSE:Set AT failed, SW={sw}",
-    2: "GA step 1 (nonce request): no reply (desync)",
+    2: "GA step 1 ( nonce request ): no reply ( desync )",
     3: "GA step 1 failed, SW={sw}",
-    4: "GA step 2 (map nonce): no reply (desync)",
+    4: "GA step 2 ( map nonce ): no reply ( desync )",
     5: "GA step 2 failed, SW={sw}",
-    6: "Generic Mapping (G'=[s]G+H) failed -- vanishingly unlikely crypto "
+    6: "Generic Mapping ( G'=[s]G+H ) failed -- vanishingly unlikely crypto "
        "coincidence, retry",
-    7: "GA step 3 (key agreement): no reply (desync)",
+    7: "GA step 3 ( key agreement ): no reply ( desync )",
     8: "GA step 3 failed, SW={sw}",
-    9: "document echoed our own ephemeral public key back (ICAO 9303-11 "
-       "4.4.3.3 anti-replay check) -- retry",
+    9: "document echoed our own ephemeral public key back ( ICAO 9303-11 "
+       "4.4.3.3 anti-replay check ) -- retry",
     10: "round-2 shared secret computation failed -- vanishingly unlikely "
         "crypto coincidence, retry",
-    11: "GA step 4 (mutual authentication): no reply (desync)",
+    11: "GA step 4 ( mutual authentication ): no reply ( desync )",
     12: "GA step 4 failed, SW={sw}",
-    13: "mutual authentication token mismatch -- wrong password (check the "
-        "MRZ fields or CAN), or a transport/desync error",
+    13: "mutual authentication token mismatch -- wrong password ( check the "
+        "MRZ fields or CAN ), or a transport/desync error",
     15: "cipher suite or curve not supported by this firmware",
 }
 # Which of hf14b_4_emrtd_pace()'s SW fields corresponds to each failed-SW
@@ -449,7 +449,7 @@ def _save(directory, name, data):
     path = os.path.join(directory, name)
     with open(path, "wb") as f:
         f.write(data)
-    print(f"  saved {path} ({len(data)} bytes)")
+    print(f"  saved {path} ( {len(data)} bytes )")
 
 
 def _print_dg14(data):
@@ -508,8 +508,8 @@ def _dump_document(cmd, dump_dir, fast=False, anchors=None):
         title = f"EF_DG{n}  {lds.DG_NAMES[n]}"
         if n in _DG_EAC or (fast and n in _DG_SLOW):
             with _framed(title):
-                print("not read, needs Terminal Authentication (EAC)"
-                      if n in _DG_EAC else "skipped (--fast)")
+                print("not read, needs Terminal Authentication ( EAC )"
+                      if n in _DG_EAC else "skipped ( --fast )")
             continue
         t0 = time.monotonic()
         data = _sm_read_file(cmd, 0x0100 + n, progress=n in _DG_SLOW)
@@ -536,12 +536,12 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         parser.description = (
             "Identify an ePassport/eMRTD. With no arguments: the "
             "unauthenticated probe, the way pm3's `hf emrtd info` starts "
-            "-- read EF.CardAccess (MF level, no AID select) to see "
+            "-- read EF.CardAccess ( MF level, no AID select ) to see "
             "whether PACE is offered, then select the LDS1 application "
             "and probe EF.COM to confirm the data groups are actually "
             "access-protected. With -m, or all of -n/-d/-e: also attempt "
-            "BAC authentication afterwards, using the 2nd MRZ line (or "
-            "its three fields) to derive the keys."
+            "BAC authentication afterwards, using the 2nd MRZ line ( or "
+            "its three fields ) to derive the keys."
         )
         parser.add_argument(
             "-m", "--mrz", type=str, default=None, metavar="<line2>",
@@ -553,7 +553,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         parser.add_argument(
             "-n", "--doc", type=str, default=None, metavar="<docnum>",
             help="Document number. Must be given together with -d and -e "
-                 "(or use -m instead).",
+                 "( or use -m instead ).",
         )
         parser.add_argument(
             "-d", "--dob", type=str, default=None, metavar="<YYMMDD>",
@@ -565,7 +565,7 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         )
         parser.add_argument(
             "-c", "--can", type=str, default=None, metavar="<CAN>",
-            help="Card Access Number, for PACE only (BAC has no CAN form). "
+            help="Card Access Number, for PACE only ( BAC has no CAN form ). "
                  "If EF.CardAccess offers PACE, this is used in place of "
                  "-m/-n/-d/-e for the password; if both are given, -m/-n/-d/-e "
                  "take priority.",
@@ -577,12 +577,12 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         )
         parser.add_argument(
             "--fast", action="store_true",
-            help="After PACE, skip the image data groups (DG2, DG5, DG7).",
+            help="After PACE, skip the image data groups ( DG2, DG5, DG7 ).",
         )
         parser.add_argument(
             "--csca", type=str, default=None, metavar="<file>",
             help="After PACE, check the document signer against these CSCA "
-                 "certificates (PEM, DER or master list .ml).",
+                 "certificates ( PEM, DER or master list .ml ).",
         )
         parser.add_argument(
             "--capture", type=str, default=None, metavar="<file>",
@@ -623,30 +623,30 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                 return
         pace = _read_ef(self.cmd, [], EF_CARDACCESS)
         if not pace["found"]:
-            print("No ISO14443-4 tag found (14A or 14B)")
+            print("No ISO14443-4 tag found ( 14A or 14B )")
             return
 
         pace_security_infos = None
 
-        with _framed("EF_CardAccess (PACE)"):
+        with _framed("EF_CardAccess ( PACE )"):
             lds.field("Interface", "ISO14443-B" if pace["atqb"] else "ISO14443-A")
             if pace["select_sw"] is None:
                 # PACE support unknown: don't go on to BAC
-                print(f"  {CR}SELECT got no reply (desync){C0}")
+                print(f"  {CR}SELECT got no reply {C0}( {CR}desync{C0} )")
                 return
             elif not pace["data"] and "read_sw" not in pace and pace["select_sw"] == b"\x90\x00":
-                print(f"  {CR}READ BINARY got no reply (desync){C0}")
+                print(f"  {CR}READ BINARY got no reply {C0}( {CR}desync{C0} )")
                 return
             elif pace["select_sw"] != b"\x90\x00":
-                print(f"  {CY}not present (SW={pace['select_sw'].hex().upper()}){C0} "
+                print(f"  {CY}not present {C0}( {CY}SW={pace['select_sw'].hex().upper()}{C0} ) "
                       "-- PACE not offered, this document is BAC-only")
             elif not pace["data"]:
-                print(f"  {CR}present but unreadable (SW={pace.get('read_sw', b'').hex().upper()}){C0}")
+                print(f"  {CR}present but unreadable {C0}( {CR}SW={pace.get('read_sw', b'').hex().upper()}{C0} )")
             else:
                 infos = _parse_security_infos(pace["data"])
                 if not infos:
                     print(f"  {CR}present but could not be parsed as SecurityInfos "
-                          f"({len(pace['data'])} bytes){C0}")
+                          f"{C0}( {CR}{len(pace['data'])} bytes{C0} )")
                 else:
                     pace_security_infos = infos
                     for info in infos:
@@ -664,14 +664,14 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
         if args.mrz:
             line2 = args.mrz.strip().upper().replace(" ", "")
             if len(line2) != 44:
-                print(f"\n{CR}-m must be exactly 44 characters (TD3 2nd MRZ "
-                      f"line), got {len(line2)}{C0}")
+                print(f"\n{CR}-m must be exactly 44 characters {C0}( {CR}TD3 2nd MRZ "
+                      f"line{C0} ){CR}, got {len(line2)}{C0}")
                 return
             mrz_info = _kmrz(line2[0:9], line2[13:19], line2[21:27])
         elif args.doc or args.dob or args.expiry:
             if not (args.doc and args.dob and args.expiry):
-                print(f"\n{CR}-n/-d/-e must all be given together (or use "
-                      f"-m instead){C0}")
+                print(f"\n{CR}-n/-d/-e must all be given together {C0}( {CR}or use "
+                      f"-m instead{C0} )")
                 return
             mrz_info = _kmrz(args.doc, args.dob, args.expiry)
 
@@ -685,18 +685,18 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
 
         # PACE runs from the MF: don't select the LDS1 application first
         if not (offered and have_creds):
-            with _framed("EF_COM (under the LDS1 application)"):
+            with _framed("EF_COM ( under the LDS1 application )"):
                 com = _read_ef(self.cmd, [SELECT_AID_MRTD], EF_COM)
                 if not com["found"]:
                     print(f"  {CR}tag lost between the two probes -- retry{C0}")
                     return
                 if com["prefix_sw"] is None:
-                    print(f"  {CR}SELECT AID got no reply (desync){C0}")
+                    print(f"  {CR}SELECT AID got no reply {C0}( {CR}desync{C0} )")
                 elif com["prefix_sw"] != b"\x90\x00":
-                    print(f"  {CR}SELECT AID failed (SW={com['prefix_sw'].hex().upper()}) "
+                    print(f"  {CR}SELECT AID failed {C0}( {CR}SW={com['prefix_sw'].hex().upper()}{C0} ){CR} "
                           f"-- not an ISO14443-4 eMRTD application{C0}")
                 elif com["select_sw"] is None:
-                    print(f"  {CR}SELECT EF_COM got no reply (desync){C0}")
+                    print(f"  {CR}SELECT EF_COM got no reply {C0}( {CR}desync{C0} )")
                 elif com["select_sw"] != b"\x90\x00":
                     # Confirmed on hardware 2026-12-25: this card gates SELECT EF
                     # itself, not just READ BINARY -- same "need BAC/PACE first"
@@ -704,20 +704,20 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
                     # earlier. Previously misreported as an AID/application failure
                     # (it was actually responses[n_prefix], this file's own SELECT
                     # EF, not the prefix AID select -- see _read_ef()).
-                    print(f"  {CG}access-protected at SELECT EF (SW={com['select_sw'].hex().upper()}){C0} "
+                    print(f"  {CG}access-protected at SELECT EF {C0}( {CG}SW={com['select_sw'].hex().upper()}{C0} ) "
                           "-- BAC/PACE required before reading data groups, as expected")
                 elif com.get("read_sw") is None:
-                    print(f"  {CR}READ BINARY got no reply (desync){C0}")
+                    print(f"  {CR}READ BINARY got no reply {C0}( {CR}desync{C0} )")
                 elif com["read_sw"] != b"\x90\x00" and com["data"] is None:
-                    print(f"  {CG}access-protected (SW={com['read_sw'].hex().upper()}){C0} "
+                    print(f"  {CG}access-protected {C0}( {CG}SW={com['read_sw'].hex().upper()}{C0} ) "
                           "-- BAC/PACE required before reading data groups, as expected")
                 elif com["data"]:
                     print(f"  {CY}readable without authentication{C0} "
-                          f"({len(com['data'])} bytes) -- unusual for a real ePassport:")
+                          f"( {len(com['data'])} bytes ) -- unusual for a real ePassport:")
                     print(f"  {com['data'].hex().upper()}")
                 else:
-                    print(f"  {CR}SELECT ok but READ BINARY returned nothing (SW="
-                          f"{com.get('read_sw', b'').hex().upper()}){C0}")
+                    print(f"  {CR}SELECT ok but READ BINARY returned nothing {C0}( {CR}SW="
+                          f"{com.get('read_sw', b'').hex().upper()}{C0} )")
 
         if not have_creds:
             return
@@ -817,5 +817,5 @@ class HF14BEmrtdInfo(ReaderRequiredUnit):
             print(f"  KSenc: {ks_enc.hex().upper()}")
             print(f"  KSmac: {ks_mac.hex().upper()}")
             print(f"  SSC:   {ssc.hex().upper()}")
-            print(f"  {CY}(session keys only -- secure messaging for BAC (3DES) "
-                  f"is not implemented){C0}")
+            print(f"  ( {CY}session keys only -- secure messaging for BAC {C0}( {CY}3DES{C0} ){CY} "
+                  f"is not implemented{C0} )")

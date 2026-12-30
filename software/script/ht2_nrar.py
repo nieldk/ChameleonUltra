@@ -84,6 +84,6 @@ if __name__ == "__main__":
     k = bytes.fromhex(sys.argv[1])
     u = bytes.fromhex(sys.argv[2])
     if len(k) != 6 or len(u) != 4:
-        print("key must be 6 bytes (12 hex), uid 4 bytes (8 hex)")
+        print("key must be 6 bytes ( 12 hex ), uid 4 bytes ( 8 hex )")
         sys.exit(1)
     print(nrar(k, u))

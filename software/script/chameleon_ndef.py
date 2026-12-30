@@ -95,11 +95,11 @@ TNF_UNCHANGED = 0x06
 TNF_NAMES = {
     TNF_EMPTY: "Empty",
     TNF_WELL_KNOWN: "Well-known",
-    TNF_MIME_MEDIA: "Media (MIME)",
+    TNF_MIME_MEDIA: "Media ( MIME )",
     TNF_ABSOLUTE_URI: "Absolute URI",
     TNF_EXTERNAL: "External",
     TNF_UNKNOWN: "Unknown",
-    TNF_UNCHANGED: "Unchanged (chunk)",
+    TNF_UNCHANGED: "Unchanged ( chunk )",
     0x07: "Reserved",
 }
 
@@ -202,7 +202,7 @@ class NdefRecord:
                 )
                 return f'Text [{lang}]: "{text}"'
             except (IndexError, UnicodeDecodeError):
-                return f"Text record (malformed payload {self.payload.hex()})"
+                return f"Text record ( malformed payload {self.payload.hex()} )"
         if self.tnf == TNF_WELL_KNOWN and self.type == b"U":
             try:
                 idx = self.payload[0]
@@ -210,10 +210,10 @@ class NdefRecord:
                 uri = prefix + self.payload[1:].decode("utf-8", "replace")
                 return f"URI: {uri}"
             except IndexError:
-                return f"URI record (malformed payload {self.payload.hex()})"
+                return f"URI record ( malformed payload {self.payload.hex()} )"
         if self.tnf == TNF_MIME_MEDIA:
             return f"MIME [{self.type.decode('ascii', 'replace')}]: {len(self.payload)} bytes"
-        type_str = self.type.decode("ascii", "replace") if self.type else "(none)"
+        type_str = self.type.decode("ascii", "replace") if self.type else "( none )"
         return (
             f"{TNF_NAMES.get(self.tnf, 'Unknown TNF')} record, type={type_str}, "
             f"{len(self.payload)} bytes payload"

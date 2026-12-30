@@ -20,11 +20,11 @@ def _kind(file_id: int, key: int) -> str:
         return "standalone modes"
     # Slot records: file_id = base + fw slot index (0-7); UI slot is index + 1.
     if 0x1100 <= file_id <= 0x1107:
-        return f"slot {file_id - 0x1100 + 1} ({_SENSE.get(key, '?')}) tag dump"
+        return f"slot {file_id - 0x1100 + 1} ( {_SENSE.get(key, '?')} ) tag dump"
     if 0x1200 <= file_id <= 0x1207:
-        return f"slot {file_id - 0x1200 + 1} ({_SENSE.get(key, '?')}) nickname"
+        return f"slot {file_id - 0x1200 + 1} ( {_SENSE.get(key, '?')} ) nickname"
     if file_id >= 0xC000:
-        return "BLE bond (peer manager)"
+        return "BLE bond ( peer manager )"
     return ""
 
 
@@ -53,7 +53,7 @@ class HWFdsDump(DeviceRequiredUnit):
         parser = ArgumentParserNoExit()
         parser.description = "Hex-dump one FDS record by file_id and key."
         parser.add_argument("-f", "--file-id", required=True, help="FDS file id, e.g. 0x1001")
-        parser.add_argument("-k", "--key", default="0x1", help="FDS record key (default 0x1)")
+        parser.add_argument("-k", "--key", default="0x1", help="FDS record key ( default 0x1 )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -67,7 +67,7 @@ class HWFdsDump(DeviceRequiredUnit):
         if not data:
             print(" - Record is empty.")
             return
-        print(f" - file 0x{file_id:04X} key 0x{key:04X} ({_kind(file_id, key)}): {len(data)} bytes")
+        print(f" - file 0x{file_id:04X} key 0x{key:04X} ( {_kind(file_id, key)} ): {len(data)} bytes")
         for off in range(0, len(data), 16):
             chunk = data[off:off + 16]
             hexs = ' '.join(f"{b:02x}" for b in chunk)

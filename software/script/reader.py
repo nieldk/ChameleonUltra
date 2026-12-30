@@ -47,7 +47,7 @@ ANSI_CYAN   = "\033[96m"
 ANSI_BOLD   = "\033[1m"
 
 # decode maps mirror `standalone status` in chameleon_cli_unit.py
-_ROLE  = {0: "RELAY_CARD (faces reader)", 1: "RELAY_READER (faces real card)"}
+_ROLE  = {0: "RELAY_CARD ( faces reader )", 1: "RELAY_READER ( faces real card )"}
 _STATE = {0: "IDLE", 1: "STARTING", 2: "CONNECTING", 3: "DISCOVERING",
           4: "NEGOTIATING", 5: "READY", 6: "ACTIVE", 7: "ERROR"}
 _SUB   = {0: "INIT", 1: "LINKING", 2: "CARD_AWAIT_IDENTITY", 3: "CARD_READY",
@@ -64,7 +64,7 @@ def format_uid_compact(uid_bytes: bytes) -> str:
 
 
 def uid_length_name(n: int) -> str:
-    return {4: "Single (4B)", 7: "Double (7B)", 10: "Triple (10B)"}.get(n, f"{n}B")
+    return {4: "Single ( 4B )", 7: "Double ( 7B )", 10: "Triple ( 10B )"}.get(n, f"{n}B")
 
 
 _last_line_count = 0
@@ -94,7 +94,7 @@ def print_uid(uid_bytes: bytes, role: int) -> None:
     lines.append("─" * 40)
     for l in big(uid_compact).splitlines():
         lines.append(ANSI_GREEN + l + ANSI_RESET)
-    lines.append(f"  UID (hex)  :  {uid_spaced}")
+    lines.append(f"  UID ( hex )  :  {uid_spaced}")
     lines.append(f"  Length     :  {uid_length_name(len(uid_bytes))}")
     lines.append(f"  Source     :  {_ROLE.get(role, f'role {role}')}")
     lines.append("─" * 40)
@@ -108,13 +108,13 @@ def _hint(d: dict) -> str:
     state   = d.get("ble_state", 0)
     role    = d.get("ble_role", 0)
     if reports == 0:
-        return f"{ANSI_RED}scanning not working (RC522/scan side){ANSI_RESET}"
+        return f"{ANSI_RED}scanning not working ( RC522/scan side ){ANSI_RESET}"
     if hits == 0:
         return f"{ANSI_YELLOW}no relay HELLO seen — other CU not armed or out of range{ANSI_RESET}"
     if state < 5:
         return f"{ANSI_YELLOW}HELLO seen but not connected — check both CUs armed{ANSI_RESET}"
     if role == 1:
-        return f"{ANSI_YELLOW}no card on the READER (green) CU — present one{ANSI_RESET}"
+        return f"{ANSI_YELLOW}no card on the READER ( green ) CU — present one{ANSI_RESET}"
     return f"{ANSI_YELLOW}waiting for card identity from RELAY_READER{ANSI_RESET}"
 
 
@@ -141,7 +141,7 @@ def print_unavailable() -> None:
     lines.append(f"  {ANSI_RED}relay diag unavailable{ANSI_RESET}")
     lines.append("  The CU didn't answer STANDALONE_RELAY_DIAG. Either this")
     lines.append("  firmware was built without STANDALONE_RELAY=1, or the CU")
-    lines.append("  is not in relay mode (standalone set-mode relay).")
+    lines.append("  is not in relay mode ( standalone set-mode relay ).")
     lines.append("─" * 40)
     _emit(lines)
 
@@ -195,15 +195,15 @@ def main():
         description="Monitor a ChameleonUltra relay: captured UID, or why there isn't one."
     )
     parser.add_argument("--port", "-p", metavar="DEV",
-                        help="Serial port (e.g. COM3). Auto-detected if omitted.")
+                        help="Serial port ( e.g. COM3 ). Auto-detected if omitted.")
     parser.add_argument("--ble", action="store_true",
                         help="Connect via BLE instead of USB serial.")
     parser.add_argument("--watch", "-w", action="store_true",
                         help="Poll continuously until Ctrl-C.")
     parser.add_argument("--interval", "-i", type=float, default=0.5,
-                        help="Poll interval in seconds for --watch mode (default: 0.5).")
+                        help="Poll interval in seconds for --watch mode ( default: 0.5 ).")
     parser.add_argument("--font", default="standard",
-                        help="pyfiglet font name (default: 'standard').")
+                        help="pyfiglet font name ( default: 'standard' ).")
     args = parser.parse_args()
 
     print(f"{ANSI_BOLD}ChameleonUltra Relay UID{ANSI_RESET}")
@@ -228,7 +228,7 @@ def main():
                   file=sys.stderr)
 
     print(f"{ANSI_GREEN}Connected.{ANSI_RESET}  Reading relay state "
-          "(arm RELAY on both CUs, present the card to the READER CU) …")
+          "( arm RELAY on both CUs, present the card to the READER CU ) …")
 
     last_sig = object()
     try:

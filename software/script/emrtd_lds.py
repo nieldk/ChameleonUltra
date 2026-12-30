@@ -108,7 +108,7 @@ def _date(yymmdd, birth):
 
 def _checked(value, digit):
     ok = check_digit(value) == digit or (digit == "<" and not value.strip("<"))
-    return "" if ok else "  (check digit INVALID)"
+    return "" if ok else "  ( check digit INVALID )"
 
 
 def mrz_of(dg1):
@@ -349,7 +349,7 @@ def print_signature(sod, anchors=None):
     parsed = emrtd_sod.parse(sod)
     ok, detail, cert = emrtd_sod.check_signature(parsed)
     result = {True: "OK", False: "BAD", None: "not checked"}[ok]
-    field("SOD signature", f"{result} ({detail})")
+    field("SOD signature", f"{result} ( {detail} )")
     if cert is None and parsed["certs"]:
         cert = parsed["certs"][0]
     if cert:
@@ -360,13 +360,13 @@ def print_signature(sod, anchors=None):
         field("Signer key", emrtd_sod.key_type(cert))
     if anchors is None:
         if ok:
-            print("  signer not checked against a CSCA certificate (--csca)")
+            print("  signer not checked against a CSCA certificate ( --csca )")
     elif not ok:
-        field("CSCA", "not checked (SOD signature not OK)")
+        field("CSCA", "not checked ( SOD signature not OK )")
     else:
         chain, detail, csca = emrtd_sod.check_chain(cert, anchors)
         result = {True: "OK", False: "BAD", None: "not checked"}[chain]
-        field("CSCA", result if chain else f"{result} ({detail})")
+        field("CSCA", result if chain else f"{result} ( {detail} )")
         if csca:
             field("CSCA valid", f"{csca['not_before']} to {csca['not_after']}")
-            print("  revocation (CRL) not checked")
+            print("  revocation ( CRL ) not checked")

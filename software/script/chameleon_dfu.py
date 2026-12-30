@@ -74,14 +74,14 @@ class DFUTransferError(DFUError):
 
 # Raw app write verify failures: 0xA0 | fw_err_t (firmware/common/fw_ident.h)
 FW_ERRORS = {
-    1: "bad vector table (not an application image)",
-    2: "not a ChameleonUltra/Lite image (no identity block or device name)",
+    1: "bad vector table ( not an application image )",
+    2: "not a ChameleonUltra/Lite image ( no identity block or device name )",
     3: "unknown identity block layout",
-    4: "built for the other device (Ultra vs Lite)",
+    4: "built for the other device ( Ultra vs Lite )",
     5: "needs a newer bootloader than the one installed",
     6: "image size/CRC not stamped",
     7: "stamped size out of range or not the uploaded size",
-    8: "CRC mismatch after write (incomplete or corrupt image)",
+    8: "CRC mismatch after write ( incomplete or corrupt image )",
 }
 
 
@@ -97,7 +97,7 @@ def check_response(resp: bytes, opcode: int) -> bytes:
         raise DFUError(f"malformed DFU response: {resp.hex()}")
     if resp[1] != opcode:
         raise DFUTransferError(
-            f"unexpected DFU response opcode 0x{resp[1]:02x} (sent 0x{opcode:02x})"
+            f"unexpected DFU response opcode 0x{resp[1]:02x} ( sent 0x{opcode:02x} )"
         )
     result = resp[2]
     if result == 0x01:
@@ -291,7 +291,7 @@ class BleTransport(Transport):
         try:
             import bleak  # noqa: F401
         except ImportError:
-            raise DFUError("BLE DFU needs the 'bleak' package (pip install bleak)")
+            raise DFUError("BLE DFU needs the 'bleak' package ( pip install bleak )")
         import asyncio
         import threading
 
@@ -333,7 +333,7 @@ class BleTransport(Transport):
                 )
             if dev is None:
                 raise DFUError(
-                    "no BLE device advertising the DFU service (0xFE59) found"
+                    "no BLE device advertising the DFU service ( 0xFE59 ) found"
                 )
             client = BleakClient(dev)
             await client.connect()
@@ -450,7 +450,7 @@ class SecureDFU:
                 try:
                     crc = self._stream(window, crc, offset)
                 except DFUTransferError as e:
-                    print(f"  [dfu] resync at offset {offset} (attempt {attempt + 1}): {e}")
+                    print(f"  [dfu] resync at offset {offset} ( attempt {attempt + 1} ): {e}")
                     self.select_object(obj_type)  # resync
                     crc = crc_backup
                     continue
@@ -489,9 +489,9 @@ class SecureDFU:
         if len(images) > 1:
             kinds = " + ".join(i.get("type", "?") for i in images)
             raise DFUError(
-                f"package has multiple images ({kinds}); the device resets after the "
+                f"package has multiple images ( {kinds} ); the device resets after the "
                 "softdevice/bootloader stage, so flash each stage as its own package "
-                "with a reconnect in between (e.g. the SD+BL zip, then the app zip)"
+                "with a reconnect in between ( e.g. the SD+BL zip, then the app zip )"
             )
         img = images[0]
         dat, bin_ = img.get("dat"), img.get("bin")
@@ -730,7 +730,7 @@ def unpack_dfu_zip(path: str):
             )
         if not images:
             raise DFUError(
-                "no DFU images found (need manifest.json or application.dat/.bin)"
+                "no DFU images found ( need manifest.json or application.dat/.bin )"
             )
         return images
 
@@ -785,14 +785,14 @@ def load_app_image(path: str) -> bytes:
         lo, hi = min(mem), max(mem) + 1
         if lo != APP_BASE:
             raise DFUError(
-                f"hex starts at 0x{lo:X}, expected 0x{APP_BASE:X} (not an application hex)"
+                f"hex starts at 0x{lo:X}, expected 0x{APP_BASE:X} ( not an application hex )"
             )
         data = bytes(mem.get(APP_BASE + i, 0xFF) for i in range(hi - APP_BASE))
     if not data:
         raise DFUError("empty image")
     if APP_BASE + len(data) > APP_END:
         raise DFUError(
-            f"image is {len(data):,} bytes, limit is {APP_END - APP_BASE:,} (0x{APP_END:X})"
+            f"image is {len(data):,} bytes, limit is {APP_END - APP_BASE:,} ( 0x{APP_END:X} )"
         )
     _check_vector_table(data)
     return data + b"\xff" * (-len(data) % 4)
@@ -852,12 +852,12 @@ def check_app_identity(data: bytes, device: int = None) -> dict:
         raise DFUError(f"image is built for {DEVICE_NAMES.get(dev, dev)}, "
                        f"connected device is {DEVICE_NAMES.get(device, device)}")
     if isize == 0xFFFFFFFF or icrc == 0xFFFFFFFF:
-        raise DFUError("image size/CRC not stamped (build with firmware/build.sh)")
+        raise DFUError("image size/CRC not stamped ( build with firmware/build.sh )")
     if not isize <= len(data) <= isize + 3:   # raw upload pads to 4 bytes
-        raise DFUError(f"stamped size {isize} does not match the image ({len(data)} bytes)")
+        raise DFUError(f"stamped size {isize} does not match the image ( {len(data)} bytes )")
     crc = zlib.crc32(data[:APP_INFO_OFF + 28] + b"\0\0\0\0" + data[APP_INFO_OFF + 32:isize]) & 0xFFFFFFFF
     if crc != icrc:
-        raise DFUError("image CRC does not match its stamp (modified or corrupt)")
+        raise DFUError("image CRC does not match its stamp ( modified or corrupt )")
     return {"device": dev, "version": version, "bl_layout_min": bl_min, "bl_features": bl_feat,
             "stamped": True}
 
@@ -874,7 +874,7 @@ def check_bl_vectors(data: bytes):
         raise DFUError("image too small to be a bootloader")
     sp, rv = struct.unpack_from("<II", data)
     if not (0x20000000 <= sp <= 0x20040000 and rv & 1 and BL_BASE <= (rv & ~1) < BL_END):
-        raise DFUError("bad vector table (not a bootloader linked for 0xF3000)")
+        raise DFUError("bad vector table ( not a bootloader linked for 0xF3000 )")
 
 
 def check_bl_identity(data: bytes, device: int = None) -> dict:
@@ -908,11 +908,11 @@ def _check_vector_table(data: bytes):
         raise DFUError("image too small to hold a vector table")
     sp, reset = struct.unpack("<II", data[:8])
     if not 0x20000000 < sp <= 0x20040000:
-        raise DFUError(f"initial SP 0x{sp:08X} is not in RAM (not an application image)")
+        raise DFUError(f"initial SP 0x{sp:08X} is not in RAM ( not an application image )")
     if not reset & 1 or not APP_BASE <= (reset & ~1) < APP_BASE + len(data):
         raise DFUError(
             f"reset vector 0x{reset:08X} is not inside the image at 0x{APP_BASE:X} "
-            "(wrong link address?)"
+            "( wrong link address? )"
         )
 
 

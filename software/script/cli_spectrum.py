@@ -22,7 +22,7 @@ import time
 
 from chameleon_enum import StandaloneMode, Status
 
-from cli_core import ArgumentParserNoExit, DeviceRequiredUnit, standalone, color_string, CG, CY, CR
+from cli_core import ArgumentParserNoExit, DeviceRequiredUnit, standalone, color_string, C0, CG, CY, CR
 
 START_MHZ = 2400     # default full-band start, used only as a display fallback
 POINT_COUNT = 84      # default full-band count
@@ -38,17 +38,17 @@ def _classify_one(center: float, width: int) -> str:
     if width >= 15:
         ch, f = min(WIFI_CHANNELS.items(), key=lambda kv: abs(kv[1] - center))
         if abs(f - center) <= 11:
-            return f"WiFi ch{ch} (~{f} MHz)"
-        return "wideband (WiFi-shaped, channel unclear)"
+            return f"WiFi ch{ch} ( ~{f} MHz )"
+        return "wideband ( WiFi-shaped, channel unclear )"
     if width <= 4:
         ch, f = min(ZIGBEE_CHANNELS.items(), key=lambda kv: abs(kv[1] - center))
         if abs(f - center) <= 2:
-            return f"Zigbee ch{ch} (~{f} MHz)"
+            return f"Zigbee ch{ch} ( ~{f} MHz )"
         ch, f = min(BLE_ADV_CHANNELS.items(), key=lambda kv: abs(kv[1] - center))
         if abs(f - center) <= 2:
-            return f"BLE advertising ch{ch} (~{f} MHz)"
-        return "narrowband (BT/BLE-shaped)"
-    return "mid-width (unclassified)"
+            return f"BLE advertising ch{ch} ( ~{f} MHz )"
+        return "narrowband ( BT/BLE-shaped )"
+    return "mid-width ( unclassified )"
 
 
 def _draw_channel_refs(ax, f_lo, f_hi):
@@ -68,8 +68,8 @@ def _draw_channel_refs(ax, f_lo, f_hi):
         if f_lo <= f <= f_hi:
             ax.axvline(f, color="#d08f2a", alpha=0.4, linewidth=1.0, linestyle="-")
     handles = [
-        Line2D([0], [0], color="#3a7ca5", linestyle="--", linewidth=0.8, label="WiFi ch (top)"),
-        Line2D([0], [0], color="#5a9e5a", linestyle=":", linewidth=0.6, label="Zigbee ch (bottom)"),
+        Line2D([0], [0], color="#3a7ca5", linestyle="--", linewidth=0.8, label="WiFi ch ( top )"),
+        Line2D([0], [0], color="#5a9e5a", linestyle=":", linewidth=0.6, label="Zigbee ch ( bottom )"),
         Line2D([0], [0], color="#d08f2a", linestyle="-", linewidth=1.0, label="BLE adv"),
     ]
     ax.legend(handles=handles, loc="upper right", fontsize=7, framealpha=0.7)
@@ -142,7 +142,7 @@ def _parse(raw: bytes):
 class SpectrumPlot(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
-        p.description = ("Plot the last 2.4 GHz ISM sweep (matplotlib). Run `standalone "
+        p.description = ("Plot the last 2.4 GHz ISM sweep ( matplotlib ). Run `standalone "
                          "trigger` first to capture one; this only reads/plots the result.")
         p.add_argument("-o", "--out", metavar="<path.png>", default=None,
                        help="save to a file instead of opening an interactive window")
@@ -181,8 +181,8 @@ class SpectrumPlot(DeviceRequiredUnit):
                         xytext=(p["center"], ymax * 1.08),
                         ha="center", va="bottom", fontsize=8, color="#a33",
                         arrowprops=dict(arrowstyle="-", color="#a33", alpha=0.6))
-        ax.set_xlabel("Frequency (MHz)")
-        ax.set_ylabel("Energy-detect level (raw EDSAMPLE, uncalibrated)")
+        ax.set_xlabel("Frequency ( MHz )")
+        ax.set_ylabel("Energy-detect level ( raw EDSAMPLE, uncalibrated )")
         ax.set_title("2.4 GHz ISM sweep")
         ax.set_xlim(freqs[0] - 1, freqs[-1] + 1)
         ax.set_ylim(top=ymax * 1.25)
@@ -216,7 +216,7 @@ def _trigger_and_wait(cmd, timeout_s=30.0, poll_s=0.05):
     """
     resp = cmd.standalone_trigger()
     if resp.status != Status.SUCCESS:
-        return None, None, f"trigger failed (status={resp.status})"
+        return None, None, f"trigger failed ( status={resp.status} )"
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         status = dict(cmd.standalone_get_status())
@@ -242,26 +242,26 @@ class SpectrumWaterfall(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
         p.description = ("Live frequency-vs-time waterfall: repeatedly fires sweeps "
-                         "(like calling `standalone trigger` + `spectrum plot` in a "
-                         "loop) and scrolls them into a heatmap, newest row on top. "
+                         "( like calling `standalone trigger` + `spectrum plot` in a "
+                         "loop ) and scrolls them into a heatmap, newest row on top. "
                          "Needs the mode already armed. Close the window or Ctrl+C "
                          "to stop.")
         p.add_argument("--rows", type=int, default=60,
-                       help="sweep history kept on screen (default 60)")
+                       help="sweep history kept on screen ( default 60 )")
         p.add_argument("--max-sweeps", type=int, default=None,
                        help="stop after N sweeps instead of running until closed/interrupted "
-                            "(default: unlimited live, 30 when saving with --out)")
+                            "( default: unlimited live, 30 when saving with --out )")
         p.add_argument("--sweep-timeout", type=float, default=30.0,
                        help="seconds to wait for each sweep to finish before giving up "
-                            "(default 30; raise this if `standalone config spectrum --repeat` "
-                            "is set high -- more repeats means a slower sweep)")
+                            "( default 30; raise this if `standalone config spectrum --repeat` "
+                            "is set high -- more repeats means a slower sweep )")
         p.add_argument("-o", "--out", metavar="<path.gif>", default=None,
                        help="save the session as an animated GIF instead of a live window")
         p.add_argument("--vmax", type=float, default=None,
                        help="pin the color scale's top to this raw EDSAMPLE value instead of "
                             "autoscaling to the loudest point seen so far. Real readings rarely "
                             "get near the 0-255 theoretical ceiling -- a quiet room is often "
-                            "single digits -- so autoscale (the default) is what keeps weak "
+                            "single digits -- so autoscale ( the default ) is what keeps weak "
                             "signals visible instead of washed out to near-black.")
         return p
 
@@ -282,7 +282,7 @@ class SpectrumWaterfall(DeviceRequiredUnit):
         freqs, vals, err = _trigger_and_wait(self.cmd, timeout_s=args.sweep_timeout)
         if freqs is None:
             print(color_string((CR, f" - No sweep: {err}. Check the mode is armed "
-                                    "(`standalone status`); if it's a high --repeat config, "
+                                    f"{C0}( {CR}`standalone status`{C0} ){CR}; if it's a high --repeat config, "
                                     "try a larger --sweep-timeout.")))
             return
 
@@ -301,11 +301,11 @@ class SpectrumWaterfall(DeviceRequiredUnit):
         im = ax.imshow(grid, aspect="auto", cmap="viridis", vmin=vmin0, vmax=vmax0,
                        extent=[freqs[0], freqs[-1], rows, 0], interpolation="nearest")
         _draw_channel_refs(ax, freqs[0], freqs[-1])
-        ax.set_xlabel("Frequency (MHz)")
+        ax.set_xlabel("Frequency ( MHz )")
         ax.set_ylabel("Sweeps ago")
-        ax.set_title("2.4 GHz ISM waterfall (live)")
-        cbar = fig.colorbar(im, ax=ax, label="Energy-detect level (raw EDSAMPLE, uncalibrated "
-                                              "-- color scale autoscaled unless --vmax)")
+        ax.set_title("2.4 GHz ISM waterfall ( live )")
+        cbar = fig.colorbar(im, ax=ax, label="Energy-detect level ( raw EDSAMPLE, uncalibrated "
+                                              "-- color scale autoscaled unless --vmax )")
         fig.tight_layout()
 
         def update(_frame):
@@ -341,7 +341,7 @@ def _print_peaks(peaks):
     if not peaks:
         print(" - No clear peaks above baseline.")
         return
-    print(" - Detected peaks (heuristic, not a decode):")
+    print(" - Detected peaks ( heuristic, not a decode ):")
     for p in peaks:
         print(f"   {p['start']:>4}-{p['end']:<4} MHz  peak={p['peak']:<3}  {p['label']}")
 
@@ -350,9 +350,9 @@ def summarize(freqs, vals) -> str:
     """Shared by chameleon_cli_unit.py's generic get-result dispatch for this mode."""
     busiest = max(range(len(vals)), key=lambda i: vals[i])
     base = (f"{len(vals)} point(s), {freqs[0]}-{freqs[-1]} MHz -- "
-            f"min={min(vals)} max={vals[busiest]} (at {freqs[busiest]} MHz) "
+            f"min={min(vals)} max={vals[busiest]} ( at {freqs[busiest]} MHz ) "
             f"mean={sum(vals) / len(vals):.1f} "
-            "(raw EDSAMPLE, uncalibrated; `standalone spectrum plot` for the shape)")
+            "( raw EDSAMPLE, uncalibrated; `standalone spectrum plot` for the shape )")
     peaks = classify_peaks(freqs, vals)
     if not peaks:
         return base

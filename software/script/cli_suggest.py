@@ -31,21 +31,21 @@ class CommandSuggester:
         # Transition counts, tracked separately after a failure so the
         # recovery command outranks the normal next command.
         self._db.execute(
-            "CREATE TABLE IF NOT EXISTS trans ("
+            "CREATE TABLE IF NOT EXISTS trans ( "
             "prev TEXT, cmd TEXT, after_fail INTEGER, n INTEGER, "
-            "PRIMARY KEY (prev, cmd, after_fail))"
+            "PRIMARY KEY ( prev, cmd, after_fail ) )"
         )
         self._db.execute(
-            "CREATE TABLE IF NOT EXISTS freq (cmd TEXT PRIMARY KEY, n INTEGER)"
+            "CREATE TABLE IF NOT EXISTS freq ( cmd TEXT PRIMARY KEY, n INTEGER )"
         )
         # Full command lines for prefix recall; seq orders by recency.
         self._db.execute(
-            "CREATE TABLE IF NOT EXISTS lines ("
-            "line TEXT PRIMARY KEY, n INTEGER, seq INTEGER)"
+            "CREATE TABLE IF NOT EXISTS lines ( "
+            "line TEXT PRIMARY KEY, n INTEGER, seq INTEGER )"
         )
         # Counters: hit-rate accounting (next-command only) plus the seq clock.
         self._db.execute(
-            "CREATE TABLE IF NOT EXISTS stats (k TEXT PRIMARY KEY, v INTEGER)"
+            "CREATE TABLE IF NOT EXISTS stats ( k TEXT PRIMARY KEY, v INTEGER )"
         )
         self._db.commit()
 
@@ -65,7 +65,7 @@ class CommandSuggester:
         row = self._db.execute("SELECT v FROM stats WHERE k = 'seq'").fetchone()
         seq = (row[0] if row else 0) + 1
         self._db.execute(
-            "INSERT INTO stats (k, v) VALUES ('seq', ?) "
+            "INSERT INTO stats ( k, v ) VALUES ( 'seq', ? ) "
             "ON CONFLICT(k) DO UPDATE SET v = ?",
             (seq, seq),
         )

@@ -34,7 +34,7 @@ class LFInteractiveTrace(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Show the exchange trace of an interactive LF emulation (such as Hitag 2): each reader command with "
+            "Show the exchange trace of an interactive LF emulation ( such as Hitag 2 ): each reader command with "
             "its decoded bits, what the slot answered and when, grouped by boot and field session, with the "
             "counters since the last clear. The trace survives sleep. A session with no command only counts in "
             "the counters."
@@ -96,7 +96,7 @@ class LFInteractiveTrace(DeviceRequiredUnit):
             if kind == 2:
                 print(
                     f"   {t_us / 1e6:12.6f} s  field off"
-                    + ("  (came back)" if flags & 8 else "")
+                    + ("  ( came back )" if flags & 8 else "")
                 )
             elif kind == 3:
                 line = f"   {t_us / 1e6:12.6f} s  command, {n_gaps} gaps"
@@ -113,13 +113,13 @@ class LFInteractiveTrace(DeviceRequiredUnit):
                     print(
                         f"{'':18}field level {level}, {n_noise} noise dips skipped, split {split} us"
                     )
-                    print(f"{'':18}gap widths (us): {widths}")
-                    print(f"{'':18}intervals (us):  {intervals}")
+                    print(f"{'':18}gap widths ( us ): {widths}")
+                    print(f"{'':18}intervals ( us ):  {intervals}")
                 if verdict == 1:
                     late = color_string((CR, " LATE")) if flags & 1 else ""
                     print(
                         f"{'':18}answer {n_tx_bits} bits {_lf_ia_bits(tx_bits, n_tx_bits)}, ready {t_ready - t_us} us "
-                        f"after the command, sent at {t_tx - t_us} us (due {t_due - t_us}){late}"
+                        f"after the command, sent at {t_tx - t_us} us ( due {t_due - t_us} ){late}"
                     )
 
 
@@ -147,7 +147,7 @@ class LFInteractiveEnvArm(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Arm the raw field envelope ring (the smoothed ADC samples the gap detector itself sees, 10 us apart). "
+            "Arm the raw field envelope ring ( the smoothed ADC samples the gap detector itself sees, 10 us apart ). "
             "It keeps recording from here, oldest samples dropping off the back, until a command ends a listening "
             "session -- then it freezes on that command. With no command, there is no freeze: run 'env read' "
             "promptly after the test, while it still holds it."
@@ -165,7 +165,7 @@ class LFInteractiveEnvRead(DeviceRequiredUnit):
         parser = ArgumentParserNoExit()
         parser.description = (
             "Read back the raw field envelope ring armed by 'env arm'. Prints the newest sample's time, whether "
-            "the ring froze on a command, the sample range, and the samples themselves (ADC counts, 10 us apart)."
+            "the ring froze on a command, the sample range, and the samples themselves ( ADC counts, 10 us apart )."
         )
         return parser
 
@@ -177,7 +177,7 @@ class LFInteractiveEnvRead(DeviceRequiredUnit):
                 break
             samples += chunk
         if not samples:
-            print(" - No samples (arm it first with 'lf interactive env arm')")
+            print(" - No samples ( arm it first with 'lf interactive env arm' )")
             return
         span_us = len(samples) * 10
         summary = [

@@ -582,13 +582,13 @@ class TagSpecificType(enum.IntEnum):
         elif self == TagSpecificType.MIFARE_4096:
             return "Mifare Classic 4k"
         elif self == TagSpecificType.MIFARE_PLUS_S2K:
-            return "Mifare Plus S 2K (SL1)"
+            return "Mifare Plus S 2K ( SL1 )"
         elif self == TagSpecificType.MIFARE_PLUS_S4K:
-            return "Mifare Plus S 4K (SL1)"
+            return "Mifare Plus S 4K ( SL1 )"
         elif self == TagSpecificType.MIFARE_PLUS_S2K_SL3:
-            return "Mifare Plus S 2K (SL3)"
+            return "Mifare Plus S 2K ( SL3 )"
         elif self == TagSpecificType.MIFARE_PLUS_S4K_SL3:
-            return "Mifare Plus S 4K (SL3)"
+            return "Mifare Plus S 4K ( SL3 )"
         elif self == TagSpecificType.NTAG_213:
             return "NTAG 213"
         elif self == TagSpecificType.NTAG_215:
@@ -600,9 +600,9 @@ class TagSpecificType(enum.IntEnum):
         elif self == TagSpecificType.MF0ICU2:
             return "Mifare Ultralight C"
         elif self == TagSpecificType.MF0UL11:
-            return "Mifare Ultralight EV1 (640 bit)"
+            return "Mifare Ultralight EV1 ( 640 bit )"
         elif self == TagSpecificType.MF0UL21:
-            return "Mifare Ultralight EV1 (1312 bit)"
+            return "Mifare Ultralight EV1 ( 1312 bit )"
         elif self == TagSpecificType.NTAG_210:
             return "NTAG 210"
         elif self == TagSpecificType.NTAG_212:
@@ -743,7 +743,7 @@ class MifareClassicDarksideStatus(enum.IntEnum):
         if self == MifareClassicDarksideStatus.OK:
             return "Success"
         elif self == MifareClassicDarksideStatus.CANT_FIX_NT:
-            return "Cannot fix NT (unpredictable PRNG)"
+            return "Cannot fix NT ( unpredictable PRNG )"
         elif self == MifareClassicDarksideStatus.LUCKY_AUTH_OK:
             return "Try to recover a default key"
         elif self == MifareClassicDarksideStatus.NO_NAK_SENT:

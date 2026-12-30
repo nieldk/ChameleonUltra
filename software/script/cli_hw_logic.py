@@ -5,7 +5,7 @@ import time
 
 from cli_core import ArgumentParserNoExit, DeviceRequiredUnit, hw
 
-hw_logic = hw.subgroup("logic", "Edge logic analyser (internal nets / raw pins, VCD export)")
+hw_logic = hw.subgroup("logic", "Edge logic analyser ( internal nets / raw pins, VCD export )")
 
 NAMED = {"hf_cs": 0x00, "field_led": 0x01, "spi": 0x02, "lf_oa": 0x03}
 RATES = {16: 0, 8: 1, 4: 2, 2: 3, 1: 4}  # MHz -> prescaler
@@ -94,7 +94,7 @@ def _parse_src(tok: str) -> int:
         port, pin = int(port), int(pin)
         if port in (0, 1) and 0 <= pin < (32 if port == 0 else 16):
             return 0x40 | (port << 5) | pin
-    raise argparse.ArgumentTypeError(f"bad source '{tok}' (use {', '.join(NAMED)} or Px.yy)")
+    raise argparse.ArgumentTypeError(f"bad source '{tok}' ( use {', '.join(NAMED)} or Px.yy )")
 
 
 def _download(cmd):
@@ -157,13 +157,13 @@ def _spi_text(e, next_ts, us):
     name = RC522_REGS.get(e["reg"], f"reg{e['reg']:02X}")
     d = e["data"]
     if e["burst"]:
-        more = f" (+{e['len'] - len(d)} more)" if e["len"] > len(d) else ""
+        more = f" ( +{e['len'] - len(d)} more )" if e["len"] > len(d) else ""
         arrow = "->" if e["rd"] else "<-"
         return f"{'R' if e['rd'] else 'W'}  {name} {arrow} {d.hex(' ')}{more}  [{e['len']} B]"
     v = d[0]
     txt = f"{'R' if e['rd'] else 'W'}  {name} = 0x{v:02X}"
     if not e["rd"] and e["reg"] == 0x01:
-        txt += f" ({RC522_CMDS.get(v & 0x0F, 'cmd 0x%X' % (v & 0x0F))})"
+        txt += f" ( {RC522_CMDS.get(v & 0x0F, 'cmd 0x%X' % (v & 0x0F))} )"
     if e["rep"]:
         span = (next_ts - e["ts"]) * us if next_ts is not None else 0
         txt += f"  x{e['rep'] + 1}" + (f" over {span / 1000:.3f} ms" if span else "")
@@ -196,7 +196,7 @@ def _report(cmd, vcd, plot=False, ascii_only=False, decode=False):
     ev = [(t - t0, remap[c], l) for t, c, l in ev if c in remap]
     _last.update(n=len(vis), hz=hz, init=init_v, ev=ev, names=names_v, spi=spi)
     if vis and total == 0:
-        print(f" - diag: handler calls={calls}, PPI captures={cc[:n]} (0 = no edge seen)")
+        print(f" - diag: handler calls={calls}, PPI captures={cc[:n]} ( 0 = no edge seen )")
     if vis:
         print(f" - {total} edge(s){' (buffer full, capture truncated)' if overflow else ''}")
     if spi_over or spi_drops:
@@ -270,7 +270,7 @@ def _decode(burst_gap_us=100):
 
     rows = []
     for a, b, still_on in field:
-        rows.append((a, f"FIELD ON   {(b - a) / 1000:.3f} ms" + (" (until capture end)" if still_on else "")))
+        rows.append((a, f"FIELD ON   {(b - a) / 1000:.3f} ms" + (" ( until capture end )" if still_on else "")))
         if not still_on:
             rows.append((b, "FIELD OFF"))
     for bu in bursts:
@@ -279,7 +279,7 @@ def _decode(burst_gap_us=100):
         lows = [y - x for x, y in bu]
         tag = f"CS  {cnt} access(es), span {b - a:.0f} us"
         if cnt == 1 and lows[0] >= burst_gap_us:
-            tag = f"CS  held low {lows[0] / 1000:.3f} ms (one access or merged polling)"
+            tag = f"CS  held low {lows[0] / 1000:.3f} ms ( one access or merged polling )"
         elif cnt >= 8:
             per = sorted(bu[i + 1][0] - bu[i][0] for i in range(cnt - 1))
             med = per[len(per) // 2]
@@ -303,7 +303,7 @@ def _decode(burst_gap_us=100):
         # Tc = one 125kHz carrier period = 8us. Same buckets as 'lf hitag2 raw'
         # so the two can be compared directly -- this spans the whole armed
         # session (every command run while armed), that command only one call.
-        print(f" - {len(lf_oa_us)} LF_OA_OUT edge(s), gaps between them in Tc units (1 Tc = 8us):")
+        print(f" - {len(lf_oa_us)} LF_OA_OUT edge(s), gaps between them in Tc units ( 1 Tc = 8us ):")
         buckets = ((32, "1T "), (48, "1.5T"), (64, "2T "))
         for i in range(1, len(lf_oa_us)):
             v = round((lf_oa_us[i] - lf_oa_us[i - 1]) / 8)
@@ -346,7 +346,7 @@ def _plot_mpl(n, hz, init, ev, png):
         ax.step(xs, ys + [ys[-1]], where="post")
     ax.set_yticks([1.5 * (n - 1 - i) + 0.5 for i in range(n)])
     ax.set_yticklabels(_last.get("names", [f"ch{i}" for i in range(n)]))
-    ax.set_xlabel("time (us)")
+    ax.set_xlabel("time ( us )")
     ax.grid(True, alpha=0.3)
     fig.tight_layout()
     if png:
@@ -409,16 +409,16 @@ class HWLogicStart(DeviceRequiredUnit):
         p.description = ("Arm edge capture, run other commands, then 'hw logic stop'. "
                          "Up to 4 sources, 1024 edges max. hf_cs, field_led and lf_oa are logged "
                          "through the firmware's own handler for that net; raw pins rely on GPIOTE "
-                         "events and are rejected for any pin a driver already owns (crashes the "
-                         "device otherwise -- use the named source for those nets instead).")
+                         "events and are rejected for any pin a driver already owns ( crashes the "
+                         "device otherwise -- use the named source for those nets instead ).")
         p.add_argument("sources", nargs="+", type=_parse_src,
-                       help="hf_cs (RC522 chip select), field_led (low = field on), "
-                            "spi (RC522 register accesses with values), "
-                            "lf_oa (LF_OA_OUT rising edges, reader RX comparator)")
+                       help="hf_cs ( RC522 chip select ), field_led ( low = field on ), "
+                            "spi ( RC522 register accesses with values ), "
+                            "lf_oa ( LF_OA_OUT rising edges, reader RX comparator )")
         p.add_argument("--rate", type=int, choices=sorted(RATES), default=1,
-                       help="tick rate in MHz (default 1; the 32-bit stamp wraps after 2^32 ticks)")
+                       help="tick rate in MHz ( default 1; the 32-bit stamp wraps after 2^32 ticks )")
         p.add_argument("--merge", type=int, default=0, metavar="US",
-                       help="merge pulses closer than US us (hides polling storms)")
+                       help="merge pulses closer than US us ( hides polling storms )")
         return p
 
     def on_exec(self, args: argparse.Namespace):
@@ -430,7 +430,7 @@ class HWLogicStop(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
         p.description = "Stop capture, download edges, print them and optionally write VCD"
-        p.add_argument("--vcd", metavar="FILE", help="write VCD (opens in PulseView/GTKWave)")
+        p.add_argument("--vcd", metavar="FILE", help="write VCD ( opens in PulseView/GTKWave )")
         p.add_argument("--plot", action="store_true", help="plot the capture")
         p.add_argument("--ascii", action="store_true", help="ASCII plot instead of a window")
         p.add_argument("--decode", action="store_true", help="summarise field and RC522 activity")
@@ -447,9 +447,9 @@ class HWLogicCapture(DeviceRequiredUnit):
         p.description = "Arm, wait, stop and dump in one go"
         p.add_argument("sources", nargs="+", type=_parse_src, help="see 'hw logic start'")
         p.add_argument("--rate", type=int, choices=sorted(RATES), default=1)
-        p.add_argument("--ms", type=int, default=1000, help="capture time (default 1000)")
+        p.add_argument("--ms", type=int, default=1000, help="capture time ( default 1000 )")
         p.add_argument("--merge", type=int, default=0, metavar="US",
-                       help="merge pulses closer than US us (hides polling storms)")
+                       help="merge pulses closer than US us ( hides polling storms )")
         p.add_argument("--vcd", metavar="FILE")
         p.add_argument("--plot", action="store_true", help="plot the capture")
         p.add_argument("--ascii", action="store_true", help="ASCII plot instead of a window")
@@ -466,7 +466,7 @@ class HWLogicCapture(DeviceRequiredUnit):
 class HWLogicPlot(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
-        p.description = "Plot the last logic capture (matplotlib, ASCII fallback)"
+        p.description = "Plot the last logic capture ( matplotlib, ASCII fallback )"
         p.add_argument("--ascii", action="store_true", help="ASCII plot instead of a window")
         p.add_argument("--png", metavar="FILE", help="save a PNG instead of opening a window")
         return p
@@ -481,7 +481,7 @@ class HWLogicDecode(DeviceRequiredUnit):
         p = ArgumentParserNoExit()
         p.description = "Summarise the last capture: field on/off, CS bursts, polling loops"
         p.add_argument("--gap", type=int, default=100, metavar="US",
-                       help="CS pulses closer than this belong to one burst (default 100)")
+                       help="CS pulses closer than this belong to one burst ( default 100 )")
         return p
 
     def on_exec(self, args: argparse.Namespace):

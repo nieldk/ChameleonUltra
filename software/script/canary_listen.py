@@ -73,7 +73,7 @@ def decode(p: bytes) -> str:
     dur = int.from_bytes(p[4:6], "little")
     frames = int.from_bytes(p[8:10], "little")
     flags = ",".join(n for b, n in FLAGS.items() if p[7] & b) or "-"
-    cmd = f"0x{p[2]:02x} ({canary_cmd_name(lvl, p[2])})" if p[1] > 0 else "--"
+    cmd = f"0x{p[2]:02x} ( {canary_cmd_name(lvl, p[2])} )" if p[1] > 0 else "--"
     base = f"{typ:<5} {lvl:<6} cmd={cmd} seq={seq} dur={dur}s"
     if typ == "END":
         base += f" field_ons={p[6]} frames={frames} flags={flags}"
@@ -153,19 +153,19 @@ async def listen_once(target, pair):
     print("scanning...")
     dev = await find_device(target)
     if dev is None:
-        raise RuntimeError("no Chameleon found. Is it advertising (BLE on, not already "
-                           "connected to the phone/CLI)? Try --list to see what is visible, "
-                           "then pass the address (or part of the name) explicitly.")
+        raise RuntimeError("no Chameleon found. Is it advertising ( BLE on, not already "
+                           "connected to the phone/CLI )? Try --list to see what is visible, "
+                           "then pass the address ( or part of the name ) explicitly.")
     print(f"connecting to {getattr(dev, 'address', dev)} ...")
     parser, tracker = FrameParser(), Tracker()
     done = asyncio.Event()
     async with BleakClient(dev, timeout=20.0,
                            disconnected_callback=lambda c: done.set()) as c:
         if pair:
-            print("pairing (enter the device BLE pairing key when asked) ...")
+            print("pairing ( enter the device BLE pairing key when asked ) ...")
             await c.pair()
         await c.start_notify(NUS_TX, lambda _, d: handle(parser, tracker, bytes(d)))
-        print("listening (Ctrl-C to quit); press the STANDALONE_ACTION button on the device for a TEST event")
+        print("listening ( Ctrl-C to quit ); press the STANDALONE_ACTION button on the device for a TEST event")
         await done.wait()
         print("device disconnected")
 
@@ -178,7 +178,7 @@ async def run(target, pair, reconnect):
             print(f"error: {type(e).__name__}: {e}")
             if "uthenticat" in str(e) or "ncryption" in str(e) or "ecurity" in str(e):
                 print("hint: BLE pairing is probably enabled on the device. Pair/bond it "
-                      "first in your OS Bluetooth settings (key from `hw settings blepair`), "
+                      "first in your OS Bluetooth settings ( key from `hw settings blepair` ), "
                       "or re-run with --pair.")
         if not reconnect:
             return

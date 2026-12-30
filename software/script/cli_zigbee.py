@@ -34,7 +34,7 @@ ZLL_CERT_LINK_KEY = bytes.fromhex("d0d1d2d3d4d5d6d7d8d9dadbdcdddedf")
 # the one that matters in practice; the ZLL keys are included in case a touchlink/ZLL
 # device is joining instead of a HA one.
 APS_JOIN_KEYS = [
-    ("ZigBeeAlliance09 (HA default TC link key)", ZIGBEE_DEFAULT_KEY),
+    ("ZigBeeAlliance09 ( HA default TC link key )", ZIGBEE_DEFAULT_KEY),
     ("ZLL master key", ZLL_MASTER_KEY),
     ("ZLL certification link key", ZLL_CERT_LINK_KEY),
 ]
@@ -90,7 +90,7 @@ def _live_status():
 
 def _time_arg(parser, default):
     parser.add_argument("-t", "--time", type=float, default=default, metavar="<sec>",
-                        help=f"capture duration in seconds (default {default:g})")
+                        help=f"capture duration in seconds ( default {default:g} )")
     return parser
 
 
@@ -99,7 +99,7 @@ class ZigbeeScan(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
         p.description = ("Passively list Zigbee networks seen in beacons and traffic, per channel. "
-                         "Arm the mode with channel 0 (hop) to cover 11-26: "
+                         "Arm the mode with channel 0 ( hop ) to cover 11-26: "
                          "`standalone config zigbee --channel 0`.")
         return _time_arg(p, 30)
 
@@ -126,9 +126,9 @@ class ZigbeeScan(DeviceRequiredUnit):
                 n["beacon"] = b
         if not nets:
             if total:
-                print(f" - {total} frame(s) captured but none with a usable PAN (acks, unparsed headers). Use `standalone zigbee dump`.")
+                print(f" - {total} frame(s) captured but none with a usable PAN ( acks, unparsed headers ). Use `standalone zigbee dump`.")
             else:
-                print(" - No frames. Is the mode armed (standalone status)? Beacons only appear when routers answer a beacon request or send them.")
+                print(" - No frames. Is the mode armed ( standalone status )? Beacons only appear when routers answer a beacon request or send them.")
             return
         print(f"  {'ch':>3} {'PAN':>6} {'frames':>6} {'short addrs':>11}  beacon")
         for (ch, pan), n in sorted(nets.items()):
@@ -145,7 +145,7 @@ class ZigbeeDevices(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
         p.description = ("Device inventory per PAN from cleartext MAC/NWK headers: short addresses, "
-                         "any IEEE addresses seen, frame counts and LQI (raw, uncompensated).")
+                         "any IEEE addresses seen, frame counts and LQI ( raw, uncompensated ).")
         return _time_arg(p, 30)
 
     def on_exec(self, args: argparse.Namespace):
@@ -186,7 +186,7 @@ class ZigbeeDevices(DeviceRequiredUnit):
             if d["ieee"] is not None:
                 vendor = zp.oui_vendor(d["ieee"])
                 if vendor:
-                    extra += f" ({vendor})"
+                    extra += f" ( {vendor} )"
             pan_s = f"{pan:#06x}" if pan is not None else "  -   "
             print(f"  {ch:>3} {pan_s:>6} {addr:>20} {d['tx']:>5} {sum(d['lqi']) / len(d['lqi']):>11.0f}{extra}")
 
@@ -195,15 +195,15 @@ class ZigbeeDevices(DeviceRequiredUnit):
 class ZigbeeDump(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
-        p.description = ("Print each captured frame decoded (MAC, beacon, NWK) plus hex. NWK payloads stay "
+        p.description = ("Print each captured frame decoded ( MAC, beacon, NWK ) plus hex. NWK payloads stay "
                          "opaque unless you give the network key of your own network with -k.")
         p.add_argument("-k", "--key", metavar="<hex32>", default=None,
-                       help="16-byte NWK key (32 hex chars) to decrypt NWK payloads (AES-CCM*, MIC-32). "
+                       help="16-byte NWK key ( 32 hex chars ) to decrypt NWK payloads ( AES-CCM*, MIC-32 ). "
                             "If omitted, the well-known Zigbee HA/ZLL default key is tried automatically.")
         p.add_argument("--no-default-key", action="store_true",
                        help="don't fall back to the well-known default/ZLL keys when -k is not given or fails "
-                            "(these are key-transport keys, not real network keys -- a MIC-ok hit here means "
-                            "the device non-compliantly reused one as its actual NWK key)")
+                            "( these are key-transport keys, not real network keys -- a MIC-ok hit here means "
+                            "the device non-compliantly reused one as its actual NWK key )")
         return _time_arg(p, 10)
 
     def on_exec(self, args: argparse.Namespace):
@@ -214,11 +214,11 @@ class ZigbeeDump(DeviceRequiredUnit):
             except ValueError:
                 user_key = b""
             if len(user_key) != 16:
-                print(" - Key must be 32 hex characters (16 bytes).")
+                print(" - Key must be 32 hex characters ( 16 bytes ).")
                 return
             keys.append(("given key", user_key))
         if not args.no_default_key:
-            keys.append(("default key (ZigBeeAlliance09)", ZIGBEE_DEFAULT_KEY))
+            keys.append(("default key ( ZigBeeAlliance09 )", ZIGBEE_DEFAULT_KEY))
             keys.append(("ZLL master key", ZLL_MASTER_KEY))
             keys.append(("ZLL certification link key", ZLL_CERT_LINK_KEY))
         count, found_keys = 0, 0
@@ -266,7 +266,7 @@ class ZigbeeDump(DeviceRequiredUnit):
                                 if r[1]:
                                     found_keys += 1
                             else:
-                                print(f"          (key type not decoded) raw={tk['raw'].hex()}")
+                                print(f"          ( key type not decoded ) raw={tk['raw'].hex()}")
                             if r[1]:
                                 break
         print(f" {count} frame(s)" + (f", {found_keys} network key(s) recovered via Transport Key" if found_keys else ""))
@@ -350,27 +350,27 @@ class ZigbeeHunt(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         p = ArgumentParserNoExit()
         p.description = (
-            "Scan all channels (11-26) for activity -- rx frame counts and "
+            "Scan all channels ( 11-26 ) for activity -- rx frame counts and "
             "energy-detect peaks -- rank them, and optionally lock the mode "
-            "onto the result. --lock locks a single channel (--rank N picks "
-            "the Nth busiest, default 1 = busiest); --lock-top N instead hops "
-            "only over the N busiest channels (less dwell time per channel "
-            "than a single lock, but covers more than one). --lock-top acts on "
+            "onto the result. --lock locks a single channel ( --rank N picks "
+            "the Nth busiest, default 1 = busiest ); --lock-top N instead hops "
+            "only over the N busiest channels ( less dwell time per channel "
+            "than a single lock, but covers more than one ). --lock-top acts on "
             "its own; it does not need --lock.\n\n"
             "Requires zigbee already armed and hopping: "
-            "`standalone config zigbee --channel 0` (or --channels) then "
+            "`standalone config zigbee --channel 0` ( or --channels ) then "
             "`standalone trigger`."
         )
         p.add_argument("-t", "--time", type=float, default=120, metavar="<sec>",
-                        help="scan duration in seconds (default 120)")
+                        help="scan duration in seconds ( default 120 )")
         p.add_argument("--lock", action="store_true",
                         help="after scanning, reconfigure the armed mode onto the ranked channel(s)")
         lock_grp = p.add_mutually_exclusive_group()
         lock_grp.add_argument("--rank", type=int, default=1, metavar="<N>",
-                              help="with --lock, lock onto the Nth busiest channel (default 1 = busiest)")
+                              help="with --lock, lock onto the Nth busiest channel ( default 1 = busiest )")
         lock_grp.add_argument("--lock-top", type=int, default=None, metavar="<N>",
                               help="hop only over the N busiest channels instead of "
-                                   "locking a single one (acts on its own, no --lock needed)")
+                                   "locking a single one ( acts on its own, no --lock needed )")
         return p
 
     def on_exec(self, args: argparse.Namespace):
@@ -386,8 +386,8 @@ class ZigbeeHunt(DeviceRequiredUnit):
         if bin(mask).count('1') <= 1:
             locked_ch = 11 + (mask.bit_length() - 1 if mask else 0)
             print(f" - Locked to channel {locked_ch}, not hopping -- a scan needs every channel covered.\n"
-                  f"   Run `standalone config zigbee --channel 0` (or --channels) first "
-                  f"(applies live, no re-arm needed).")
+                  f"   Run `standalone config zigbee --channel 0` ( or --channels ) first "
+                  f"( applies live, no re-arm needed ).")
             return
 
         print(f"Scanning {args.time:g}s across channels 11-26 ...")
@@ -426,7 +426,7 @@ class ZigbeeHunt(DeviceRequiredUnit):
         print(f"  {'ch':>3} {'rx':>6} {'cca':>6} {'ed':>6}")
         for i in ranking:
             ch = 11 + i
-            quiet = "  (quiet)" if not rx[i] and not cca[i] and not ed[i] else ""
+            quiet = "  ( quiet )" if not rx[i] and not cca[i] and not ed[i] else ""
             carrier = f"  {CC}<- 802.15.4 carrier{C0}" if cca[i] else ""
             print(f"  {ch:>3} {rx[i]:>6} {cca[i]:>6} {ed[i]:>6}{quiet}{carrier}")
         if not have_cca:
@@ -437,7 +437,7 @@ class ZigbeeHunt(DeviceRequiredUnit):
         active = [11 + i for i in ranking if rx[i] or cca[i] or ed[i]]
         if len(active) > 1 and args.lock_top is None:
             print(color_string((CY,
-                f" {len(active)} channels show activity ({', '.join(map(str, active))}); "
+                f" {len(active)} channels show activity {C0}( {CY}{', '.join(map(str, active))}{C0} ){CY}; "
                 f"re-run with --lock-top {len(active)} to hop only over those, "
                 f"or --lock --rank N to pick one.")))
 
@@ -454,7 +454,7 @@ class ZigbeeHunt(DeviceRequiredUnit):
                 print(color_string((CY, f" - None of {{{chans}}} showed activity; locking anyway.")))
             resp = self.cmd.standalone_set_config(mode, struct.pack('<BBHH', 2, 0, dwell, new_mask))
             if resp.status == Status.SUCCESS:
-                print(color_string((CG, f"locked onto hop set {{{chans}}} (applied immediately)")))
+                print(color_string((CG, f"locked onto hop set {{{chans}}} {C0}( {CG}applied immediately{C0} ){CG}")))
             else:
                 print(color_string((CR, f"set-config failed: status={resp.status}")))
             return
@@ -467,9 +467,9 @@ class ZigbeeHunt(DeviceRequiredUnit):
             target = 11 + idx
             if not rx[idx] and not cca[idx] and not ed[idx]:
                 print(color_string((CY,
-                    f" - Channel {target} (rank {args.rank}) showed no activity; locking anyway.")))
+                    f" - Channel {target} {C0}( {CY}rank {args.rank}{C0} ){CY} showed no activity; locking anyway.")))
             resp = self.cmd.standalone_set_config(mode, struct.pack('<BBH', 1, target, dwell))
             if resp.status == Status.SUCCESS:
-                print(color_string((CG, f"locked onto channel {target} (applied immediately)")))
+                print(color_string((CG, f"locked onto channel {target} {C0}( {CG}applied immediately{C0} ){CG}")))
             else:
                 print(color_string((CR, f"set-config failed: status={resp.status}")))

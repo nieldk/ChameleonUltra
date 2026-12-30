@@ -40,7 +40,7 @@ CU_VID = 0x6868
 def list_ports():
     rows = [p for p in serial.tools.list_ports.comports() if p.vid == CU_VID]
     if not rows:
-        print("No ChameleonUltra (VID 0x6868) found.")
+        print("No ChameleonUltra ( VID 0x6868 ) found.")
         return
     print("ChameleonUltra devices:")
     for p in rows:
@@ -54,7 +54,7 @@ def pick_port(explicit):
     if not rows:
         sys.exit("No ChameleonUltra serial port found; pass --port")
     if len(rows) > 1:
-        print(f"{CY}[!] {len(rows)} CUs found ({', '.join(rows)}); using {rows[0]}. "
+        print(f"{CY}[!] {len(rows)} CUs found {C0}( {CY}{', '.join(rows)}{C0} ){CY}; using {rows[0]}. "
               f"Pass --port to choose.{C0}", file=sys.stderr)
     return rows[0]
 
@@ -86,13 +86,13 @@ def door_once(cmd, args, allow):
     sak = hx(tag['sak'])
     sig = f"{uid}/{sak}"
     lines = [f"{CC}card{C0}  UID={uid}  SAK={sak}  ATQA={hx(tag['atqa'])}  "
-             f"(scan {dt:.0f} ms)"]
+             f"( scan {dt:.0f} ms )"]
 
     # Door decision by UID allow-list (UID-only access systems).
     if allow is not None:
         ok = uid.upper() in allow
         sig += "/grant" if ok else "/deny"
-        lines.append(f"  access: {CG+'GRANTED' if ok else CR+'DENIED'}{C0}  (UID {uid})")
+        lines.append(f"  access: {CG+'GRANTED' if ok else CR+'DENIED'}{C0}  ( UID {uid} )")
 
     if not args.auth:
         return lines, sig
@@ -112,13 +112,13 @@ def door_once(cmd, args, allow):
     if err is not None:
         lines.append(f"  {CR}auth error: {err}{C0}")
     lines.append(f"  auth blk {args.block} key{args.key_type.upper()} {args.key}: "
-                 f"{CG+'OK' if ok else CR+'FAIL'}{C0}  ({dt:.0f} ms)")
+                 f"{CG+'OK' if ok else CR+'FAIL'}{C0}  ( {dt:.0f} ms )")
     if ok:
         t0 = time.perf_counter()
         try:
             data = cmd.mf1_read_one_block(args.block, ktype, key)
             dt = (time.perf_counter() - t0) * 1000
-            lines.append(f"  read blk {args.block}: {hx(data)}  ({dt:.0f} ms)")
+            lines.append(f"  read blk {args.block}: {hx(data)}  ( {dt:.0f} ms )")
             sig += "/" + hx(data)
         except Exception as e:
             lines.append(f"  {CR}read failed: {e}{C0}")
@@ -128,16 +128,16 @@ def door_once(cmd, args, allow):
 
 def main():
     ap = argparse.ArgumentParser(description="Drive a third CU as a door reader against a relay.")
-    ap.add_argument("--port", "-p", help="serial port of the READER CU (pass this on Linux)")
+    ap.add_argument("--port", "-p", help="serial port of the READER CU ( pass this on Linux )")
     ap.add_argument("--ble", action="store_true", help="connect the reader CU over BLE")
     ap.add_argument("--list", action="store_true", help="list connected CUs and exit")
     ap.add_argument("--auth", action="store_true", help="also do a MIFARE Classic auth + read")
-    ap.add_argument("--block", type=int, default=0, help="block to auth/read (default 0)")
-    ap.add_argument("--key", default="FFFFFFFFFFFF", help="6-byte key hex (default FFFFFFFFFFFF)")
-    ap.add_argument("--key-type", default="A", choices=["A", "B", "a", "b"], help="key type (default A)")
-    ap.add_argument("--allow", help="comma-separated UID allow-list (hex) for grant/deny")
-    ap.add_argument("--once", action="store_true", help="scan once and exit (default: continuous)")
-    ap.add_argument("--interval", "-i", type=float, default=0.4, help="scan interval s (default 0.4)")
+    ap.add_argument("--block", type=int, default=0, help="block to auth/read ( default 0 )")
+    ap.add_argument("--key", default="FFFFFFFFFFFF", help="6-byte key hex ( default FFFFFFFFFFFF )")
+    ap.add_argument("--key-type", default="A", choices=["A", "B", "a", "b"], help="key type ( default A )")
+    ap.add_argument("--allow", help="comma-separated UID allow-list ( hex ) for grant/deny")
+    ap.add_argument("--once", action="store_true", help="scan once and exit ( default: continuous )")
+    ap.add_argument("--interval", "-i", type=float, default=0.4, help="scan interval s ( default 0.4 )")
     args = ap.parse_args()
 
     if args.list:
@@ -152,7 +152,7 @@ def main():
     dev.open("ble" if args.ble else pick_port(args.port))
     cmd = chameleon_cmd.ChameleonCMD(dev)
     cmd.set_device_reader_mode(True)
-    print(f"{CG}Reader ready.{C0}  Present the relay's CARD (blue) CU to this one.")
+    print(f"{CG}Reader ready.{C0}  Present the relay's CARD ( blue ) CU to this one.")
 
     last_sig = None
     try:

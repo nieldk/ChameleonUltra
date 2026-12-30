@@ -32,7 +32,7 @@ _oui_db = None
 OUI_VENDORS = {
     0x000D6F: "Ember/Silicon Labs",
     0x00124B: "Texas Instruments",
-    0x0013A2: "MaxStream/Digi (XBee)",
+    0x0013A2: "MaxStream/Digi ( XBee )",
     0x00158D: "Jennic/NXP",
     0xC09B9E: "Silicon Labs",
 }
@@ -424,7 +424,7 @@ def describe_frame(ch: int, lqi: int, f: bytes) -> str:
         return line + "short: " + f.hex()
     line += FRAME_TYPES.get(m["type"], f"type{m['type']}")
     if not m["ok"]:
-        return line + " (header not parsed)"
+        return line + " ( header not parsed )"
     if m["seq"] is not None:
         line += f" seq={m['seq']}"
     if m["dst"] is not None:
@@ -445,5 +445,5 @@ def describe_frame(ch: int, lqi: int, f: bytes) -> str:
         for tag, ieee in (("src", n["src_ieee"]), ("dst", n["dst_ieee"])):
             if ieee is not None:
                 vendor = oui_vendor(ieee)
-                line += f" {tag}-ieee={fmt_ieee(ieee)}" + (f" ({vendor})" if vendor else "")
+                line += f" {tag}-ieee={fmt_ieee(ieee)}" + (f" ( {vendor} )" if vendor else "")
     return line

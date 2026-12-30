@@ -512,7 +512,7 @@ class DeviceRequiredUnit(BaseCLIUnit):
         if ret:
             return True
         else:
-            print("Please connect to chameleon device first (use 'hw connect').")
+            print("Please connect to chameleon device first ( use 'hw connect' ).")
             return False
 
 
@@ -591,7 +591,7 @@ class MF1AuthArgsUnit(ReaderRequiredUnit):
         )
         type_group = parser.add_mutually_exclusive_group()
         type_group.add_argument(
-            "-a", "-A", action="store_true", help="Known key is A key (default)"
+            "-a", "-A", action="store_true", help="Known key is A key ( default )"
         )
         type_group.add_argument(
             "-b", "-B", action="store_true", help="Known key is B key"
@@ -793,7 +793,7 @@ def _fdxb_frame_ok(frame: bytes) -> "tuple[bool, str]":
     reserved = (v >> 49) & ((1 << 14) - 1)
     if reserved != 0:
         return False, (
-            f"reserved bits 49-62 are nonzero (0x{reserved:04x}); "
+            f"reserved bits 49-62 are nonzero ( 0x{reserved:04x} ); "
             f"a conformant reader will reject this frame as malformed "
             f"and the written tag will read back as not found"
         )
@@ -836,9 +836,9 @@ def _fdxb_build_frame(
     if not 0 <= country <= 0x3FF:
         raise ArgsParserError("country must be 0-1023")
     if not 0 <= national <= ((1 << 38) - 1):
-        raise ArgsParserError("national ID must be 0-274877906943 (38-bit field)")
+        raise ArgsParserError("national ID must be 0-274877906943 ( 38-bit field )")
     if not 0 <= extended <= 0xFFFFFF:
-        raise ArgsParserError("extended data must be 0-16777215 (24-bit field)")
+        raise ArgsParserError("extended data must be 0-16777215 ( 24-bit field )")
 
     v = national & ((1 << 38) - 1)
     v |= (country & 0x3FF) << 38
@@ -883,13 +883,13 @@ hf = root.subgroup("hf", "High Frequency commands")
 hf_slot = hf.subgroup("slot", "HF emulation slot commands")
 hf_14a = hf.subgroup("14a", "ISO14443-a commands")
 hf_14b = hf.subgroup("14b", "ISO14443-b commands")
-hf_emrtd = hf.subgroup("emrtd", "ePassport (ICAO 9303) eMRTD commands")
+hf_emrtd = hf.subgroup("emrtd", "ePassport ( ICAO 9303 ) eMRTD commands")
 hf_mf = hf.subgroup("mf", "MIFARE Classic commands")
 hf_mfu = hf.subgroup("mfu", "MIFARE Ultralight / NTAG commands")
 hf_des = hf.subgroup("des", "MIFARE DESFire commands")
 hf_seos = hf.subgroup("seos", "SEOS commands")
-hf_st25ta = hf.subgroup("st25ta", "ST25TA (NFC Forum Type 4) commands")
-hf_mfplus = hf.subgroup("mfplus", "MIFARE Plus SL3 (AES) commands")
+hf_st25ta = hf.subgroup("st25ta", "ST25TA ( NFC Forum Type 4 ) commands")
+hf_mfplus = hf.subgroup("mfplus", "MIFARE Plus SL3 ( AES ) commands")
 
 lf = root.subgroup("lf", "Low Frequency commands")
 lf_em = lf.subgroup("em", "EM commands")
@@ -907,7 +907,7 @@ lf_ioprox = lf.subgroup("ioprox", "ioProx commands")
 lf_pac = lf.subgroup("pac", "PAC/Stanley commands")
 lf_viking = lf.subgroup("viking", "Viking commands")
 lf_jablotron = lf.subgroup("jablotron", "Jablotron commands")
-lf_fdxb = lf.subgroup("fdxb", "FDX-B animal tag commands (134.2 kHz)")
+lf_fdxb = lf.subgroup("fdxb", "FDX-B animal tag commands ( 134.2 kHz )")
 lf_generic = lf.subgroup("generic", "Generic commands")
 lf_idteck = lf.subgroup("idteck", "IDTECK commands")
 lf_pyramid = lf.subgroup("pyramid", "Farpointe/Pyramid commands")
@@ -1465,7 +1465,7 @@ def indala_encode_raw(fc: int, cn: int) -> bytes:
 def indala_format_output(raw: bytes) -> str:
     """Format Indala raw bytes as PM3-style output string."""
     fc, cn = indala_decode_raw(raw)
-    lines = [f"Indala (len 64)  Raw: {raw.hex().upper()}"]
+    lines = [f"Indala ( len 64 )  Raw: {raw.hex().upper()}"]
     lines.append(f"   Fmt 26  FC: {fc}  Card: {cn}")
     return "\n".join(lines)
 
@@ -1534,8 +1534,8 @@ def _sak_desc(sak: int):
     except Exception:
         sak_type = ""
     if sak_type:
-        return f"SAK (Select Acknowledge) = 0x{sak:02X}  [{sak_type}]"
-    return f"SAK (Select Acknowledge) = 0x{sak:02X}"
+        return f"SAK ( Select Acknowledge ) = 0x{sak:02X}  [{sak_type}]"
+    return f"SAK ( Select Acknowledge ) = 0x{sak:02X}"
 
 
 def _known_aid(aid: bytes) -> str:
@@ -1548,9 +1548,9 @@ def _known_aid(aid: bytes) -> str:
         bytes.fromhex("a0000000043060"): "Maestro",
         bytes.fromhex("a000000025010801"): "AmEx",
         bytes.fromhex("a0000000181002"): "Mastercard Debit",
-        bytes.fromhex("d2760000850101"): "NDEF (NFC Forum)",
+        bytes.fromhex("d2760000850101"): "NDEF ( NFC Forum )",
         bytes.fromhex("d27600002545"): "NDEF Type 4",
-        bytes.fromhex("315041592e5359532e4444463031"): "PPSE (2PAY.SYS.DDF01)",
+        bytes.fromhex("315041592e5359532e4444463031"): "PPSE ( 2PAY.SYS.DDF01 )",
     }
     return table.get(aid, "")
 

@@ -65,7 +65,7 @@ ISO3166_NUMERIC = {
     156: "China",
     158: "Taiwan",
     162: "Christmas Island",
-    166: "Cocos (Keeling) Islands",
+    166: "Cocos ( Keeling ) Islands",
     170: "Colombia",
     174: "Comoros",
     175: "Mayotte",
@@ -88,7 +88,7 @@ ISO3166_NUMERIC = {
     232: "Eritrea",
     233: "Estonia",
     234: "Faroe Islands",
-    238: "Falkland Islands (Malvinas)",
+    238: "Falkland Islands ( Malvinas )",
     239: "South Georgia and the South Sandwich Islands",
     242: "Fiji",
     246: "Finland",
@@ -116,7 +116,7 @@ ISO3166_NUMERIC = {
     328: "Guyana",
     332: "Haiti",
     334: "Heard Island and McDonald Islands",
-    336: "Holy See (Vatican City State)",
+    336: "Holy See ( Vatican City State )",
     340: "Honduras",
     344: "Hong Kong",
     348: "Hungary",
@@ -172,7 +172,7 @@ ISO3166_NUMERIC = {
     528: "Netherlands",
     531: "Curaçao",
     533: "Aruba",
-    534: "Sint Maarten (Dutch part)",
+    534: "Sint Maarten ( Dutch part )",
     535: "Bonaire, Sint Eustatius and Saba",
     540: "New Caledonia",
     548: "Vanuatu",
@@ -210,7 +210,7 @@ ISO3166_NUMERIC = {
     659: "Saint Kitts and Nevis",
     660: "Anguilla",
     662: "Saint Lucia",
-    663: "Saint Martin (French part)",
+    663: "Saint Martin ( French part )",
     666: "Saint Pierre and Miquelon",
     670: "Saint Vincent and the Grenadines",
     674: "San Marino",
@@ -288,4 +288,4 @@ def country_code_name(code: int) -> str:
 
 def describe_country_code(code: int) -> str:
     """Formatted as printed by the CLI, e.g. '208 (Denmark)'."""
-    return f"{code} ({country_code_name(code)})"
+    return f"{code} ( {country_code_name(code)} )"

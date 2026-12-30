@@ -25,36 +25,36 @@ _NAMES = {
     0xE0: "RATS",
     # Apple Enhanced Contactless Polling: sent in the reader's polling loop
     # (Express Mode / VAS), the card is not expected to answer it.
-    0x6A: "ECP (Apple Enhanced Contactless Polling)",
+    0x6A: "ECP ( Apple Enhanced Contactless Polling )",
     # Apple MagSafe polling: WUPA variants, 7-bit short frames
-    0x7A: "Apple MagSafe WUPA variant (7-bit)",
-    0x7B: "Apple MagSafe WUPA variant (7-bit)",
-    0x7C: "Apple MagSafe WUPA variant (7-bit)",
-    0x7D: "Apple MagSafe WUPA variant (7-bit)",
+    0x7A: "Apple MagSafe WUPA variant ( 7-bit )",
+    0x7B: "Apple MagSafe WUPA variant ( 7-bit )",
+    0x7C: "Apple MagSafe WUPA variant ( 7-bit )",
+    0x7D: "Apple MagSafe WUPA variant ( 7-bit )",
     # NFC Forum Type 1 (Topaz/Jewel): RID is a poll, RALL follows a RID reply
-    0x78: "Topaz RID (NFC Type 1 poll)",
+    0x78: "Topaz RID ( NFC Type 1 poll )",
     0x00: "00: Topaz RALL, or noise / non-Type-A signal",
     # ISO14443-B poll, seen only if the A demodulator happens to decode it
-    0x05: "REQB/WUPB (Type B poll)",
+    0x05: "REQB/WUPB ( Type B poll )",
     # Magic-card (Gen1) backdoor wake-up
-    0x40: "magic wake (Gen1, 7-bit)",
-    0x43: "magic wake (Gen1, step 2)",
+    0x40: "magic wake ( Gen1, 7-bit )",
+    0x43: "magic wake ( Gen1, step 2 )",
     # MIFARE Classic
-    0x60: "AUTH-A (Classic) / GET_VERSION (UL/NTAG)",
-    0x61: "AUTH-B (Classic)",
-    0xA0: "WRITE (Classic)",
+    0x60: "AUTH-A ( Classic ) / GET_VERSION ( UL/NTAG )",
+    0x61: "AUTH-B ( Classic )",
+    0xA0: "WRITE ( Classic )",
     0xC0: "DECREMENT",
     0xC1: "INCREMENT",
-    0xC2: "RESTORE (Classic) / ISO-DEP DESELECT",
+    0xC2: "RESTORE ( Classic ) / ISO-DEP DESELECT",
     0xB0: "TRANSFER",
     # Ultralight / NTAG
     0x30: "READ",
     0x3A: "FAST_READ",
     0x39: "READ_CNT",
     0x3C: "READ_SIG",
-    0x1A: "AUTH (UL-C)",
-    0x1B: "PWD_AUTH (NTAG/UL EV1)",
-    0xA2: "WRITE (UL/NTAG)",
+    0x1A: "AUTH ( UL-C )",
+    0x1B: "PWD_AUTH ( NTAG/UL EV1 )",
+    0xA2: "WRITE ( UL/NTAG )",
 }
 
 
@@ -67,7 +67,7 @@ def canary_cmd_name(level: str, cmd: int) -> str:
         return name
     # ISO-DEP (14443-4) blocks, identified by PCB bit patterns
     if cmd & 0xE2 == 0x02:
-        return "ISO-DEP I-block (APDU)"
+        return "ISO-DEP I-block ( APDU )"
     if cmd & 0xE6 == 0xA2:
         return "ISO-DEP R(ACK)"
     if cmd & 0xE6 == 0xB2:

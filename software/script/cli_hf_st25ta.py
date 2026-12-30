@@ -4,6 +4,7 @@ import argparse
 
 from cli_core import (
     ArgumentParserNoExit,
+    C0,
     CG,
     CR,
     CY,
@@ -33,13 +34,13 @@ def _access_str(value: int, table: dict) -> str:
     for name, v in table.items():
         if v == value:
             return name
-    return f"unknown (0x{value:02X})"
+    return f"unknown ( 0x{value:02X} )"
 
 
 def _parse_pwd(text: str) -> bytes:
     pwd = bytes.fromhex(text.strip())
     if len(pwd) != 16:
-        raise Exception("Password must be 16 bytes (32 hex chars)")
+        raise Exception("Password must be 16 bytes ( 32 hex chars )")
     return pwd
 
 
@@ -116,9 +117,9 @@ class HFSt25taELoad(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequire
         self.add_hf14a_anticoll_args(parser)
         src = parser.add_mutually_exclusive_group()
         src.add_argument("-d", "--data", type=str, default=None, metavar="<hex>",
-                         help="NDEF message (hex)")
+                         help="NDEF message ( hex )")
         src.add_argument("-f", "--file", type=str, default=None, metavar="<file>",
-                         help="NDEF message (binary file)")
+                         help="NDEF message ( binary file )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -154,7 +155,7 @@ class HFSt25taELoad(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequire
             if msg:
                 self.cmd.st25ta_write_ndef(2, msg)
             self.cmd.st25ta_write_ndef(0, len(msg).to_bytes(2, "big"))
-            print(color_string((CG, f"NDEF message loaded ({len(msg)} bytes)")))
+            print(color_string((CG, f"NDEF message loaded {C0}( {CG}{len(msg)} bytes{C0} ){CG}")))
 
         self.cmd.slot_data_config_save()
 
@@ -166,7 +167,7 @@ class HFSt25taEConfig(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
         parser.description = "Configure ST25TA emulator size, access rights and passwords"
         self.add_slot_args(parser)
         parser.add_argument("--size", type=int, default=None, metavar="<bytes>",
-                            help="NDEF file size incl. 2-byte length (2-7680)")
+                            help="NDEF file size incl. 2-byte length ( 2-7680 )")
         parser.add_argument("--read-access", choices=list(READ_ACCESS), default=None)
         parser.add_argument("--write-access", choices=list(WRITE_ACCESS), default=None)
         parser.add_argument("--read-pwd", type=str, default=None, metavar="<hex16>")

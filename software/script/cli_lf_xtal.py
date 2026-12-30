@@ -115,20 +115,20 @@ class HWLfXtalMeasure(DeviceRequiredUnit):
         p = ArgumentParserNoExit()
         p.description = (
             "Measure this device's crystal offset in ppm against this computer's "
-            "clock. Longer runs are more accurate: ~5 min is rough (+/-2 ppm or so), "
-            "30 min (the default) is tight enough to be useful. By default the "
+            "clock. Longer runs are more accurate: ~5 min is rough ( +/-2 ppm or so ), "
+            "30 min ( the default ) is tight enough to be useful. By default the "
             "host clock's own drift is checked against NTP at the start and end "
-            "of the run and corrected for; pass --no-ntp to skip that (e.g. no "
-            "network) and get the raw, host-relative figure instead."
+            "of the run and corrected for; pass --no-ntp to skip that ( e.g. no "
+            "network ) and get the raw, host-relative figure instead."
         )
         p.add_argument("--minutes", type=int, default=30, choices=[5, 15, 30, 60],
-                       help="measurement duration (default 30)")
+                       help="measurement duration ( default 30 )")
         p.add_argument("--interval", type=float, default=5.0,
-                       help=f"seconds between samples, max {MAX_POLL_INTERVAL_S} (default 5)")
+                       help=f"seconds between samples, max {MAX_POLL_INTERVAL_S} ( default 5 )")
         p.add_argument("--no-ntp", action="store_true",
                        help="skip the NTP host-clock check, report the raw host-relative ppm")
         p.add_argument("--ntp-server", default=NTP_SERVER_DEFAULT,
-                       help=f"NTP server for the host-clock check (default {NTP_SERVER_DEFAULT})")
+                       help=f"NTP server for the host-clock check ( default {NTP_SERVER_DEFAULT} )")
         return p
 
     def on_exec(self, args: argparse.Namespace):
@@ -137,10 +137,10 @@ class HWLfXtalMeasure(DeviceRequiredUnit):
 
         busy = self.cmd.lf_xtal_start()
         if busy:
-            print(f' {CR}TIMER1 is busy (an hf 14a sniff --tap capture is probably running) -- try again after it finishes.{C0}')
+            print(f' {CR}TIMER1 is busy {C0}( {CR}an hf 14a sniff --tap capture is probably running{C0} ){CR} -- try again after it finishes.{C0}')
             return
 
-        print(f' {CY}Measuring for {args.minutes} min (every {interval:.1f}s). Keep the device away from LF/HF readers.{C0}')
+        print(f' {CY}Measuring for {args.minutes} min {C0}( {CY}every {interval:.1f}s{C0} ){CY}. Keep the device away from LF/HF readers.{C0}')
 
         not_running, raw0, lapsed0, _running = self.cmd.lf_xtal_read()
         if not_running:
@@ -155,7 +155,7 @@ class HWLfXtalMeasure(DeviceRequiredUnit):
                 ntp_offset_start = _ntp_offset(args.ntp_server)
                 ntp_t0 = time.monotonic()
             except OSError as e:
-                print(f' {CR}NTP check against {args.ntp_server} failed ({e}) -- continuing with the raw, uncorrected figure.{C0}')
+                print(f' {CR}NTP check against {args.ntp_server} failed {C0}( {CR}{e}{C0} ){CR} -- continuing with the raw, uncorrected figure.{C0}')
                 ntp_ok = False
 
         t0 = time.monotonic()
@@ -198,7 +198,7 @@ class HWLfXtalMeasure(DeviceRequiredUnit):
 
         slope = _linreg_slope(xs, ys)
         if not slope:
-            print(f' {CR}Could not compute a slope (no elapsed-time spread in the samples).{C0}')
+            print(f' {CR}Could not compute a slope {C0}( {CR}no elapsed-time spread in the samples{C0} ){CR}.{C0}')
             return
 
         raw_ppm = (slope / NOMINAL_HZ - 1.0) * 1e6
@@ -216,31 +216,31 @@ class HWLfXtalMeasure(DeviceRequiredUnit):
                     # "positive = fast" convention used everywhere else here.
                     host_ppm = (ntp_offset_start - ntp_offset_end) / host_elapsed * 1e6
             except OSError as e:
-                print(f' {CR}NTP re-check against {args.ntp_server} failed ({e}) -- reporting the raw, uncorrected figure.{C0}')
+                print(f' {CR}NTP re-check against {args.ntp_server} failed {C0}( {CR}{e}{C0} ){CR} -- reporting the raw, uncorrected figure.{C0}')
 
         ppm = raw_ppm + host_ppm if host_ppm is not None else raw_ppm
         sign = '+' if ppm >= 0 else ''
         lines = [
             f"{'Samples':<14} {len(xs)}",
             f"{'Duration':<14} {xs[-1]:.0f} s",
-            f"{'Measured':<14} {slope:,.1f} Hz (nominal {NOMINAL_HZ:,} Hz)",
+            f"{'Measured':<14} {slope:,.1f} Hz ( nominal {NOMINAL_HZ:,} Hz )",
         ]
         if host_ppm is not None:
-            lines.append(f"{'Host drift':<14} {host_ppm:+.2f} ppm (vs {args.ntp_server})")
-            lines.append(f"{'Raw offset':<14} {raw_ppm:+.2f} ppm (uncorrected, vs host clock)")
-            lines.append(f"{'Offset':<14} {CY}{sign}{ppm:.2f} ppm{C0}  ({'runs fast' if ppm >= 0 else 'runs slow'}, NTP-corrected)")
+            lines.append(f"{'Host drift':<14} {host_ppm:+.2f} ppm ( vs {args.ntp_server} )")
+            lines.append(f"{'Raw offset':<14} {raw_ppm:+.2f} ppm ( uncorrected, vs host clock )")
+            lines.append(f"{'Offset':<14} {CY}{sign}{ppm:.2f} ppm{C0}  ( {'runs fast' if ppm >= 0 else 'runs slow'}, NTP-corrected )")
         else:
-            lines.append(f"{'Offset':<14} {CY}{sign}{ppm:.2f} ppm{C0}  ({'runs fast' if ppm >= 0 else 'runs slow'}, uncorrected -- no NTP)")
+            lines.append(f"{'Offset':<14} {CY}{sign}{ppm:.2f} ppm{C0}  ( {'runs fast' if ppm >= 0 else 'runs slow'}, uncorrected -- no NTP )")
         for line in _box('Crystal Measurement', lines, color=CG, min_width=38):
             print(line)
         print('')
         print(" To cancel out this device's own crystal error (make its LF emulation")
         print(" timing match nominal), set a trim of about "
-              f"{ppm * 10:+.0f} (tenths of a ppm):")
+              f"{ppm * 10:+.0f} ( tenths of a ppm ):")
         print(f"   lf xtal trim --set {ppm * 10:.0f}")
         print(" To instead match a specific reader with its own known offset, use")
-        print(" (this device's own ppm - that reader's own ppm) instead, same sign")
-        print(" convention as above (positive = runs fast).")
+        print(" ( this device's own ppm - that reader's own ppm ) instead, same sign")
+        print(" convention as above ( positive = runs fast ).")
 
 
 @lf_xtal.command("trim")
@@ -250,12 +250,12 @@ class HWLfXtalTrim(DeviceRequiredUnit):
         p.description = (
             "Show, set, or clear the stored LF tag-emulation timing trim. Applied "
             "to every LF emulation protocol's PWM step duration: output duration is "
-            "scaled by (1 + trim/1e7). Positive lengthens (slows), negative shortens "
-            "(speeds). 0 = no correction."
+            "scaled by ( 1 + trim/1e7 ). Positive lengthens ( slows ), negative shortens "
+            "( speeds ). 0 = no correction."
         )
         g = p.add_mutually_exclusive_group()
         g.add_argument("--set", type=int, metavar="TENTHS_PPM",
-                       help="set the trim, in tenths of a ppm (e.g. 15 = +1.5 ppm)")
+                       help="set the trim, in tenths of a ppm ( e.g. 15 = +1.5 ppm )")
         g.add_argument("--clear", action="store_true", help="reset the trim to 0")
         return p
 
@@ -263,12 +263,12 @@ class HWLfXtalTrim(DeviceRequiredUnit):
         if args.clear:
             self.cmd.set_lf_xtal_trim(0)
             print(f' {CG}Trim cleared.{C0}')
-            print(f' {CY}Do not forget to store your settings in flash! (hw settings store){C0}')
+            print(f' {CY}Do not forget to store your settings in flash! {C0}( {CY}hw settings store{C0} )')
             return
         if args.set is not None:
             self.cmd.set_lf_xtal_trim(args.set)
-            print(f' {CG}Trim set to {args.set} tenths of a ppm ({args.set / 10:+.1f} ppm).{C0}')
-            print(f' {CY}Do not forget to store your settings in flash! (hw settings store){C0}')
+            print(f' {CG}Trim set to {args.set} tenths of a ppm {C0}( {CG}{args.set / 10:+.1f} ppm{C0} ){CG}.{C0}')
+            print(f' {CY}Do not forget to store your settings in flash! {C0}( {CY}hw settings store{C0} )')
             return
         current = self.cmd.get_lf_xtal_trim()
-        print(f' Current LF emulation timing trim: {current} tenths of a ppm ({current / 10:+.1f} ppm)')
+        print(f' Current LF emulation timing trim: {current} tenths of a ppm ( {current / 10:+.1f} ppm )')

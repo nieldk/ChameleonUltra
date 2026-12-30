@@ -29,7 +29,7 @@ def _stop_pressed() -> bool:
 
 from cli_core import ArgumentParserNoExit, CG, CR, C0, DeviceRequiredUnit, _box, hw
 
-hw_log = hw.subgroup("log", "Persistent debug log (kept in flash)")
+hw_log = hw.subgroup("log", "Persistent debug log ( kept in flash )")
 
 LEVELS = ["off", "error", "warning", "info", "debug"]
 CHUNK = 480
@@ -50,10 +50,10 @@ class HWLogStatus(DeviceRequiredUnit):
         st = _status(self.cmd)
         lw = 8   # longest label: "Dropped"
         lines = [
-            f"{'Level':<{lw}} {st['level']} ({LEVELS[st['level']]})",
-            f"{'Stored':<{lw}} {st['stored']:,} bytes in flash ({st['pages']} pages)",
+            f"{'Level':<{lw}} {st['level']} ( {LEVELS[st['level']]} )",
+            f"{'Stored':<{lw}} {st['stored']:,} bytes in flash ( {st['pages']} pages )",
             f"{'Pending':<{lw}} {st['pending']:,} bytes in RAM, not yet in flash",
-            f"{'Dropped':<{lw}} {st['dropped']:,} bytes (RAM buffer was full)",
+            f"{'Dropped':<{lw}} {st['dropped']:,} bytes ( RAM buffer was full )",
             f"{'Boots':<{lw}} {st['boots']}",
         ]
         color = CG
@@ -62,8 +62,8 @@ class HWLogStatus(DeviceRequiredUnit):
             lines.append(f"{CR}Flash writes FAILED, logging to RAM only until reboot{C0}")
             err = st.get('err', 0)
             if err:
-                lines.append(f"{'Error':<{lw}} stage {err >> 24} (1 call, 2 event, 3 init), op "
-                              f"{(err >> 16) & 0xFF} (1 erase, 2 hdr, 3 data, 4 clear), "
+                lines.append(f"{'Error':<{lw}} stage {err >> 24} ( 1 call, 2 event, 3 init ), op "
+                              f"{(err >> 16) & 0xFF} ( 1 erase, 2 hdr, 3 data, 4 clear ), "
                               f"code 0x{err & 0xFFFF:04X}")
         for line in _box("Debug Log", lines, color=color, min_width=46):
             print(line)
@@ -73,9 +73,9 @@ class HWLogStatus(DeviceRequiredUnit):
 class HWLogLevel(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Get or set the debug log level (persisted)"
+        parser.description = "Get or set the debug log level ( persisted )"
         parser.add_argument("level", nargs="?", choices=LEVELS + ["0", "1", "2", "3", "4"],
-                            help="off, error, warning, info or debug (0-4); omit to show")
+                            help="off, error, warning, info or debug ( 0-4 ); omit to show")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -84,7 +84,7 @@ class HWLogLevel(DeviceRequiredUnit):
         else:
             level = LEVELS.index(args.level) if args.level in LEVELS else int(args.level)
             self.cmd.log_set_level(level)
-        print(f" - Log level: {level} ({LEVELS[level]})")
+        print(f" - Log level: {level} ( {LEVELS[level]} )")
 
 
 @hw_log.command("dump")
@@ -118,18 +118,18 @@ class HWLogDump(DeviceRequiredUnit):
         if out:
             print(f" - Wrote {offset:,} bytes to {args.output}")
         elif offset == 0:
-            print(" - Log is empty (is the level above 0?)")
+            print(" - Log is empty ( is the level above 0? )")
 
 
 @hw_log.command("stream")
 class HWLogStream(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = ("Live-tail the debug log over the current link (RTT-like, no J-Link). "
+        parser.description = ("Live-tail the debug log over the current link ( RTT-like, no J-Link ). "
                               "Each poll flushes the device's RAM tail to flash, then prints new "
                               "entries until Ctrl-C.")
         parser.add_argument("-i", "--interval", type=float, default=0.3,
-                            help="poll interval in seconds (default 0.3)")
+                            help="poll interval in seconds ( default 0.3 )")
         parser.add_argument("--from-start", action="store_true",
                             help="print the existing log first, then follow")
         return parser
@@ -140,7 +140,7 @@ class HWLogStream(DeviceRequiredUnit):
             print(" - Note: log level is off; enable it with 'hw log level info'")
         offset = 0 if args.from_start else st['stored']
         how = "press Enter to stop" if sys.stdin.isatty() else "Ctrl-C to stop"
-        print(f" - Streaming from offset {offset:,} ({how})")
+        print(f" - Streaming from offset {offset:,} ( {how} )")
         try:
             while True:
                 total = _status(self.cmd)['stored']   # flushes RAM -> flash

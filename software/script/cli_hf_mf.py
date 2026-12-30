@@ -114,7 +114,7 @@ class HFMFNested(ReaderRequiredUnit):
         )
         srctype_group = parser.add_mutually_exclusive_group()
         srctype_group.add_argument(
-            "-a", "-A", action="store_true", help="Known key is A key (default)"
+            "-a", "-A", action="store_true", help="Known key is A key ( default )"
         )
         srctype_group.add_argument(
             "-b", "-B", action="store_true", help="Known key is B key"
@@ -133,7 +133,7 @@ class HFMFNested(ReaderRequiredUnit):
         )
         dsttype_group = parser.add_mutually_exclusive_group()
         dsttype_group.add_argument(
-            "--ta", "--tA", action="store_true", help="Target A key (default)"
+            "--ta", "--tA", action="store_true", help="Target A key ( default )"
         )
         dsttype_group.add_argument(
             "--tb", "--tB", action="store_true", help="Target B key"
@@ -356,7 +356,7 @@ class HFMFHardNested(ReaderRequiredUnit):
         )
         srctype_group = parser.add_mutually_exclusive_group()
         srctype_group.add_argument(
-            "-a", "-A", action="store_true", help="Known key is A key (default)"
+            "-a", "-A", action="store_true", help="Known key is A key ( default )"
         )
         srctype_group.add_argument(
             "-b", "-B", action="store_true", help="Known key is B key"
@@ -374,7 +374,7 @@ class HFMFHardNested(ReaderRequiredUnit):
         )
         dsttype_group = parser.add_mutually_exclusive_group()
         dsttype_group.add_argument(
-            "--ta", "--tA", action="store_true", help="Target A key (default)"
+            "--ta", "--tA", action="store_true", help="Target A key ( default )"
         )
         dsttype_group.add_argument(
             "--tb", "--tB", action="store_true", help="Target B key"
@@ -382,19 +382,19 @@ class HFMFHardNested(ReaderRequiredUnit):
         parser.add_argument(
             "--slow",
             action="store_true",
-            help="Use slower acquisition mode (more nonces)",
+            help="Use slower acquisition mode ( more nonces )",
         )
         parser.add_argument(
             "--keep-nonce-file",
             action="store_true",
-            help="Keep the generated nonce file (nonces.bin)",
+            help="Keep the generated nonce file ( nonces.bin )",
         )
         parser.add_argument(
             "--max-runs",
             type=int,
             default=200,
             metavar="<dec>",
-            help="Maximum acquisition runs per attempt before giving up (default: 200)",
+            help="Maximum acquisition runs per attempt before giving up ( default: 200 )",
         )
         # Add max acquisition attempts
         parser.add_argument(
@@ -402,7 +402,7 @@ class HFMFHardNested(ReaderRequiredUnit):
             type=int,
             default=3,
             metavar="<dec>",
-            help="Maximum acquisition attempts if MSB sum is invalid (default: 3)",
+            help="Maximum acquisition attempts if MSB sum is invalid ( default: 3 )",
         )
         _add_keysave_args(parser)
         return parser
@@ -513,7 +513,7 @@ class HFMFHardNested(ReaderRequiredUnit):
                     color_string(
                         (
                             CR,
-                            f"   Error: Unexpected UID length ({uid_len} bytes). Cannot create nonce file header.",
+                            f"   Error: Unexpected UID length ( {uid_len} bytes ). Cannot create nonce file header.",
                         )
                     )
                 )
@@ -528,7 +528,7 @@ class HFMFHardNested(ReaderRequiredUnit):
 
             # 2. Acquire nonces dynamically based on MSB criteria (Inner loop for runs)
             print(
-                f" {CG}[+]{C0}  Acquiring nonces (slow mode: {slow_mode}, max runs: {max_runs}). This may take a while..."
+                f" {CG}[+]{C0}  Acquiring nonces ( slow mode: {slow_mode}, max runs: {max_runs} ). This may take a while..."
             )
             while run_count < max_runs:
                 run_count += 1
@@ -583,7 +583,7 @@ class HFMFHardNested(ReaderRequiredUnit):
                     # --- Process acquired nonces for MSB tracking ---
                     num_pairs_this_run = len(raw_nonces_bytes_this_run) // 9
                     print(
-                        f" {CG}[+]{C0}  Run {run_count}: acquired {num_pairs_this_run * 2} nonces ({len(raw_nonces_bytes_this_run)} bytes raw). Processing MSBs..."
+                        f" {CG}[+]{C0}  Run {run_count}: acquired {num_pairs_this_run * 2} nonces ( {len(raw_nonces_bytes_this_run)} bytes raw ). Processing MSBs..."
                     )
 
                     new_msbs_found_this_run = 0
@@ -645,7 +645,7 @@ class HFMFHardNested(ReaderRequiredUnit):
                                 color_string(
                                     (
                                         CR,
-                                        f"   Parity sum {msb_parity_sum} is INVALID (Expected one of {hardnested_utils.hardnested_sums}).",
+                                        f"   Parity sum {msb_parity_sum} is INVALID ( Expected one of {hardnested_utils.hardnested_sums} ).",
                                     )
                                 )
                             )
@@ -745,7 +745,7 @@ class HFMFHardNested(ReaderRequiredUnit):
                         color_string(
                             (
                                 CR,
-                                f"   Maximum attempts ({max_attempts}) reached with invalid sum. Attack failed.",
+                                f"   Maximum attempts ( {max_attempts} ) reached with invalid sum. Attack failed.",
                             )
                         )
                     )
@@ -755,7 +755,7 @@ class HFMFHardNested(ReaderRequiredUnit):
                     color_string(
                         (
                             CY,
-                            f"   Warning: Reached max runs ({max_runs}) for attempt {attempt + 1}. Found {unique_msb_count}/256 unique MSBs.",
+                            f"   Warning: Reached max runs ( {max_runs} ) for attempt {attempt + 1}. Found {unique_msb_count}/256 unique MSBs.",
                         )
                     )
                 )
@@ -768,7 +768,7 @@ class HFMFHardNested(ReaderRequiredUnit):
                         color_string(
                             (
                                 CR,
-                                f"   Maximum attempts ({max_attempts}) reached without meeting criteria. Attack failed.",
+                                f"   Maximum attempts ( {max_attempts} ) reached without meeting criteria. Attack failed.",
                             )
                         )
                     )
@@ -805,7 +805,7 @@ class HFMFHardNested(ReaderRequiredUnit):
             len(total_raw_nonces_bytes) // 9
         )  # Use data from the successful attempt
         print(
-            f"\n   Proceeding with attack using {total_nonce_pairs * 2} nonces ({len(total_raw_nonces_bytes)} bytes raw)."
+            f"\n   Proceeding with attack using {total_nonce_pairs * 2} nonces ( {len(total_raw_nonces_bytes)} bytes raw )."
         )
         print(f"   Total nonce file size will be {len(nonces_buffer)} bytes.")
 
@@ -850,7 +850,7 @@ class HFMFHardNested(ReaderRequiredUnit):
             # 4. Prepare and run the external hardnested tool, redirecting output
             print(
                 color_string(
-                    (CC, "--- Running Hardnested Tool (Output redirected) ---")
+                    (CC, f"--- Running Hardnested Tool {C0}( {CC}Output redirected{C0} ){CC} ---")
                 )
             )
 
@@ -1019,7 +1019,7 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
         parser.add_argument(
             "--key",
             "-k",
-            help="Backdoor key (as hex[12] format), currently known: A396EFA4E24F (default), A31667A8CEC1, 518B3354E760. See https://eprint.iacr.org/2024/1275",
+            help="Backdoor key ( as hex[12] format ), currently known: A396EFA4E24F ( default ), A31667A8CEC1, 518B3354E760. See https://eprint.iacr.org/2024/1275",
             metavar="<hex>",
             type=str,
         )
@@ -1124,7 +1124,7 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
                     k = data.hex().zfill(12)
                     key_map[slot][sector] = k
                     found_keys.add(k)
-                    print(f"Found {slot} key", k, "(reused)")
+                    print(f"Found {slot} key", k, "( reused )")
                     return
 
         def brute(sector, keytype, slot, keys_bytes):
@@ -1170,7 +1170,7 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
                 # nonce dict directly, and that key is both A and B.
                 same_key = a_key_dic == b_key_dic
                 if same_key:
-                    print(f"Sector {sector}: A and B share a nonce (same key), using single-nonce dictionary")
+                    print(f"Sector {sector}: A and B share a nonce ( same key ), using single-nonce dictionary")
                     b_candidates = b_key_dic
                 else:
                     try:
@@ -1262,7 +1262,7 @@ class HFMFAutopwn(ReaderRequiredUnit):
             type=str,
             required=False,
             metavar="<hex>",
-            help="Known key (12 hex)",
+            help="Known key ( 12 hex )",
         )
         # Proxmark3-compatible: -f is the DICTIONARY (was output before; matches
         # `hf mf autopwn -f <dict>` muscle memory). --dict/--dic are aliases.
@@ -1275,7 +1275,7 @@ class HFMFAutopwn(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<fn>",
-            help="Filename of key dictionary to try first (PM3 -f).",
+            help="Filename of key dictionary to try first ( PM3 -f ).",
         )
         # Proxmark3-compatible: -o is a SUFFIX; outputs auto-name as
         # hf-mf-<uid>-dump[-suffix].json and hf-mf-<uid>-key[-suffix].(dic|bin).
@@ -1302,12 +1302,12 @@ class HFMFAutopwn(ReaderRequiredUnit):
             type=int,
             choices=range(1, 9),
             default=None,
-            help="Also load the recovered card into this emulation slot (1-8).",
+            help="Also load the recovered card into this emulation slot ( 1-8 ).",
         )
         parser.add_argument(
             "--slow",
             action="store_true",
-            help="Slower acquisition for non-standard cards (PM3 -s/--slow).",
+            help="Slower acquisition for non-standard cards ( PM3 -s/--slow ).",
         )
         parser.add_argument(
             "--keyfile",
@@ -1487,7 +1487,7 @@ class HFMFAutopwn(ReaderRequiredUnit):
             return current_keys_found
         uid_int = int(uid_hex, 16)
         print(f" {CG}[+]{C0}  Nested dictionary check on {len(missing)} open slot(s).. "
-              f"(press Enter or Ctrl-C to skip)")
+              f"( press Enter or Ctrl-C to skip )")
         resolved = no_acquire = empty_shortlist = no_confirm = free_ride = 0
         try:
             for slot_num, slot_type in missing.items():
@@ -1528,8 +1528,8 @@ class HFMFAutopwn(ReaderRequiredUnit):
         except KeyboardInterrupt:
             print(f"\n {CY}[!]{C0}  Nested dictionary check stopped by user")
         print(f" {CG}[+]{C0}  Nested dictionary check: resolved {resolved}/{len(missing)} "
-              f"(+{free_ride} free via key-B trailer read, no nested-auth: {no_acquire}, "
-              f"no dict key fit: {empty_shortlist}, fit but didn't confirm: {no_confirm})")
+              f"( +{free_ride} free via key-B trailer read, no nested-auth: {no_acquire}, "
+              f"no dict key fit: {empty_shortlist}, fit but didn't confirm: {no_confirm} )")
         return current_keys_found
 
     def run_senested(self, current_keys_found, max_sectors_num):
@@ -1540,10 +1540,10 @@ class HFMFAutopwn(ReaderRequiredUnit):
         except Exception:
             is_static = False
         if not is_static:
-            print(f" {CY}[!]{C0}  Static nested needs a static-nonce backdoor card (e.g. FM11RF08S); this card isn't one, skipping")
+            print(f" {CY}[!]{C0}  Static nested needs a static-nonce backdoor card ( e.g. FM11RF08S ); this card isn't one, skipping")
             return current_keys_found
         print(
-            f" {CY}[+]{C0}  This card could be cracked using static nested attack (May take a few minutes)"
+            f" {CY}[+]{C0}  This card could be cracked using static nested attack ( May take a few minutes )"
         )
         if input(f" {C0}[+]{C0}  Would you like to proceed? [y/n]: ").lower() != "y":
             return current_keys_found
@@ -1556,7 +1556,7 @@ class HFMFAutopwn(ReaderRequiredUnit):
         ):
             while True:
                 backdoor_key = input(
-                    f" {C0}[+]{C0}  Backdoor key (known: A396EFA4E24F, A31667A8CEC1, 518B3354E760): "
+                    f" {C0}[+]{C0}  Backdoor key ( known: A396EFA4E24F, A31667A8CEC1, 518B3354E760 ): "
                 ).upper()
                 if re.fullmatch(r"[A-F0-9]{12}", backdoor_key):
                     print(f" {CG}[+]{C0}  Valid key")
@@ -1637,7 +1637,7 @@ class HFMFAutopwn(ReaderRequiredUnit):
                     seeded[sec * 2] = a
                 if b != blank:
                     seeded[sec * 2 + 1] = b
-            print(f" {CG}[+]{C0}  Seeded {len(seeded)} keys from {path} (resume)")
+            print(f" {CG}[+]{C0}  Seeded {len(seeded)} keys from {path} ( resume )")
         elif hexlines:
             self._extra_dict = (getattr(self, "_extra_dict", None) or []) + hexlines
             print(f" {CG}[+]{C0}  Seeded {len(hexlines)} dictionary keys from {path}")
@@ -1686,7 +1686,7 @@ class HFMFAutopwn(ReaderRequiredUnit):
             )
         if extra and len(current_keys_found) < max_sectors_num * 2:
             print(f" {CG}[+]{C0}  Trying {len(extra)} dictionary keys across unknown sectors.. "
-                  f"(press Enter or Ctrl-C to skip)")
+                  f"( press Enter or Ctrl-C to skip )")
             nonexistent = set(range(max_sectors_num * 2, 80))
             try:
                 for dk in tqdm_if_exists(extra):
@@ -1897,11 +1897,11 @@ class HFMFAutopwn(ReaderRequiredUnit):
             obj = chameleon_pm3.mfc_blocks_to_json(uid, atqa, sak, blocks)
             with open(path, "w") as fh:
                 fh.write(json.dumps(obj, indent=4))
-            print(f" {CG}[+]{C0}  Card dumped to {path} (Proxmark3 'mfc v2')")
+            print(f" {CG}[+]{C0}  Card dumped to {path} ( Proxmark3 'mfc v2' )")
         else:
             with open(path, "wb") as fh:
                 fh.write(raw)
-            print(f" {CG}[+]{C0}  Card dumped to {path} (raw .bin)")
+            print(f" {CG}[+]{C0}  Card dumped to {path} ( raw .bin )")
 
     def load_into_slot(self, raw, slot):
         """Push the recovered dump straight into an MF1 emulation slot (like eload)."""
@@ -1928,7 +1928,7 @@ class HFMFAutopwn(ReaderRequiredUnit):
             self.cmd.slot_data_config_save()
             print(
                 f" {CG}[+]{C0}  Loaded recovered card into slot {slot} "
-                f"({block_count} blocks) — ready to emulate"
+                f"( {block_count} blocks ) — ready to emulate"
             )
         except Exception as e:
             print(f" {CR}[!]{C0}  Slot load failed: {e}")
@@ -2007,7 +2007,7 @@ class HFMFSim(DeviceRequiredUnit):
             "--file",
             type=str,
             required=True,
-            help="Dump file: .json (PM3 mfc v2), .bin, or .eml",
+            help="Dump file: .json ( PM3 mfc v2 ), .bin, or .eml",
         )
         parser.add_argument(
             "-s",
@@ -2015,7 +2015,7 @@ class HFMFSim(DeviceRequiredUnit):
             type=int,
             choices=range(1, 9),
             default=None,
-            help="Target slot 1-8 (default: active slot)",
+            help="Target slot 1-8 ( default: active slot )",
         )
         parser.add_argument(
             "-t",
@@ -2093,7 +2093,7 @@ class HFMFFCHK(ReaderRequiredUnit):
         )
         mifare_type_group.add_argument(
             "--1k",
-            help="MIFARE Classic 1k / S50 (default)",
+            help="MIFARE Classic 1k / S50 ( default )",
             action="store_const",
             dest="maxSectors",
             const=16,
@@ -2115,7 +2115,7 @@ class HFMFFCHK(ReaderRequiredUnit):
 
         parser.add_argument(
             dest="keys",
-            help="Key (as hex[12] format)",
+            help="Key ( as hex[12] format )",
             metavar="<hex>",
             type=str,
             nargs="*",
@@ -2147,7 +2147,7 @@ class HFMFFCHK(ReaderRequiredUnit):
         parser.add_argument(
             "-m",
             "--mask",
-            help="Which sectorKey to be skip, 1 bit per sectorKey. `0b1` represent to skip to check. (in hex[20] format)",
+            help="Which sectorKey to be skip, 1 bit per sectorKey. `0b1` represent to skip to check. ( in hex[20] format )",
             type=str,
             default="00000000000000000000",
             metavar="<hex>",
@@ -2163,7 +2163,7 @@ class HFMFFCHK(ReaderRequiredUnit):
             # print("mask = {}".format(mask.hex(sep=' ', bytes_per_sep=1)))
             chunkKeys = keys[i : i + chunkSize]
             print(
-                f' - progress of checking keys... {color_string((CY, i))} / {len(keys)} ({color_string((CY, f"{100 * i / len(keys):.1f}"))} %)'
+                f' - progress of checking keys... {color_string((CY, i))} / {len(keys)} ( {color_string((CY, f"{100 * i / len(keys):.1f}"))}% )'
             )
             resp = self.cmd.mf1_check_keys_of_sectors(mask, chunkKeys)
             # print(resp)
@@ -2239,7 +2239,7 @@ class HFMFFCHK(ReaderRequiredUnit):
                 args.export_key.write(sectorKeys.get(2 * sectorNo, unknownkey))
                 args.export_key.write(sectorKeys.get(2 * sectorNo + 1, unknownkey))
             print(
-                f" - result exported to: {color_string((CG, args.export_key.name))} (as .key format)"
+                f" - result exported to: {color_string((CG, args.export_key.name))} ( as .key format )"
             )
 
         if args.export_dic is not None:
@@ -2247,7 +2247,7 @@ class HFMFFCHK(ReaderRequiredUnit):
             for key in uniq_result:
                 args.export_dic.write(key.hex().upper() + "\n")
             print(
-                f" - result exported to: {color_string((CG, args.export_dic.name))} (as .dic format)"
+                f" - result exported to: {color_string((CG, args.export_dic.name))} ( as .dic format )"
             )
 
         # print sectorKeys
@@ -2333,7 +2333,7 @@ def _view_keys(data, sectors):
         keys = []
     if len(keys) != sectors or any([len(k) for k in pair] != [6, 6] for pair in keys):
         raise ArgsParserError(
-            f"Invalid key file. Expected {sectors * 12} bytes (.key) "
+            f"Invalid key file. Expected {sectors * 12} bytes ( .key ) "
             f"or {sectors} 'keyA:keyB' lines"
         )
     return keys
@@ -2354,7 +2354,7 @@ class HFMFView(MF1AuthArgsUnit):
         )
         mifare_type_group.add_argument(
             "--1k",
-            help="MIFARE Classic 1k / S50 (default)",
+            help="MIFARE Classic 1k / S50 ( default )",
             action="store_const",
             dest="maxSectors",
             const=16,
@@ -2385,7 +2385,7 @@ class HFMFView(MF1AuthArgsUnit):
             "--key-file",
             required=False,
             type=argparse.FileType("rb"),
-            help="Keys of the tag: .key file (fchk --export-key, autopwn) or 'keyA:keyB' lines",
+            help="Keys of the tag: .key file ( fchk --export-key, autopwn ) or 'keyA:keyB' lines",
         )
         parser.set_defaults(maxSectors=16)
         return parser
@@ -2417,7 +2417,7 @@ class HFMFView(MF1AuthArgsUnit):
                     data.extend(resp)
         else:
             raise ArgsParserError(
-                "Missing args. Specify --dump-file (-d) or --key-file (-k)"
+                "Missing args. Specify --dump-file ( -d ) or --key-file ( -k )"
             )
         print_mem_dump(data, 16)
 
@@ -2429,18 +2429,18 @@ class HFMFDump(ReaderRequiredUnit):
     # does. Auto-names from the UID when -f is omitted, like pm3's dump.
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Mifare Classic dump tag (pm3-style: .bin + .json)"
+        parser.description = "Mifare Classic dump tag ( pm3-style: .bin + .json )"
         size_group = parser.add_mutually_exclusive_group()
         size_group.add_argument("--mini", action="store_const", dest="maxSectors", const=5,
                                  help="MIFARE Classic Mini / S20")
         size_group.add_argument("--1k", action="store_const", dest="maxSectors", const=16,
-                                 help="MIFARE Classic 1k / S50 (default)")
+                                 help="MIFARE Classic 1k / S50 ( default )")
         size_group.add_argument("--2k", action="store_const", dest="maxSectors", const=32,
                                  help="MIFARE Classic/Plus 2k")
         size_group.add_argument("--4k", action="store_const", dest="maxSectors", const=40,
                                  help="MIFARE Classic 4k / S70")
         parser.add_argument("-f", "--file", type=str, default=None, metavar="<fn>",
-                             help="Dump filename base, or .bin/.json (default: hf-mf-<uid>-dump)")
+                             help="Dump filename base, or .bin/.json ( default: hf-mf-<uid>-dump )")
         parser.add_argument("-k", "--keys", type=argparse.FileType("r"), required=True,
                              metavar="<fn>", help="Key dictionary file, one 12-hex-digit key per line")
         parser.add_argument("--ns", action="store_true", help="No save to file")
@@ -2496,7 +2496,7 @@ class HFMFDump(ReaderRequiredUnit):
 
         raw = b"".join(blocks[i] for i in sorted(blocks))
         if args.ns:
-            print(f" - {len(blocks)} blocks read, not saved (--ns).")
+            print(f" - {len(blocks)} blocks read, not saved ( --ns ).")
             return
 
         resp = self.cmd.hf14a_scan()
@@ -2508,7 +2508,7 @@ class HFMFDump(ReaderRequiredUnit):
             fh.write(raw)
         with open(base + ".json", "w") as fh:
             json.dump(chameleon_pm3.mfc_blocks_to_json(uid, atqa, sak, blocks), fh, indent=4)
-        print(f" {CG}[+]{C0}  Card dumped to {base}.bin and {base}.json (Proxmark3 'mfc v2')")
+        print(f" {CG}[+]{C0}  Card dumped to {base}.bin and {base}.json ( Proxmark3 'mfc v2' )")
 
 
 def _gen3_raw(cmd, apdu: bytes):
@@ -2579,9 +2579,9 @@ def _gen4_verify_write(label, readback, expected):
     # in the ack byte. readback=None means the verify read itself failed,
     # which is reported separately from a genuine data mismatch.
     if readback is None:
-        print(f"   (could not verify: {label} read-back failed)")
+        print(f"   ( could not verify: {label} read-back failed )")
     elif readback != expected:
-        print(f"   (!) ack said success but read-back doesn't match - "
+        print(f"   ( ! ) ack said success but read-back doesn't match - "
               f"{label} may not have actually been written")
 
 
@@ -2744,7 +2744,7 @@ def _gen1a_unlock(cmd, opt, tries=5):
                 pass
             opt["append_crc"] = 0
             time.sleep(0.02)
-    raise Exception(f"gen1a unlock failed after {tries} tries (card present and centered on the antenna?)")
+    raise Exception(f"gen1a unlock failed after {tries} tries ( card present and centered on the antenna? )")
 
 
 def _gen1a_drop_field(cmd, opt):
@@ -2839,10 +2839,10 @@ def _gdm_unlock_altwake(cmd, opt):
     different command set."""
     r = _gen1a_raw(cmd, opt, [GDM_WUPC1], bitlen=7, timeout_ms=1000)
     if not r or r[0] != 0x0a:
-        raise Exception("gdm-alt unlock failed (not a GDM-alt magic card?)")
+        raise Exception("gdm-alt unlock failed ( not a GDM-alt magic card? )")
     r = _gen1a_raw(cmd, opt, [GDM_WUPC2], timeout_ms=1000)
     if not r or r[0] != 0x0a:
-        raise Exception("gdm-alt unlock failed (stage 2)")
+        raise Exception("gdm-alt unlock failed ( stage 2 )")
     opt["append_crc"] = 1
 
 
@@ -2862,7 +2862,7 @@ def _gdm_wakeup_once(cmd, style, key, auth_block):
     if style == 'wupa':
         resp = cmd.mf1_magic_auth(GDM_AUTH_KEY, auth_block, key, keep_field=True)
         if not resp.parsed:
-            raise Exception("WUPA magic auth failed (wrong key, or not a GDM card)")
+            raise Exception("WUPA magic auth failed ( wrong key, or not a GDM card )")
         # Field is already on, card already selected+authed by mf1_magic_auth;
         # a follow-up hf14a_raw must not reactivate the field or reselect.
         return {"activate_rf_field": 0, "wait_response": 1, "append_crc": 1,
@@ -2948,8 +2948,8 @@ def _gdm_resolve_wakeup(cmd, read_cmd, block, gen1a, gdm, wupa, key, prefer_auth
             return opt, data, style
         except Exception:
             _gen1a_drop_field(cmd, opt)
-    raise Exception("Could not find a working wakeup (tried gen1a/gdm-alt/WUPA default "
-                     "key); card may be sealed or use a non-default magic auth key")
+    raise Exception("Could not find a working wakeup ( tried gen1a/gdm-alt/WUPA default "
+                     "key ); card may be sealed or use a non-default magic auth key")
 
 
 def _gdm_print_cfg(data: bytes):
@@ -2965,7 +2965,7 @@ def _gdm_print_cfg(data: bytes):
     for line in _box("GDM Config", lines, color=CC, min_width=30):
         print(line)
     print(color_string((CY,
-        "Other config bits (shadow mode, CUID, signature sector, etc.) vary by "
+        f"Other config bits {C0}( {CY}shadow mode, CUID, signature sector, etc.{C0} ){CY} vary by "
         "vendor batch and are not decoded here -- use the raw hex above.")))
 
 
@@ -2973,20 +2973,20 @@ def _gdm_print_cfg(data: bytes):
 class HFMFGdmGetCfg(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = ("Get configuration data from a GDM ('USCUID') card. "
-                              "With no wakeup flag, auto-detects (tries WUPA magic "
-                              "auth, then gen1a, then gdm alt).")
-        parser.add_argument("--gen1a", action="store_true", help="force gen1a (40/43) magic wakeup")
-        parser.add_argument("--gdm", action="store_true", help="force gdm alt (20/23) magic wakeup")
+        parser.description = ("Get configuration data from a GDM ( 'USCUID' ) card. "
+                              "With no wakeup flag, auto-detects ( tries WUPA magic "
+                              "auth, then gen1a, then gdm alt ).")
+        parser.add_argument("--gen1a", action="store_true", help="force gen1a ( 40/43 ) magic wakeup")
+        parser.add_argument("--gdm", action="store_true", help="force gdm alt ( 20/23 ) magic wakeup")
         parser.add_argument("--wupa", action="store_true", help="force WUPA + magic auth wakeup")
         parser.add_argument("-k", "--key", type=str, default=None, metavar="<hex12>",
-                            help="6-byte magic auth key for --wupa (default 000000000000)")
+                            help="6-byte magic auth key for --wupa ( default 000000000000 )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         key = bytes.fromhex(args.key) if args.key else None
         if key is not None and len(key) != 6:
-            print(color_string((CR, "key must be 6 bytes (12 hex chars)")))
+            print(color_string((CR, f"key must be 6 bytes {C0}( {CR}12 hex chars{C0} ){CR}")))
             return
         try:
             opt, data, style = _gdm_resolve_wakeup(
@@ -3011,24 +3011,24 @@ class HFMFGdmSetCfg(ReaderRequiredUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set configuration data on a GDM ('USCUID') card (raw hex)"
+        parser.description = "Set configuration data on a GDM ( 'USCUID' ) card ( raw hex )"
         parser.add_argument("-d", "--data", type=str, required=True, metavar="<hex32>",
-                            help="16-byte config block (32 hex chars)")
-        parser.add_argument("--gen1a", action="store_true", help="force gen1a (40/43) magic wakeup")
-        parser.add_argument("--gdm", action="store_true", help="force gdm alt (20/23) magic wakeup")
+                            help="16-byte config block ( 32 hex chars )")
+        parser.add_argument("--gen1a", action="store_true", help="force gen1a ( 40/43 ) magic wakeup")
+        parser.add_argument("--gdm", action="store_true", help="force gdm alt ( 20/23 ) magic wakeup")
         parser.add_argument("--wupa", action="store_true", help="force WUPA + magic auth wakeup")
         parser.add_argument("-k", "--key", type=str, default=None, metavar="<hex12>",
-                            help="6-byte magic auth key for --wupa (default 000000000000)")
+                            help="6-byte magic auth key for --wupa ( default 000000000000 )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         cfg = bytes.fromhex(args.data)
         if len(cfg) != 16:
-            print(color_string((CR, "config data must be 16 bytes (32 hex chars)")))
+            print(color_string((CR, f"config data must be 16 bytes {C0}( {CR}32 hex chars{C0} ){CR}")))
             return
         key = bytes.fromhex(args.key) if args.key else None
         if key is not None and len(key) != 6:
-            print(color_string((CR, "key must be 6 bytes (12 hex chars)")))
+            print(color_string((CR, f"key must be 6 bytes {C0}( {CR}12 hex chars{C0} ){CR}")))
             return
         try:
             opt, _old, style = _gdm_resolve_wakeup(
@@ -3053,21 +3053,21 @@ class HFMFGdmSetCfg(ReaderRequiredUnit):
 class HFMFGdmGetBlk(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = ("Read a public block from a GDM ('USCUID') card. "
-                              "With no wakeup flag, auto-detects (tries gen1a, "
-                              "then gdm alt, then WUPA default-key auth).")
+        parser.description = ("Read a public block from a GDM ( 'USCUID' ) card. "
+                              "With no wakeup flag, auto-detects ( tries gen1a, "
+                              "then gdm alt, then WUPA default-key auth ).")
         parser.add_argument("--blk", type=int, required=True, help="Block number")
-        parser.add_argument("--gen1a", action="store_true", help="force gen1a (40/43) magic wakeup")
-        parser.add_argument("--gdm", action="store_true", help="force gdm alt (20/23) magic wakeup")
+        parser.add_argument("--gen1a", action="store_true", help="force gen1a ( 40/43 ) magic wakeup")
+        parser.add_argument("--gdm", action="store_true", help="force gdm alt ( 20/23 ) magic wakeup")
         parser.add_argument("--wupa", action="store_true", help="force WUPA + magic auth wakeup")
         parser.add_argument("-k", "--key", type=str, default=None, metavar="<hex12>",
-                            help="6-byte magic auth key for --wupa (default 000000000000)")
+                            help="6-byte magic auth key for --wupa ( default 000000000000 )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         key = bytes.fromhex(args.key) if args.key else None
         if key is not None and len(key) != 6:
-            print(color_string((CR, "key must be 6 bytes (12 hex chars)")))
+            print(color_string((CR, f"key must be 6 bytes {C0}( {CR}12 hex chars{C0} ){CR}")))
             return
         try:
             opt, data, style = _gdm_resolve_wakeup(
@@ -3085,27 +3085,27 @@ class HFMFGdmGetBlk(ReaderRequiredUnit):
 class HFMFGdmSetBlk(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = ("Write a public block on a GDM ('USCUID') card. "
-                              "With no wakeup flag, auto-detects (tries gen1a, "
-                              "then gdm alt, then WUPA default-key auth).")
+        parser.description = ("Write a public block on a GDM ( 'USCUID' ) card. "
+                              "With no wakeup flag, auto-detects ( tries gen1a, "
+                              "then gdm alt, then WUPA default-key auth ).")
         parser.add_argument("--blk", type=int, required=True, help="Block number")
         parser.add_argument("-d", "--data", type=str, required=True, metavar="<hex32>",
-                            help="16 bytes of block data (32 hex chars)")
-        parser.add_argument("--gen1a", action="store_true", help="force gen1a (40/43) magic wakeup")
-        parser.add_argument("--gdm", action="store_true", help="force gdm alt (20/23) magic wakeup")
+                            help="16 bytes of block data ( 32 hex chars )")
+        parser.add_argument("--gen1a", action="store_true", help="force gen1a ( 40/43 ) magic wakeup")
+        parser.add_argument("--gdm", action="store_true", help="force gdm alt ( 20/23 ) magic wakeup")
         parser.add_argument("--wupa", action="store_true", help="force WUPA + magic auth wakeup")
         parser.add_argument("-k", "--key", type=str, default=None, metavar="<hex12>",
-                            help="6-byte magic auth key for --wupa (default 000000000000)")
+                            help="6-byte magic auth key for --wupa ( default 000000000000 )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         data16 = bytes.fromhex(args.data)
         if len(data16) != 16:
-            print(color_string((CR, "data must be 16 bytes (32 hex chars)")))
+            print(color_string((CR, f"data must be 16 bytes {C0}( {CR}32 hex chars{C0} ){CR}")))
             return
         key = bytes.fromhex(args.key) if args.key else None
         if key is not None and len(key) != 6:
-            print(color_string((CR, "key must be 6 bytes (12 hex chars)")))
+            print(color_string((CR, f"key must be 6 bytes {C0}( {CR}12 hex chars{C0} ){CR}")))
             return
         try:
             opt, _old, style = _gdm_resolve_wakeup(
@@ -3129,7 +3129,7 @@ class HFMFGdmSetBlk(ReaderRequiredUnit):
 class HFMFCGetBlk(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Read one block via the gen1a backdoor (no keys needed)"
+        parser.description = "Read one block via the gen1a backdoor ( no keys needed )"
         parser.add_argument("-b", "--block", type=int, required=True, metavar="<dec>",
                             help="Block number")
         return parser
@@ -3150,7 +3150,7 @@ class HFMFCGetBlk(ReaderRequiredUnit):
 class HFMFCSetBlk(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Write one block via the gen1a backdoor (no keys needed)"
+        parser.description = "Write one block via the gen1a backdoor ( no keys needed )"
         parser.add_argument("-b", "--block", type=int, required=True, metavar="<dec>",
                             help="Block number")
         parser.add_argument("-d", "--data", type=str, required=True, metavar="<hex32>",
@@ -3177,9 +3177,9 @@ class HFMFCSetUID(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Set the UID on a gen1a magic card via the backdoor (no keys needed). "
-            "4-byte UID only - keeps the rest of block 0 (SAK/ATQA/manufacturer "
-            "bytes) as read from the card and recomputes BCC."
+            "Set the UID on a gen1a magic card via the backdoor ( no keys needed ). "
+            "4-byte UID only - keeps the rest of block 0 ( SAK/ATQA/manufacturer "
+            "bytes ) as read from the card and recomputes BCC."
         )
         parser.add_argument("-u", "--uid", type=str, required=True, metavar="<hex8>",
                             help="New 4-byte UID")
@@ -3188,7 +3188,7 @@ class HFMFCSetUID(ReaderRequiredUnit):
     def on_exec(self, args: argparse.Namespace):
         uid = bytes.fromhex(args.uid)
         if len(uid) != 4:
-            print("UID must be 4 bytes (7-byte gen1a UIDs are not supported by this command)")
+            print("UID must be 4 bytes ( 7-byte gen1a UIDs are not supported by this command )")
             return
         bcc = 0
         for b in uid:
@@ -3200,7 +3200,7 @@ class HFMFCSetUID(ReaderRequiredUnit):
             blk0[0:4] = uid
             blk0[4] = bcc
             _gen1a_write_blk(self.cmd, opt, 0, bytes(blk0))
-            print(f" - Gen1a UID set to {uid.hex().upper()} (block 0: {blk0.hex().upper()})")
+            print(f" - Gen1a UID set to {uid.hex().upper()} ( block 0: {blk0.hex().upper()} )")
         except Exception as e:
             print(f" - csetuid failed: {e}")
         finally:
@@ -3211,11 +3211,11 @@ class HFMFCSetUID(ReaderRequiredUnit):
 class HFMFCView(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Dump a gen1a magic card via the backdoor (no keys needed)"
+        parser.description = "Dump a gen1a magic card via the backdoor ( no keys needed )"
         parser.add_argument("--4k", dest="is4k", action="store_true",
-                            help="256 blocks (4K) instead of the default 64 blocks (1K)")
+                            help="256 blocks ( 4K ) instead of the default 64 blocks ( 1K )")
         parser.add_argument("-f", "--file", type=str, default=None, metavar="<fn>",
-                            help="Save to file (.bin raw, or .json Proxmark3 'mfc v2')")
+                            help="Save to file ( .bin raw, or .json Proxmark3 'mfc v2' )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -3248,11 +3248,11 @@ class HFMFCLoad(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Write a dump to a gen1a magic card via the backdoor (no keys needed). "
+            "Write a dump to a gen1a magic card via the backdoor ( no keys needed ). "
             "Equivalent to `hf mf clone --gen1a`, named to match Proxmark3's `hf mf cload`."
         )
         parser.add_argument("-f", "--dump-file", type=argparse.FileType("rb"), required=True,
-                            help="Dump file (raw .bin)")
+                            help="Dump file ( raw .bin )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -3268,10 +3268,10 @@ class HFMFCLoad(ReaderRequiredUnit):
 class HFMFG4GetBlk(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Read one block from a Gen4-GTU ('Ultimate Magic') card - not Gen4-GDM, a different protocol"
+        parser.description = "Read one block from a Gen4-GTU ( 'Ultimate Magic' ) card - not Gen4-GDM, a different protocol"
         parser.add_argument("-b", "--block", type=int, required=True, help="Block number")
         parser.add_argument("-p", "--pwd", type=str, default=None, metavar="<hex8>",
-                            help="Gen4 password, 4 bytes (default 00000000)")
+                            help="Gen4 password, 4 bytes ( default 00000000 )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -3281,19 +3281,19 @@ class HFMFG4GetBlk(ReaderRequiredUnit):
         if ok and len(resp) >= 16:
             print(f" - Block {args.block}: {resp[:16].hex().upper()}")
         else:
-            print(f" - Gen4 read failed (is this a Gen4 card? wrong password?)")
+            print(f" - Gen4 read failed ( is this a Gen4 card? wrong password? )")
 
 
 @hf_mf.command("gsetblk")
 class HFMFG4SetBlk(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Write one block to a Gen4-GTU ('Ultimate Magic') card - not Gen4-GDM, a different protocol"
+        parser.description = "Write one block to a Gen4-GTU ( 'Ultimate Magic' ) card - not Gen4-GDM, a different protocol"
         parser.add_argument("-b", "--block", type=int, required=True, help="Block number")
         parser.add_argument("-d", "--data", type=str, required=True, metavar="<hex32>",
                             help="16-byte block data")
         parser.add_argument("-p", "--pwd", type=str, default=None, metavar="<hex8>",
-                            help="Gen4 password, 4 bytes (default 00000000)")
+                            help="Gen4 password, 4 bytes ( default 00000000 )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -3314,11 +3314,11 @@ class HFMFG4SetBlk(ReaderRequiredUnit):
 class HFMFG4SetUID(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set the UID on a Gen4-GTU ('Ultimate Magic') card"
+        parser.description = "Set the UID on a Gen4-GTU ( 'Ultimate Magic' ) card"
         parser.add_argument("-u", "--uid", type=str, required=True, metavar="<hex>",
                             help="New UID, 4 or 7 bytes")
         parser.add_argument("-p", "--pwd", type=str, default=None, metavar="<hex8>",
-                            help="Gen4 password, 4 bytes (default 00000000)")
+                            help="Gen4 password, 4 bytes ( default 00000000 )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -3338,9 +3338,9 @@ class HFMFG4SetUID(ReaderRequiredUnit):
 class HFMFG4SetPwd(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Change the Gen4-GTU ('Ultimate Magic') password"
+        parser.description = "Change the Gen4-GTU ( 'Ultimate Magic' ) password"
         parser.add_argument("-p", "--pwd", type=str, default=None, metavar="<hex8>",
-                            help="Current password, 4 bytes (default 00000000)")
+                            help="Current password, 4 bytes ( default 00000000 )")
         parser.add_argument("-n", "--new", type=str, required=True, metavar="<hex8>",
                             help="New password, 4 bytes")
         return parser
@@ -3360,7 +3360,7 @@ class HFMFG4SetPwd(ReaderRequiredUnit):
             # Can't read a password back, so verify indirectly: a config
             # read using the NEW password should now succeed.
             if _gen4_read_config(self.cmd, new) is None:
-                print("   (!) ack said success but the new password doesn't "
+                print("   ( ! ) ack said success but the new password doesn't "
                       "unlock the card - change may not have actually applied")
 
 
@@ -3368,11 +3368,11 @@ class HFMFG4SetPwd(ReaderRequiredUnit):
 class HFMFG4Config(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Read or write the Gen4-GTU ('Ultimate Magic') config block"
+        parser.description = "Read or write the Gen4-GTU ( 'Ultimate Magic' ) config block"
         parser.add_argument("-d", "--data", type=str, default=None, metavar="<hex>",
                             help="Config bytes to write; omit to read current config")
         parser.add_argument("-p", "--pwd", type=str, default=None, metavar="<hex8>",
-                            help="Gen4 password, 4 bytes (default 00000000)")
+                            help="Gen4 password, 4 bytes ( default 00000000 )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -3389,14 +3389,14 @@ class HFMFG4Config(ReaderRequiredUnit):
             if ok:
                 print(f" - Gen4 config: {resp.hex().upper()}")
             else:
-                print(" - Gen4 config read failed (is this a Gen4 card? wrong password?)")
+                print(" - Gen4 config read failed ( is this a Gen4 card? wrong password? )")
 
 
 @hf_mf.command("gen3uid")
 class HFMFGen3UID(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set UID on a Gen3 magic card (block 0 manufacturer bytes kept)"
+        parser.description = "Set UID on a Gen3 magic card ( block 0 manufacturer bytes kept )"
         parser.add_argument("-u", "--uid", type=str, required=True, metavar="<hex>",
                             help="New UID, 4 or 7 bytes")
         return parser
@@ -3410,7 +3410,7 @@ class HFMFGen3UID(ReaderRequiredUnit):
         if ok:
             print(f" - Gen3 UID set to {uid.hex().upper()}")
         else:
-            print(f" - Gen3 UID set failed (is this a Gen3 card?) resp={resp.hex() or 'none'}")
+            print(f" - Gen3 UID set failed ( is this a Gen3 card? ) resp={resp.hex() or 'none'}")
 
 
 @hf_mf.command("gen3blk")
@@ -3431,14 +3431,14 @@ class HFMFGen3Blk(ReaderRequiredUnit):
         if ok:
             print(f" - Gen3 block 0 written: {blk0.hex().upper()}")
         else:
-            print(f" - Gen3 block 0 write failed (is this a Gen3 card?) resp={resp.hex() or 'none'}")
+            print(f" - Gen3 block 0 write failed ( is this a Gen3 card? ) resp={resp.hex() or 'none'}")
 
 
 @hf_mf.command("gen3freeze")
 class HFMFGen3Freeze(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Permanently lock the UID of a Gen3 magic card (IRREVERSIBLE)"
+        parser.description = "Permanently lock the UID of a Gen3 magic card ( IRREVERSIBLE )"
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -3450,7 +3450,7 @@ class HFMFGen3Freeze(ReaderRequiredUnit):
         if ok:
             print(" - Gen3 UID permanently locked")
         else:
-            print(f" - Gen3 freeze failed (is this a Gen3 card?) resp={resp.hex() or 'none'}")
+            print(f" - Gen3 freeze failed ( is this a Gen3 card? ) resp={resp.hex() or 'none'}")
 
 
 @hf_mf.command("clone")
@@ -3471,12 +3471,12 @@ class HFMFClone(MF1AuthArgsUnit):
             "--clone-access",
             type=bool,
             default=False,
-            help="Write ACL from original dump too (! could brick your tag)",
+            help="Write ACL from original dump too ( ! could brick your tag )",
         )
         parser.add_argument(
             "--gen1a",
             action="store_true",
-            help="Write via the gen1a backdoor (magic card); no keys needed, clones block 0",
+            help="Write via the gen1a backdoor ( magic card ); no keys needed, clones block 0",
         )
         parser.add_argument(
             "-f",
@@ -3490,7 +3490,7 @@ class HFMFClone(MF1AuthArgsUnit):
             "--dic",
             type=argparse.FileType("r"),
             required=False,
-            help="Read keys (to communicate with tag to write) from .dic format file",
+            help="Read keys ( to communicate with tag to write ) from .dic format file",
         )
         return parser
 
@@ -3596,27 +3596,27 @@ class HFMFVALUE(ReaderRequiredUnit):
             type=int,
             required=False,
             metavar="<dec>",
-            help="set value X (-2147483647 ~ 2147483647) to src block",
+            help="set value X ( -2147483647 ~ 2147483647 ) to src block",
         )
         operator_group.add_argument(
             "--inc",
             type=int,
             required=False,
             metavar="<dec>",
-            help="increment value by X (0 ~ 2147483647) from src to dst",
+            help="increment value by X ( 0 ~ 2147483647 ) from src to dst",
         )
         operator_group.add_argument(
             "--dec",
             type=int,
             required=False,
             metavar="<dec>",
-            help="decrement value by X (0 ~ 2147483647) from src to dst",
+            help="decrement value by X ( 0 ~ 2147483647 ) from src to dst",
         )
         operator_group.add_argument(
             "--res",
             "--cp",
             action="store_true",
-            help="copy value from src to dst (Restore and Transfer)",
+            help="copy value from src to dst ( Restore and Transfer )",
         )
 
         parser.add_argument(
@@ -3629,7 +3629,7 @@ class HFMFVALUE(ReaderRequiredUnit):
         )
         srctype_group = parser.add_mutually_exclusive_group()
         srctype_group.add_argument(
-            "-a", "-A", action="store_true", help="key of src is A key (default)"
+            "-a", "-A", action="store_true", help="key of src is A key ( default )"
         )
         srctype_group.add_argument(
             "-b", "-B", action="store_true", help="key of src is B key"
@@ -3648,27 +3648,27 @@ class HFMFVALUE(ReaderRequiredUnit):
             "--dst-block",
             type=int,
             metavar="<dec>",
-            help="block number of dst (default to src)",
+            help="block number of dst ( default to src )",
         )
         dsttype_group = parser.add_mutually_exclusive_group()
         dsttype_group.add_argument(
             "--ta",
             "--tA",
             action="store_true",
-            help="key of dst is A key (default to src)",
+            help="key of dst is A key ( default to src )",
         )
         dsttype_group.add_argument(
             "--tb",
             "--tB",
             action="store_true",
-            help="key of dst is B key (default to src)",
+            help="key of dst is B key ( default to src )",
         )
         parser.add_argument(
             "--tkey",
             "--dst-key",
             type=str,
             metavar="<hex>",
-            help="key of dst (default to src)",
+            help="key of dst ( default to src )",
         )
 
         return parser
@@ -3929,7 +3929,7 @@ class HFMFELog(DeviceRequiredUnit):
             result_list.extend(tmp)
             print("." * recv_count, end="")
         print()
-        print(f" - Download done ({len(result_list)} records), start parse and decrypt")
+        print(f" - Download done ( {len(result_list)} records ), start parse and decrypt")
         # classify
         result_maps = {}
         for item in result_list:
@@ -4126,7 +4126,7 @@ class HFMFESave(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
             with open(file, "w") as fd:
                 fd.write(json.dumps(obj, indent=4))
             print(
-                f"\n - Wrote Proxmark3 'mfc v2' dump ({len(blocks)} blocks) to {file}"
+                f"\n - Wrote Proxmark3 'mfc v2' dump ( {len(blocks)} blocks ) to {file}"
             )
         else:
             with open(file, "wb") as fd:
@@ -4381,7 +4381,7 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
         if not change_requested:
             enabled_str = color_string((CG, "enabled"))
             disabled_str = color_string((CR, "disabled"))
-            atqa_string = f"{atqa.hex().upper()} (0x{int.from_bytes(atqa, byteorder='little'):04x})"
+            atqa_string = f"{atqa.hex().upper()} ( 0x{int.from_bytes(atqa, byteorder='little'):04x} )"
             lw = 24   # longest label: "Use anti-collision data"
             lines = [
                 f"{'Type':<{lw}} {color_string((CY, hf_tag_type))}",

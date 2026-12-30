@@ -443,12 +443,12 @@ def _desfire_get_version(cmd) -> dict:
 
 
 _DESFIRE_VENDOR = {0x04: "NXP"}
-_DESFIRE_HW_TYPE = {0x01: "DESFire", 0x81: "DESFire (SW)"}
+_DESFIRE_HW_TYPE = {0x01: "DESFire", 0x81: "DESFire ( SW )"}
 # Keyed on hw_major (payload[3]), matching PM3 logic.
 # hw_subtype (payload[2]) is always 0x01 for all EV variants and cannot
 # distinguish EV1 from EV2/EV3.
 _DESFIRE_HW_MAJOR = {
-    0x00: "MF3ICD40 (D40)",
+    0x00: "MF3ICD40 ( D40 )",
     0x01: "EV1",
     0x12: "EV2",
     0x30: "Light",
@@ -533,7 +533,7 @@ def _synth_14a_anticoll_frames(uid: bytes, atqa: bytes, sak: int, ats: bytes):
         frames.append((32, rats_full, False, "RATS  FSDI=4 CID=0"))
         ats_full = bytes(ats) + _crc14a(bytes(ats))
         frames.append(
-            (len(ats_full) * 8, ats_full, True, f"ATS ({len(ats)} bytes payload)")
+            (len(ats_full) * 8, ats_full, True, f"ATS ( {len(ats)} bytes payload )")
         )
 
     return frames
@@ -562,7 +562,7 @@ class HfDesAuthTrace(ReaderRequiredUnit):
             type=int,
             default=0,
             metavar="<n>",
-            help="DESFire key number (default 0 = master)",
+            help="DESFire key number ( default 0 = master )",
         )
         parser.add_argument(
             "-k",
@@ -571,7 +571,7 @@ class HfDesAuthTrace(ReaderRequiredUnit):
             required=True,
             metavar="<hex>",
             help="Auth key in hex. 8 bytes = DES, 16 bytes = "
-            "AES or 2TDEA (use --type to disambiguate), "
+            "AES or 2TDEA ( use --type to disambiguate ), "
             "24 bytes = 3K3DES.",
         )
         parser.add_argument(
@@ -587,8 +587,8 @@ class HfDesAuthTrace(ReaderRequiredUnit):
             metavar="<hex>",
             help="Optional 3-byte AID to select before auth. "
             "Pass in the same form `hf des info` displays "
-            "(e.g. --aid 808020 if info shows 'AID: 808020'). "
-            "Default: PICC level (no SelectApplication).",
+            "( e.g. --aid 808020 if info shows 'AID: 808020' ). "
+            "Default: PICC level ( no SelectApplication ).",
         )
         parser.add_argument(
             "-t",
@@ -596,7 +596,7 @@ class HfDesAuthTrace(ReaderRequiredUnit):
             type=int,
             default=5000,
             metavar="<ms>",
-            help="Tag-presence polling timeout in ms (default 5000). "
+            help="Tag-presence polling timeout in ms ( default 5000 ). "
             "Reader keeps the field on and polls for a card; "
             "auth aborts if no card appears within this window.",
         )
@@ -605,9 +605,9 @@ examples:
   hf des auth-trace -k 00000000000000000000000000000000
         # AES default key, PICC master
   hf des auth-trace -k 0000000000000000 --type des
-        # legacy DES (D40)
+        # legacy DES ( D40 )
   hf des auth-trace --type 3k3des -k 000000000000000000000000000000000000000000000000
-        # 3K3DES (24-byte key)
+        # 3K3DES ( 24-byte key )
   hf des auth-trace --aid 010203 --keyno 1 -k <16-byte AES key>
         # auth against key 1 of application 010203
   hf des auth-trace -k 00000000000000000000000000000000 -t 15000
@@ -632,7 +632,7 @@ examples:
         elif len(key) == 24:
             auth_type = "3k3des"
         else:
-            print(f"{CR}Key length {len(key)} invalid (need 8/16/24 bytes){C0}")
+            print(f"{CR}Key length {len(key)} invalid {C0}( {CR}need 8/16/24 bytes{C0} )")
             return
 
         valid_lens = {"des": (8, 16), "aes": (16,), "3k3des": (24,)}
@@ -647,7 +647,7 @@ examples:
         if args.aid:
             aid_hex = args.aid.replace(" ", "")
             if not re.fullmatch(r"[0-9a-fA-F]{6}", aid_hex):
-                print(f"{CR}AID must be 6 hex chars (3 bytes){C0}")
+                print(f"{CR}AID must be 6 hex chars {C0}( {CR}3 bytes{C0} )")
                 return
             # AID is passed in the same wire-byte form `hf des info` displays
             # — i.e. already in transmission order. No reversal needed.
@@ -700,12 +700,12 @@ examples:
         print(
             f" Running DESFire {auth_type.upper()} auth-trace: "
             f"keyno={args.keyno} key={key_hex.upper()}"
-            + (f" aid={aid_bytes.hex().upper()}" if aid_bytes else " (PICC)")
+            + (f" aid={aid_bytes.hex().upper()}" if aid_bytes else " ( PICC )")
         )
         timeout_ms = max(1, min(60000, int(args.timeout)))
         print(
             f" Waiting up to {timeout_ms} ms for a 14443-4 tag... "
-            f"({CY}place CU on a card now{C0})"
+            f"( {CY}place CU on a card now{C0} )"
         )
         print()
         deadline = time.monotonic() + (timeout_ms / 1000.0)
@@ -731,7 +731,7 @@ examples:
         uid, atqa, sak, ats = tag["uid"], tag["atqa"], tag["sak"][0], tag["ats"]
         if not ats:
             print(
-                f"{CR}Tag did not respond to RATS — not a 14443-4 card (DESFire requires RATS){C0}"
+                f"{CR}Tag did not respond to RATS — not a 14443-4 card {C0}( {CR}DESFire requires RATS{C0} )"
             )
             return
 
@@ -765,7 +765,7 @@ examples:
                 frames.append((0, b"", True, f"{CR}<no response>{C0}"))
                 raise RuntimeError(
                     f"Empty response to I-block PCB=0x{pcb:02X} "
-                    f"(got {len(rx_wire) if rx_wire else 0} bytes)"
+                    f"( got {len(rx_wire) if rx_wire else 0} bytes )"
                 )
             rx_wire = bytes(rx_wire)
             frames.append((len(rx_wire) * 8, rx_wire, True, annot_rx_prefix))
@@ -799,7 +799,7 @@ examples:
                     frames[-1][0],
                     frames[-1][1],
                     frames[-1][2],
-                    f"I-block resp: 91 00 (SelectApplication OK)",
+                    f"I-block resp: 91 00 ( SelectApplication OK )",
                 )
 
             # ---------- AUTHENTICATE round 1 --------------------------------
@@ -807,9 +807,9 @@ examples:
                 [0x90, auth_cmd, 0x00, 0x00, 0x01, args.keyno & 0xFF, 0x00]
             )
             cmdname = {
-                "des": "AuthenticateDES (0x0A)",
-                "aes": "AuthenticateAES (0xAA)",
-                "3k3des": "AuthenticateISO 3K3DES (0x1A)",
+                "des": "AuthenticateDES ( 0x0A )",
+                "aes": "AuthenticateAES ( 0xAA )",
+                "3k3des": "AuthenticateISO 3K3DES ( 0x1A )",
             }[auth_type]
             resp1 = _exchange_iblock(
                 auth_apdu1,
@@ -865,7 +865,7 @@ examples:
                     frames[-1][0],
                     frames[-1][1],
                     frames[-1][2],
-                    f"I-block resp: SW={sw}  (auth rejected)",
+                    f"I-block resp: SW={sw}  ( auth rejected )",
                 )
                 print(f"{CR}Auth round 2 failed: SW={sw} — wrong key or replay{C0}")
                 self._render_trace(frames, "auth-rejected", None)
@@ -948,7 +948,7 @@ examples:
         tx_count = sum(1 for _, _, tx, _ in frames if not tx)
         print(
             f" Captured : {CG}{len(frames)}{C0} frame(s)  "
-            f"({CY}{tx_count}{C0} reader→card  {CG}{rx_count}{C0} card→reader)  "
+            f"( {CY}{tx_count}{C0} reader→card  {CG}{rx_count}{C0} card→reader )  "
             f"{status_label}"
         )
         print()
@@ -965,7 +965,7 @@ examples:
                 try:
                     decoded, col, _ = _decode_14a_frame_col(data, szBits, is_tx=is_tx)
                 except Exception:
-                    decoded, col = "(undecoded)", CC
+                    decoded, col = "( undecoded )", CC
             dir_str = f"{CG}<<<{C0}" if is_tx else f"{CY}>>>{C0}"
             print(
                 f"  {CY}{n + 1:>3}{C0}  {dir_str}  {szBits:>4}  {hex_str:<42}  {col}{decoded}{C0}"
@@ -974,15 +974,15 @@ examples:
         # Crypto info block
         if crypto_info:
             print()
-            print(f" {CC}Crypto analysis ({crypto_info['auth_type'].upper()}):{C0}")
+            print(f" {CC}Crypto analysis {C0}( {CC}{crypto_info['auth_type'].upper()}{C0} ){CC}:{C0}")
             print(f"   UID            : {crypto_info['uid'].hex().upper()}")
             print(f"   E(RndB) [wire] : {crypto_info['enc_rndb'].hex().upper()}")
-            print(f"   RndB (decrypt) : {crypto_info['rndb'].hex().upper()}")
-            print(f"   RndA (reader)  : {crypto_info['rnda'].hex().upper()}")
+            print(f"   RndB ( decrypt ) : {crypto_info['rndb'].hex().upper()}")
+            print(f"   RndA ( reader )  : {crypto_info['rnda'].hex().upper()}")
             print(f"   E(RndA||RndB') : {crypto_info['enc_token'].hex().upper()}")
             print(f"   E(RndA') [wire]: {crypto_info['enc_rnda_card'].hex().upper()}")
             print(
-                f"   RndA' expected : {crypto_info['rnda_rot'].hex().upper()}  (= rotL1(RndA))"
+                f"   RndA' expected : {crypto_info['rnda_rot'].hex().upper()}  ( = rotL1(RndA) )"
             )
             mark = "✓ MATCH" if crypto_info["verified"] else "✗ MISMATCH"
             colour = CG if crypto_info["verified"] else CR
@@ -992,7 +992,7 @@ examples:
             if crypto_info["verified"] and crypto_info["ses_key"]:
                 print(
                     f"   Session key    : {CG}{crypto_info['ses_key'].hex().upper()}{C0}  "
-                    f"({len(crypto_info['ses_key'])} bytes)"
+                    f"( {len(crypto_info['ses_key'])} bytes )"
                 )
 
 
@@ -1054,7 +1054,7 @@ class HfDesParse(BaseCLIUnit):
         except DfcError as e:
             print(f" {CR}[!] cannot be encoded for the device: {e}{C0}")
             return
-        print(f" Wire blob     : {len(blob)} bytes (.dfcb)")
+        print(f" Wire blob     : {len(blob)} bytes ( .dfcb )")
         if args.hexdump:
             print(blob.hex())
 
@@ -1154,7 +1154,7 @@ class HfDesELoad(SlotIndexArgsAndGoUnit):
             self.cmd.hf14a_set_anti_coll_data(uid, atqa, sak, ats)
         except Exception as e:
             print(
-                f" {CY}[!] loaded, but could not set slot UID ({e}); "
+                f" {CY}[!] loaded, but could not set slot UID {C0}( {CY}{e}{C0} ){CY}; "
                 f"hw slot list may show a default UID{C0}"
             )
 
@@ -1212,7 +1212,7 @@ class HfDesEDump(SlotIndexArgsAndGoUnit):
                 napps = len(obj.get("Applications", {}))
                 print(
                     f" - Wrote Proxmark3 'mfdes v1' dump to {args.file} "
-                    f"({napps} application record(s) incl. PICC)"
+                    f"( {napps} application record(s) incl. PICC )"
                 )
             else:
                 with open(args.file, "wb") as fh:
@@ -1323,7 +1323,7 @@ class HfDesEStats(DeviceRequiredUnit):
 class HfDesInfo(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Get MIFARE DESFire card information (version, UID, AIDs)."
+        parser.description = "Get MIFARE DESFire card information ( version, UID, AIDs )."
         parser.epilog = "examples:\n  hf des info\n"
         return parser
 
@@ -1376,7 +1376,7 @@ class HfDesInfo(ReaderRequiredUnit):
                     ver["hw_vendor"], f"0x{ver['hw_vendor']:02X}"
                 )
                 lines.append(f"{'Vendor':<{lw}} {vnd}")
-            lines.append(f"{'HW version':<{lw}} {hw_ver_str}  ({hw_gen})  storage: {hw_stor}")
+            lines.append(f"{'HW version':<{lw}} {hw_ver_str}  ( {hw_gen} )  storage: {hw_stor}")
             lines.append(f"{'SW version':<{lw}} {sw_ver_str}  storage: {sw_stor}")
             lines.append(f"{'Protocol':<{lw}} {proto}")
             if "uid" in ver:
@@ -1402,11 +1402,11 @@ class HfDesInfo(ReaderRequiredUnit):
         try:
             aids = _desfire_get_app_ids(self.cmd)
             app_lines = (
-                [f"AID {aid.hex().upper()}  ({int.from_bytes(aid, 'little'):06X})" for aid in aids]
+                [f"AID {aid.hex().upper()}  ( {int.from_bytes(aid, 'little'):06X} )" for aid in aids]
                 if aids else ["none"]
             )
             print('')
-            for line in _box(f"Applications ({len(aids)})", app_lines, color=CC, min_width=36):
+            for line in _box(f"Applications ( {len(aids)} )", app_lines, color=CC, min_width=36):
                 print(line)
         except Exception as e:
             print(f" {CY}[!] GetApplicationIDs failed: {e}{C0}")
@@ -1454,10 +1454,10 @@ class HfDesReaderAuth(ReaderRequiredUnit):
         parser = ArgumentParserNoExit()
         parser.description = (
             "ISO 7816 mutual authentication against a physical DESFire card "
-            "in a single firmware call (field cycle + select/RATS + optional "
-            "AID select + auth), so the card's T=CL session never has to "
+            "in a single firmware call ( field cycle + select/RATS + optional "
+            "AID select + auth ), so the card's T=CL session never has to "
             "survive a USB/BLE round trip.\n\n"
-            "Use this to authenticate reliably (EV1+; 2TDEA/3TDEA/AES). For a "
+            "Use this to authenticate reliably ( EV1+; 2TDEA/3TDEA/AES ). For a "
             "verbose host-side crypto walkthrough with every wire frame, or for "
             "legacy D40 single-DES cards, use `hf des auth-trace` instead."
         )
@@ -1484,9 +1484,9 @@ class HfDesReaderAuth(ReaderRequiredUnit):
             required=True,
             choices=["2tdea", "3tdea", "aes"],
             help="2tdea = 2-key 3DES, EV1+ 16-byte key "
-            "(for legacy D40 single-DES use hf des auth-trace); "
-            "3tdea = 3-key 3DES (24-byte key); "
-            "aes = AES-128 (16-byte key)",
+            "( for legacy D40 single-DES use hf des auth-trace ); "
+            "3tdea = 3-key 3DES ( 24-byte key ); "
+            "aes = AES-128 ( 16-byte key )",
         )
         parser.add_argument(
             "-k",
@@ -1548,7 +1548,7 @@ class HfDesReaderAuth(ReaderRequiredUnit):
             native_name = _DFC_NATIVE_STATUS_NAMES.get(native, f"0x{native:02X}")
             print(
                 f" {CR}[!] Card refused authentication: "
-                f"{native_name} (native status 0x{native:02X}){C0}"
+                f"{native_name} {C0}( {CR}native status 0x{native:02X}{C0} )"
             )
         else:
             print(f" {CR}[!] Authentication failed: {status_name}{C0}")
@@ -1559,7 +1559,7 @@ class HfDesChk(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Check DESFire keys against a card (dictionary / pattern / single key). "
+            "Check DESFire keys against a card ( dictionary / pattern / single key ). "
             "Tries DES, 2TDEA, and AES for each key. "
             "Iterates all AIDs on card unless --aid is specified."
         )
@@ -1568,7 +1568,7 @@ class HfDesChk(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<hex>",
-            help="Target AID (3 hex bytes, e.g. 123456). Default: PICC master (000000) + all apps.",
+            help="Target AID ( 3 hex bytes, e.g. 123456 ). Default: PICC master ( 000000 ) + all apps.",
         )
         parser.add_argument(
             "-n",
@@ -1576,7 +1576,7 @@ class HfDesChk(ReaderRequiredUnit):
             type=int,
             default=0,
             metavar="<0-13>",
-            help="Key number to authenticate with (default: 0)",
+            help="Key number to authenticate with ( default: 0 )",
         )
         parser.add_argument(
             "-k",
@@ -1584,7 +1584,7 @@ class HfDesChk(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<hex>",
-            help="Single key to try (8, 16 or 24 hex bytes)",
+            help="Single key to try ( 8, 16 or 24 hex bytes )",
         )
         parser.add_argument(
             "-f",
@@ -1592,17 +1592,17 @@ class HfDesChk(ReaderRequiredUnit):
             type=str,
             default=None,
             metavar="<file>",
-            help="Dictionary file (one hex key per line)",
+            help="Dictionary file ( one hex key per line )",
         )
         parser.add_argument(
             "--pattern1b",
             action="store_true",
-            help="Try all 1-byte patterns (0000..00, 0101..01, ..., FFFF..FF) for DES and AES",
+            help="Try all 1-byte patterns ( 0000..00, 0101..01, ..., FFFF..FF ) for DES and AES",
         )
         parser.add_argument(
             "--pattern2b",
             action="store_true",
-            help="Try all 2-byte patterns for AES (0000..00 to FFFF..FF, step 0x0101)",
+            help="Try all 2-byte patterns for AES ( 0000..00 to FFFF..FF, step 0x0101 )",
         )
         parser.add_argument(
             "-t",
@@ -1610,7 +1610,7 @@ class HfDesChk(ReaderRequiredUnit):
             type=int,
             default=5000,
             metavar="<ms>",
-            help="Card presence timeout ms (default 5000)",
+            help="Card presence timeout ms ( default 5000 )",
         )
         parser.epilog = (
             "examples:\n"
@@ -1955,7 +1955,7 @@ class HfDesChk(ReaderRequiredUnit):
         total_aes = len(aes_keys)
         total_tdea3 = len(tdea3_keys)
         total_keys = (total_des + total_aes + total_tdea3) * len(aid_list)
-        print(f" AIDs to check  : {len(aid_list)}  ({', '.join(aid_list)})")
+        print(f" AIDs to check  : {len(aid_list)}  ( {', '.join(aid_list)} )")
         print(f" DES keys       : {total_des}")
         print(f" AES-128 keys   : {total_aes}")
         print(f" 3K3DES keys    : {total_tdea3}")
@@ -2026,13 +2026,13 @@ class HfDesChk(ReaderRequiredUnit):
 # (PK_MFDES). Verification uses the raw UID as the ECDSA message value, no
 # digest, matching PM3 (reverse=false, hash=false).
 _NXP_DESFIRE_PK = [
-    ("DESFire Light (AN12343)",
+    ("DESFire Light ( AN12343 )",
      "040E98E117AAA36457F43173DC920A8757267F44CE4EC5ADD3C54075571AEBBF7B942A9774A1D94AD02572427E5AE0A2DD36591B1FB34FCF3D"),
     ("NTAG413DNA, DESFire EV1",
      "04BB5D514F7050025C7D0F397310360EEC91EAF792E96FC7E0F496CB4E669D414F877B7B27901FE67C2E3B33CD39D1C797715189AC951C2ADD"),
     ("NTAG424DNA/TT, DESFire EV2, DESFire Light EV2",
      "04B304DC4C615F5326FE9383DDEC9AA892DF3A57FA7FFB3276192BC0EAA252ED45A865E3B093A3D0DCE5BE29E92F1392CE7DE321E3E5C52B3A"),
-    ("NTAG424DNA, DESFire EV2, DESFire Light (AN12196)",
+    ("NTAG424DNA, DESFire EV2, DESFire Light ( AN12196 )",
      "048A9B380AF2EE1B98DC417FECC263F8449C7625CECE82D9B916C992DA209D68422B81EC20B65A66B5102A61596AF3379200599316A00A1410"),
     ("DESFire EV2 XL",
      "04CD5D45E50B1502F0BA4656FF37669597E7E183251150F9574CC8DA56BF01C7ABE019E29FEA48F9CE22C3EA4029A765E1BC95A89543BAD1BC"),
@@ -2071,8 +2071,8 @@ class HfDesSignature(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Read the NXP originality signature (Read_Sig 0x3C) from a DESFire card and "
-            "verify it against NXP's public keys (secp224r1). A match means a genuine NXP "
+            "Read the NXP originality signature ( Read_Sig 0x3C ) from a DESFire card and "
+            "verify it against NXP's public keys ( secp224r1 ). A match means a genuine NXP "
             "chip; no match points to a clone / magic card. Requires the 'cryptography' package."
         )
         return parser
@@ -2089,7 +2089,7 @@ class HfDesSignature(ReaderRequiredUnit):
         # Read_Sig OK is status 0x90 (PM3's DesfireReadSignature treats 0x90 as
         # success); some stacks report 0x00. The 56-byte payload is the signature.
         if len(sig) != 56 or status not in (0x00, 0x90):
-            print(f" {CY}[!] Read_Sig not available (status 0x{status:02X}, {len(sig)} bytes). "
+            print(f" {CY}[!] Read_Sig not available {C0}( {CY}status 0x{status:02X}, {len(sig)} bytes{C0} ){CY}. "
                   f"Card may require auth or not support it.{C0}")
             return
         print(f" - UID       : {uid.hex().upper()}")
@@ -2103,8 +2103,8 @@ class HfDesSignature(ReaderRequiredUnit):
             print(f" {CG}[+] Genuine: signature verifies with NXP key [{label}]{C0}")
         else:
             print(f" {CR}[-] No NXP key verifies this signature - likely a clone / magic card.{C0}")
-            print(f" {CY}    (A random-UID card can also fail here, since the signature is over "
-                  f"the real UID.){C0}")
+            print(f" {CY}    {C0}( {CY}A random-UID card can also fail here, since the signature is over "
+                  f"the real UID.{C0} )")
 
 
 @hf_des.command("bruteaid")
@@ -2112,15 +2112,15 @@ class HfDesBruteAid(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Brute-force the DESFire application-ID space: issue SelectApplication (0x5A) for "
+            "Brute-force the DESFire application-ID space: issue SelectApplication ( 0x5A ) for "
             "each AID and report those the card accepts, including apps hidden from "
             "GetApplicationIDs. One field cycle per AID over USB/BLE, so it is slow "
-            "(~tens of ms each) - bound the range. Found AIDs are usable as 'hf des chk --aid'."
+            "( ~tens of ms each ) - bound the range. Found AIDs are usable as 'hf des chk --aid'."
         )
         parser.add_argument("--start", type=str, default="000000", metavar="<hex>",
-                            help="start AID, 3 hex bytes (default 000000)")
+                            help="start AID, 3 hex bytes ( default 000000 )")
         parser.add_argument("--end", type=str, default="0000FF", metavar="<hex>",
-                            help="end AID inclusive, 3 hex bytes (default 0000FF)")
+                            help="end AID inclusive, 3 hex bytes ( default 0000FF )")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -2135,7 +2135,7 @@ class HfDesBruteAid(ReaderRequiredUnit):
             return
         total = end - start + 1
         _des_select(self.cmd)  # confirm a card is present
-        print(f" - Scanning {total} AID(s) {start:06X}..{end:06X} (Ctrl-C to stop)")
+        print(f" - Scanning {total} AID(s) {start:06X}..{end:06X} ( Ctrl-C to stop )")
         found = []
         t0 = time.time()
         try:
@@ -2192,28 +2192,28 @@ class HfDesDivKey(BaseCLIUnit):
             "AES-128 only for now. Requires the 'cryptography' package."
         )
         parser.add_argument("-k", "--master-key", type=str, required=True, metavar="<hex>",
-                            help="master key, 16 hex bytes (AES-128)")
+                            help="master key, 16 hex bytes ( AES-128 )")
         parser.add_argument("--key-type", type=str, default="aes-128",
                             choices=["aes-128"],
-                            help="diversified key algorithm (default: aes-128)")
+                            help="diversified key algorithm ( default: aes-128 )")
         parser.add_argument("--key-number", type=lambda x: int(x, 0), required=True,
                             metavar="<0-13>",
                             help="key number the diversified key will occupy")
         parser.add_argument("--aid", type=str, required=True, metavar="<hex>",
-                            help="application ID, 3 hex bytes (e.g. 010203)")
+                            help="application ID, 3 hex bytes ( e.g. 010203 )")
         parser.add_argument("--uid", type=str, default=None, metavar="<hex>",
-                            help="card UID, hex (4/7/10 bytes). If omitted, read live "
+                            help="card UID, hex ( 4/7/10 bytes ). If omitted, read live "
                                  "from a card presented to the reader")
         parser.add_argument("--data", type=str, default="", metavar="<hex>",
                             help="extra bytes appended to the diversification input "
-                                 "(e.g. a system identifier), optional")
+                                 "( e.g. a system identifier ), optional")
         parser.epilog = (
             "examples:\n"
             "  hf des divkey -k 00112233445566778899AABBCCDDEEFF --key-number 0 --aid 010203\n"
-            "    (reads UID from a presented card)\n"
+            "    ( reads UID from a presented card )\n"
             "  hf des divkey -k 00112233445566778899AABBCCDDEEFF --key-number 0 --aid 010203 "
             "--uid 04AABBCCDDEEFF\n"
-            "    (fully offline, no device needed)\n"
+            "    ( fully offline, no device needed )\n"
         )
         return parser
 
@@ -2274,7 +2274,7 @@ class HfDesDivKey(BaseCLIUnit):
         print(f" - AID        : {aid.hex().upper()}")
         if extra:
             print(f" - Extra data : {extra.hex().upper()}")
-        print(f" - Input (M)  : {m.hex().upper()} ({len(m)} bytes)")
+        print(f" - Input ( M )  : {m.hex().upper()} ( {len(m)} bytes )")
         print(f" {CG}[+] Diversified key: {divkey.hex().upper()}{C0}")
 
 

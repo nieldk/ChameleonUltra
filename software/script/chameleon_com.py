@@ -119,7 +119,7 @@ class ChameleonCom:
                             (CR, f"BLE import failed: {e}\nInstall: \"{sys.executable}\" -m pip install bleak")))
                     target = port[4:] if port.startswith('ble:') else ''
                     shim = BLESerialShim()
-                    print('Connecting over BLE', f'({target})' if target else '(scanning for Chameleon)')
+                    print('Connecting over BLE', f'( {target} )' if target else '( scanning for Chameleon )')
                     shim.connect(target)  # blocks; raises on failure
                     self.transport = shim
                     self.transport_type = TransportType.BLE
@@ -276,7 +276,7 @@ class ChameleonCom:
                                     command = Command(data_cmd)
                                     command_string = f"{data_cmd} {command.name}"
                                 except ValueError:
-                                    command_string = f"{data_cmd} (unknown)"
+                                    command_string = f"{data_cmd} ( unknown )"
                                 try:
                                     status_string = str(Status(data_status))
                                     if data_status == Status.SUCCESS:
@@ -426,7 +426,7 @@ class ChameleonCom:
                 command = Command(cmd)
                 command_name = f"{command.name}"
             except ValueError:
-                command_name = "(UNKNOWN)"
+                command_name = "( UNKNOWN )"
             cmd_string = f'{cmd:4} {command_name}{f"[{status:04x}]" if status != 0 else ""}'
             hexdata = data.hex() if data is not None else ""
             print(f"<={color_string((CC, cmd_string.ljust(40)), (CY, hexdata))}")

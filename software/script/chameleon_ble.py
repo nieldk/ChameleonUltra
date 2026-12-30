@@ -116,7 +116,7 @@ class BLESerialShim:
             return by_nus
         raise BLEConnectException(
             f"no BLE device matching '{target or DEFAULT_NAME_PREFIX}' found "
-            f"(is it advertising / is BLE pairing set as you expect?)"
+            f"( is it advertising / is BLE pairing set as you expect? )"
         )
 
     async def _connect(self, target: str):

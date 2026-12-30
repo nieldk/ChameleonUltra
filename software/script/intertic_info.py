@@ -42,21 +42,21 @@ def _usage(name, words, end_date, tisseo):
     bits = _Bits(*chunks)
     sig = words[-1] & 0xFFFF
     if bits.value == 0:
-        return [f"Usage {name}     empty (sig {sig:04X})"]
+        return [f"Usage {name}     empty ( sig {sig:04X} )"]
 
     day, minute = bits.take(10), bits.take(11)
     lines = [f"Usage {name}     {_day(end_date - day)} "
-             f"{minute // 60:02d}:{minute % 60:02d} (sig {sig:04X})"]
+             f"{minute // 60:02d}:{minute % 60:02d} ( sig {sig:04X} )"]
     if tisseo:
         operator, mode, event = bits.take(8), bits.take(5), bits.take(5)
         bits.take(11)
         line, direction = bits.take(14), bits.take(2)
         lines += [
             f"  Operator  {operator}",
-            f"  Mode      {mode} ({MODES.get(mode, '?')})",
-            f"  Event     {event} ({EVENTS.get(event, '?')})",
+            f"  Mode      {mode} ( {MODES.get(mode, '?')} )",
+            f"  Event     {event} ( {EVENTS.get(event, '?')} )",
             f"  Line      {line}",
-            f"  Direction {direction} ({DIRECTIONS[direction]})",
+            f"  Direction {direction} ( {DIRECTIONS[direction]} )",
         ]
     return lines
 
@@ -87,13 +87,13 @@ def decode(blocks):
     network = (country, authority, provider)
     lines = [
         f"Product     0x{pid:02X}  KeyId {key_id}",
-        f"Country     {country:03X} ({COUNTRIES[country]})",
+        f"Country     {country:03X} ( {COUNTRIES[country]} )",
         f"Network     {authority:03X} provider {provider}"
-        + (f" ({NETWORKS[network]})" if network in NETWORKS else ""),
+        + (f" ( {NETWORKS[network]} )" if network in NETWORKS else ""),
         f"Tariff      {tariff}",
         f"Valid until {_day(end_date)}",
         f"Counter     {w[5] & 0xFFFFFF}  reloads {w[5] >> 24}",
-        f"Last usage  {'B' if w[6] & 1 else 'A'} (swap {w[6]:08X})",
+        f"Last usage  {'B' if w[6] & 1 else 'A'} ( swap {w[6]:08X} )",
     ]
     for name, words in (("A", usage_a), ("B", usage_b)):
         lines += _usage(name, words, end_date, network == TISSEO)
