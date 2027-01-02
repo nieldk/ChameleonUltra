@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#if DFC_ENABLE_READER
+#if DFC_ENABLE_DESFIRE_READER
 
 #define KEY_SET_VERSION_SELECTOR 0x40
 #define KEY_SET_VERSION_OPTION   0x80
@@ -278,7 +278,8 @@ DfcCommandStatus
 // ---------------------------------------------------------------- files ---
 
 static bool valid_file_number(uint8_t file_no) {
-    return file_no <= DFC_COMMAND_MAX_FILE_NUMBER;
+    // Bit 7 names the second of two selected applications.
+    return (file_no & ~DFC_FILE_SECOND_APPLICATION_MASK) <= DFC_COMMAND_MAX_FILE_NUMBER;
 }
 
 static void put_file_head(
@@ -391,6 +392,30 @@ DfcCommandStatus dfc_command_get_file_counters(DfcCommand* command, uint8_t file
     if(!valid_file_number(file_no)) return DfcCommandInvalid;
     return with_byte(command, DFC_CMD_GET_FILE_COUNTERS, file_no);
 }
+
+#if DFC_ENABLE_SDM
+DfcCommandStatus
+    dfc_command_sdm_settings(const DfcSdmLayout* layout, uint8_t* out, size_t cap, size_t* len) {
+    if(!layout || !out || !len) return DfcCommandInvalid;
+    DfcSdmLayout copy = *layout;
+    uint32_t* fields[DFC_SDM_LAYOUT_MAX_FIELDS];
+    const size_t count = dfc_sdm_layout_fields(&copy, fields);
+    const size_t needed = DFC_SDM_BASE_SETTINGS_LENGTH + count * DFC_SDM_OFFSET_LENGTH;
+    if(needed > cap) return DfcCommandTooLong;
+    out[0] = copy.options;
+    out[1] = (uint8_t)copy.access_rights;
+    out[2] = (uint8_t)(copy.access_rights >> 8);
+    uint8_t* cursor = out + DFC_SDM_BASE_SETTINGS_LENGTH;
+    for(size_t i = 0; i < count; i++, cursor += DFC_SDM_OFFSET_LENGTH) {
+        if(*fields[i] > 0xFFFFFFu) return DfcCommandInvalid;
+        cursor[0] = (uint8_t)*fields[i];
+        cursor[1] = (uint8_t)(*fields[i] >> 8);
+        cursor[2] = (uint8_t)(*fields[i] >> 16);
+    }
+    *len = needed;
+    return DfcCommandOk;
+}
+#endif
 
 DfcCommandStatus dfc_command_change_file_settings(
     DfcCommand* command,
@@ -697,4 +722,135 @@ DfcCommandStatus
     return with_bytes(command, DFC_CMD_ADDITIONAL_FRAME, data, data_len);
 }
 
-#endif // DFC_ENABLE_READER
+// ------------------------------------------------------------- ISO 7816 ---
+
+#define ISO_HEADER_LENGTH       4
+#define ISO_SELECT_NO_RESPONSE  0x0C
+#define ISO_SELECT_RETURN_FCI   0x00
+#define ISO_SHORT_ID_MAXIMUM    30
+#define ISO_SHORT_ID_IN_P1      0x80
+#define ISO_OFFSET_MAXIMUM      0x7FFF
+#define ISO_RECORD_ONE          0x04
+#define ISO_RECORD_THROUGH_LAST 0x05
+
+static DfcCommandStatus iso_apdu(
+    uint8_t ins,
+    uint8_t p1,
+    uint8_t p2,
+    const uint8_t* data,
+    size_t data_len,
+    const uint8_t* le,
+    uint8_t* out,
+    size_t cap,
+    size_t* len) {
+    if(!out || !len || (!data && data_len)) return DfcCommandInvalid;
+    if(data_len > DFC_COMMAND_MAX_DATA) return DfcCommandTooLong;
+    const size_t needed = ISO_HEADER_LENGTH + (data_len ? data_len + 1 : 0) + (le ? 1 : 0);
+    if(needed > cap) return DfcCommandTooLong;
+    out[0] = DFC_ISO7816_CLA_STANDARD;
+    out[1] = ins;
+    out[2] = p1;
+    out[3] = p2;
+    if(data_len) {
+        out[4] = (uint8_t)data_len;
+        memcpy(out + 5, data, data_len);
+    }
+    if(le) out[needed - 1] = *le;
+    *len = needed;
+    return DfcCommandOk;
+}
+
+static DfcCommandStatus iso_select(
+    uint8_t p1,
+    const uint8_t* data,
+    size_t data_len,
+    bool return_fci,
+    uint8_t* out,
+    size_t cap,
+    size_t* len) {
+    static const uint8_t any_length = 0;
+    return iso_apdu(
+        DFC_ISO7816_INS_SELECT,
+        p1,
+        return_fci ? ISO_SELECT_RETURN_FCI : ISO_SELECT_NO_RESPONSE,
+        data,
+        data_len,
+        return_fci ? &any_length : NULL,
+        out,
+        cap,
+        len);
+}
+
+DfcCommandStatus dfc_command_iso_select_name(
+    const uint8_t* name,
+    size_t name_len,
+    bool return_fci,
+    uint8_t* out,
+    size_t cap,
+    size_t* len) {
+    if(!name || !name_len || name_len > DFC_COMMAND_DF_NAME_MAX_LENGTH) return DfcCommandInvalid;
+    return iso_select(DFC_ISO7816_SELECT_BY_DF_NAME, name, name_len, return_fci, out, cap, len);
+}
+
+DfcCommandStatus dfc_command_iso_select_file(
+    uint8_t p1,
+    uint16_t file_id,
+    bool return_fci,
+    uint8_t* out,
+    size_t cap,
+    size_t* len) {
+    if(p1 > DFC_ISO7816_SELECT_CHILD_EF) return DfcCommandInvalid;
+    const uint8_t id[] = {(uint8_t)(file_id >> 8), (uint8_t)file_id};
+    return iso_select(p1, id, sizeof(id), return_fci, out, cap, len);
+}
+
+// P1 and P2 of READ and UPDATE BINARY.
+static bool iso_binary_position(uint8_t short_file_id, uint16_t offset, uint8_t* p1, uint8_t* p2) {
+    if(short_file_id > ISO_SHORT_ID_MAXIMUM || offset > ISO_OFFSET_MAXIMUM) return false;
+    if(short_file_id && offset > UINT8_MAX) return false;
+    *p1 = short_file_id ? (uint8_t)(ISO_SHORT_ID_IN_P1 | short_file_id) : (uint8_t)(offset >> 8);
+    *p2 = (uint8_t)offset;
+    return true;
+}
+
+DfcCommandStatus dfc_command_iso_read_binary(
+    uint8_t short_file_id,
+    uint16_t offset,
+    uint8_t le,
+    uint8_t* out,
+    size_t cap,
+    size_t* len) {
+    uint8_t p1, p2;
+    if(!iso_binary_position(short_file_id, offset, &p1, &p2)) return DfcCommandInvalid;
+    return iso_apdu(DFC_ISO7816_INS_READ_BINARY, p1, p2, NULL, 0, &le, out, cap, len);
+}
+
+DfcCommandStatus dfc_command_iso_update_binary(
+    uint8_t short_file_id,
+    uint16_t offset,
+    const uint8_t* data,
+    size_t data_len,
+    uint8_t* out,
+    size_t cap,
+    size_t* len) {
+    uint8_t p1, p2;
+    if(!data_len || !iso_binary_position(short_file_id, offset, &p1, &p2))
+        return DfcCommandInvalid;
+    return iso_apdu(DFC_ISO7816_INS_UPDATE_BINARY, p1, p2, data, data_len, NULL, out, cap, len);
+}
+
+DfcCommandStatus dfc_command_iso_read_records(
+    uint8_t record,
+    uint8_t short_file_id,
+    bool through_last,
+    uint8_t le,
+    uint8_t* out,
+    size_t cap,
+    size_t* len) {
+    if(short_file_id > ISO_SHORT_ID_MAXIMUM) return DfcCommandInvalid;
+    const uint8_t p2 =
+        (uint8_t)(short_file_id << 3 | (through_last ? ISO_RECORD_THROUGH_LAST : ISO_RECORD_ONE));
+    return iso_apdu(DFC_ISO7816_INS_READ_RECORD, record, p2, NULL, 0, &le, out, cap, len);
+}
+
+#endif // DFC_ENABLE_DESFIRE_READER

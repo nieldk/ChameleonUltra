@@ -10,8 +10,9 @@ The DESFire engine under `src/` originates in the author's CinderSocket
 `dfc-core` project (github.com/cindersocket/dfc-core) and was relicensed by
 its author (CinderSocket) as GPL-2.0-or-later for inclusion here. It is a
 first-class part of this application, not a vendored third-party subtree.
-`src/` is synced to upstream v2.1.0 as of 2026-12-12; when checking for
-upstream fixes, diff against that tag, not v2.0.0 (the previous sync point).
+`src/` and `port/dfc_*.h` are synced to upstream v2.3.0 as of 2027-01-02; when
+checking for upstream fixes, diff against that tag. The MIFARE card, reader and
+loopback sources are not copied.
 
 The engine was originally written against a third-party embedded NFC
 application SDK. That coupling has been fully removed — see **Porting notes**.

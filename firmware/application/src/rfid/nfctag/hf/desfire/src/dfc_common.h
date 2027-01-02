@@ -9,8 +9,25 @@
 
 #include "aes_cmac.h"
 #include "des_cmac.h"
+#include "dfc_aes_session.h"
+#include "dfc_base.h"
 #include "dfc_build_config.h"
+#include "dfc_challenge.h"
 #include "dfc_crypto.h"
+
+#ifndef DFC_NOINLINE
+#if defined(__GNUC__) || defined(__clang__)
+#define DFC_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define DFC_NOINLINE __declspec(noinline)
+#else
+#define DFC_NOINLINE
+#endif
+#endif
+
+#ifndef DFC_COLD_TEXT
+#define DFC_COLD_TEXT
+#endif
 
 // DESFire native command bytes used by this app
 #define DFC_CMD_AUTHENTICATE_LEGACY        0x0A
@@ -137,8 +154,6 @@ static inline bool dfc_command_uses_iso_dep_response_chaining(uint8_t command) {
 #define DFC_ISO7816_SW_WRONG_LE_LO            0x00
 #define DFC_ISO7816_SW_NO_DIAGNOSTIC_HI       0x6F
 #define DFC_ISO7816_SW_NO_DIAGNOSTIC_LO       0x00
-#define DFC_ISO7816_SW_EOF_BEFORE_LE_HI       0x62
-#define DFC_ISO7816_SW_EOF_BEFORE_LE_LO       0x82
 #define DFC_ISO7816_SELECT_PATH_FROM_MF       0x08
 #define DFC_ISO7816_SELECT_PATH_FROM_DF       0x09
 #define DFC_ISO7816_STATUS_WORD_LENGTH        2
@@ -151,6 +166,7 @@ static inline bool dfc_command_uses_iso_dep_response_chaining(uint8_t command) {
 #define DFC_ISO7816_SW_WRONG_PARAMETERS_LO    0x86
 #define DFC_ISO7816_SW_INS_NOT_SUPPORTED_HI   0x6D
 #define DFC_ISO7816_SW_INS_NOT_SUPPORTED_LO   0x00
+#define DFC_ISO7816_SW_CLA_NOT_SUPPORTED_HI   0x6E
 #define DFC_ISO7816_SW_MEMORY_FAILURE_HI      0x65
 #define DFC_ISO7816_SW_MEMORY_FAILURE_LO      0x81
 // DESFire ISO7816 DF name, used to select the PICC/master file via standard
@@ -194,14 +210,25 @@ extern const uint8_t DFC_ISO_AID[7];
     (DFC_CHANGE_KEY_EV2_HEADER_LENGTH + DFC_AES_KEY_LENGTH + DFC_CHANGE_KEY_EV2_VERSION_LENGTH)
 #define DFC_CHANGE_KEY_EV2_OTHER_KEY_CLEAR_LENGTH \
     (DFC_CHANGE_KEY_EV2_SAME_KEY_CLEAR_LENGTH + DFC_CHANGE_KEY_EV2_CRC_LENGTH)
-#define DFC_DELEGATED_CREATE_HEADER_LENGTH 11
-#define DFC_DELEGATED_INFO_COMMAND_LENGTH  3
-#define DFC_DAM_AUTH_KEY_NUMBER            0x10
-#define DFC_VC_CONFIGURATION_KEY_NUMBER    0x20
-#define DFC_DAM_MAC_KEY_NUMBER             0x11
-#define DFC_DAM_ENCRYPTION_KEY_NUMBER      0x12
-#define DFC_DELEGATED_ENCRYPTED_KEY_LENGTH 32
-#define DFC_DELEGATED_MAC_LENGTH           DFC_WIRE_MAC_LENGTH
+#define DFC_DELEGATED_CREATE_HEADER_LENGTH  11
+#define DFC_DELEGATED_INFO_COMMAND_LENGTH   3
+// An empty slot as it is kept and stored: its number, its version and its quota, high octet
+// first. The numbers are the card's; how many are kept is this library's limit.
+#define DFC_DELEGATED_SLOT_LENGTH           5
+#define DFC_DELEGATED_EMPTY_SLOTS           8
+#define DFC_DELEGATED_EMPTY_SLOTS_LENGTH    (DFC_DELEGATED_EMPTY_SLOTS * DFC_DELEGATED_SLOT_LENGTH)
+#define DFC_DAM_AUTH_KEY_NUMBER             0x10
+#define DFC_DAM_MAC_KEY_NUMBER              0x11
+#define DFC_DAM_ENCRYPTION_KEY_NUMBER       0x12
+#define DFC_PRODUCTION_DATA_LENGTH          7
+#define DFC_VC_CONFIGURATION_KEY_NUMBER     0x20
+#define DFC_VC_PROXIMITY_KEY_NUMBER         0x21
+#define DFC_VC_SELECT_MAC_KEY_NUMBER        0x22
+#define DFC_VC_SELECT_ENCRYPTION_KEY_NUMBER 0x23
+#define DFC_CARD_KEY_COUNT                  7
+#define DFC_CARD_KEY_STATE_LENGTH           (1 + DFC_CARD_KEY_COUNT + DFC_AES_KEY_LENGTH)
+#define DFC_DELEGATED_ENCRYPTED_KEY_LENGTH  32
+#define DFC_DELEGATED_MAC_LENGTH            DFC_WIRE_MAC_LENGTH
 #define DFC_DELEGATED_SECOND_FRAME_LENGTH \
     (1 + DFC_DELEGATED_ENCRYPTED_KEY_LENGTH + DFC_DELEGATED_MAC_LENGTH)
 #define DFC_DELEGATED_RANDOM_PREFIX_LENGTH        7
@@ -216,12 +243,6 @@ extern const uint8_t DFC_ISO_AID[7];
 #define DFC_DELEGATED_KEY_SETTINGS_2_OFFSET       10
 #define DFC_APPLICATION_GENERAL_OVERHEAD_BLOCKS   1
 #define DFC_DELEGATED_APPLICATION_OVERHEAD_BLOCKS 1
-#define DFC_KEY_STORAGE_INDEX_BLOCKS              1
-#define DFC_KEY_STORAGE_KEYS_PER_DATA_BLOCK       4
-#define DFC_KEY_STORAGE_UNITS_PER_16_BYTE_KEY     2
-#define DFC_KEY_STORAGE_UNITS_PER_24_BYTE_KEY     3
-#define DFC_KEY_STORAGE_SECOND_INDEX_THRESHOLD    3
-#define DFC_KEY_STORAGE_THIRD_INDEX_THRESHOLD     11
 
 // Key Settings 1 policy bits (EV1 / earlier)
 #define DFC_KS1_MASTER_KEY_CHANGEABLE    0x01
@@ -240,6 +261,10 @@ static inline uint8_t dfc_access_nibble(uint16_t access_rights, unsigned shift) 
 }
 
 // Store the little-endian counters and CRC values used by native commands.
+static inline uint16_t dfc_read_uint16_be(const uint8_t input[2]) {
+    return (uint16_t)((input[0] << 8) | input[1]);
+}
+
 static inline void dfc_write_uint32_le(uint8_t output[4], uint32_t value) {
     output[0] = (uint8_t)value;
     output[1] = (uint8_t)(value >> 8);
@@ -262,9 +287,17 @@ static inline void dfc_write_uint32_le(uint8_t output[4], uint32_t value) {
 #define DFC_ADDITIONAL_KEY_SET_COUNT     (DFC_MAX_KEY_SETS - 1)
 #define DFC_MAX_ADDITIONAL_ACCESS_RIGHTS 7
 #define DFC_EV1_PICC_STORAGE_BYTES       (8 * 1024)
+#define DFC_EV2_4K_FREE_MEMORY_BYTES     5120
 // Octets one answer frame carries, whether the command came wrapped or native.
 // Under secure messaging a frame carries the whole cipher blocks that fit.
 #define DFC_EV1_MAX_FRAME_PAYLOAD        59
+// Octets one wrapped command may carry. A genuine EV1 refuses a wrapped command
+// of more than 60 octets, header and Le included, with 917E
+// (hardware_genuine_ev1_2k_long_commands.vec).
+#define DFC_EV1_MAX_WRAPPED_DATA         54
+// Value file option: GetValue needs no right (EV1 only).
+#define DFC_VALUE_OPTION_LIMITED_CREDIT  0x01
+#define DFC_VALUE_OPTION_FREE_READ       0x02
 #define DFC_EV3_MAX_RESPONSE_PAYLOAD     58
 #define DFC_EV3_ISO_FIDS_PER_FRAME       27
 #define DFC_ISO_FID_SIZE                 2
@@ -281,10 +314,18 @@ static inline void dfc_write_uint32_le(uint8_t output[4], uint32_t value) {
 
 // Extended application and key-set fields.
 #define DFC_EXTENDED_SETTINGS_KEY_SETS                 0x01
+#define DFC_EXTENDED_SETTINGS_VIRTUAL_CARD_KEYS        0x02
 #define DFC_EXTENDED_SETTINGS_APPLICATION_CAPABILITIES 0x04
+#define DFC_EXTENDED_SETTINGS_EV3_DENIED               0x08
+#define DFC_EXTENDED_SETTINGS_RESERVED_MASK            0xE0
 // KeySettings3 Bit4: application deletion with AppMasterKey always enabled.
 #define DFC_EXTENDED_SETTINGS_DELETE_APP_MASTER        0x10
 #define DFC_KEY_SET_NUMBER_MASK                        0x0F
+// Command, file number, comm byte, access rights, key type, key and key version.
+#define DFC_CREATE_TRANSACTION_MAC_FILE_LENGTH         (1 + 5 + DFC_AES_KEY_LENGTH + 1)
+// CreateValueFile, the longest of the commands that make a file.
+#define DFC_LONGEST_FILE_CREATION                      18
+#define DFC_FILE_SECOND_APPLICATION_MASK               0x80
 #define DFC_KEY_SET_SECOND_APPLICATION_MASK            0x80
 #define DFC_KEY_SET_RETRIEVAL_MASK                     0x80
 #define DFC_KEY_SET_NUMBER_PRESENT_MASK                0x40
@@ -311,20 +352,18 @@ bool dfc_transaction_mac_key_type_is_valid(uint8_t value);
 // Returns 16 or 24 for a valid key-set type, and zero for an invalid type.
 size_t dfc_key_set_type_length(uint8_t type);
 uint8_t dfc_key_type_for_set_type(uint8_t type);
-bool dfc_ct_equal(const uint8_t* left, const uint8_t* right, size_t length);
-void dfc_secure_wipe(void* buffer, size_t length);
-uint16_t dfc_crc16_iso14443_extend(uint16_t crc, const uint8_t* data, size_t length);
-uint16_t dfc_crc16_iso14443(const uint8_t* data, size_t length);
-uint32_t dfc_crc32_extend(uint32_t crc, const uint8_t* data, size_t length);
-uint32_t dfc_crc32(const uint8_t* data, size_t length);
 
 // File communication settings
 #define DFC_COMM_PLAIN                    0x00
 #define DFC_COMM_MAC                      0x01
 #define DFC_COMM_ENCIPHERED               0x03
 #define DFC_COMM_MODE_MASK                0x03
+// Stored and reported as given, and used like plain.
+#define DFC_COMM_PLAIN_ALTERNATE          0x02
 // File option bit 7: the file settings are followed by a count of additional access rights.
 #define DFC_FILE_OPTION_ADDITIONAL_RIGHTS 0x80
+// Of a Transaction MAC file on an EV3.
+#define DFC_FILE_OPTION_COUNTER_LIMIT     0x20
 
 #define DFC_TRANSACTION_MAC_KEY_TYPE_AES 0x02
 
@@ -383,13 +422,12 @@ uint32_t dfc_crc32(const uint8_t* data, size_t length);
 #define DFC_KEY_POOL_SIZE 4096
 #endif
 #if DFC_ENABLE_KEY_SETS
-// A key-set application's metadata is at most 7/32 of the key storage it
-// already reserves (one key, two sets is the worst ratio). Keeping that bound
-// in a separate pool preserves every credential that fits in key_pool without
-// charging every application for sixteen sets.
+// Sparse metadata pool for applications that use multiple key sets: per-set
+// versions, per-set types, initialized bitmask, and extra-set key versions and
+// key references. Sized from DFC_KEY_POOL_SIZE with room for a full 16-set
+// application even when most keys are factory zeros.
 #ifndef DFC_KEY_SET_METADATA_POOL_SIZE
-#define DFC_KEY_SET_METADATA_POOL_SIZE \
-    ((DFC_KEY_POOL_SIZE / 32u) * 7u + (((DFC_KEY_POOL_SIZE % 32u) * 7u + 31u) / 32u))
+#define DFC_KEY_SET_METADATA_POOL_SIZE ((DFC_KEY_POOL_SIZE / 16u) * 5u + 64u)
 #endif
 #define DFC_KEY_SET_METADATA_POOL_NONE UINT16_MAX
 #if DFC_KEY_SET_METADATA_POOL_SIZE >= UINT16_MAX
@@ -423,17 +461,6 @@ uint32_t dfc_crc32(const uint8_t* data, size_t length);
 #ifndef DFC_PICC_ATS_MAX
 #define DFC_PICC_ATS_MAX 20
 #endif
-#define DFC_AES_KEY_LENGTH  16
-#define DFC_AES_CMAC_LENGTH 16
-#define DFC_WIRE_MAC_LENGTH 8
-void dfc_truncate_aes_wire_mac(
-    const uint8_t full[DFC_AES_CMAC_LENGTH],
-    uint8_t wire[DFC_WIRE_MAC_LENGTH]);
-bool dfc_aes_wire_mac(
-    const uint8_t key[DFC_AES_KEY_LENGTH],
-    const uint8_t* input,
-    size_t input_len,
-    uint8_t output[DFC_WIRE_MAC_LENGTH]);
 #define DFC_VIRTUAL_CARD_CHALLENGE_LENGTH           DFC_AES_KEY_LENGTH
 #define DFC_VIRTUAL_CARD_CLEAR_DATA_LENGTH          DFC_AES_KEY_LENGTH
 #define DFC_VIRTUAL_CARD_CAPABILITY_LENGTH          2
@@ -445,6 +472,7 @@ bool dfc_aes_wire_mac(
 #define DFC_SDM_COUNTER_LIMIT_MASK                  0x20
 #define DFC_SDM_ENCRYPTED_FILE_MASK                 0x10
 #define DFC_SDM_ASCII_ENCODING_MASK                 0x01
+#define DFC_SDM_UNKNOWN_OPTIONS_MASK                0x0E
 #define DFC_SDM_FREE_ACCESS                         0x0E
 #define DFC_SDM_DENIED_ACCESS                       0x0F
 #define DFC_SDM_OFFSET_LENGTH                       3
@@ -484,8 +512,6 @@ bool dfc_aes_wire_mac(
 #define DFC_ISO7816_SW_CONDITIONS_NOT_SATISFIED_LO  0x85
 #define DFC_ISO7816_SW_WRONG_LENGTH_HI              0x67
 #define DFC_ISO7816_SW_WRONG_LENGTH_LO              0x00
-#define DFC_FORMAT_VERSION                          7
-#define DFC_MIN_READ_FORMAT_VERSION                 4
 #define DFC_PROXIMITY_RANDOM_LENGTH                 8
 #define DFC_PROXIMITY_PUBLISHED_TIME_LENGTH         2
 #define DFC_PROXIMITY_TRANSCRIPT_MAX                (DFC_PROXIMITY_RANDOM_LENGTH * 2)
@@ -495,19 +521,17 @@ bool dfc_aes_wire_mac(
 #define DFC_EV2_TRANSACTION_IDENTIFIER_LENGTH       4
 #define DFC_EV2_CAPABILITY_LENGTH                   6
 #define DFC_EV2_AUTHENTICATION_RESPONSE_LENGTH      32
-#define DFC_EV2_SESSION_VECTOR_LENGTH               32
 #define DFC_EV2_COUNTER_LENGTH                      2
 #define DFC_EV2_ENCRYPTION_LABEL_HIGH               0xA5
 #define DFC_EV2_ENCRYPTION_LABEL_LOW                0x5A
 #define DFC_EV2_MAC_LABEL_HIGH                      0x5A
 #define DFC_EV2_MAC_LABEL_LOW                       0xA5
-#define DFC_EV2_DERIVATION_COUNTER_HIGH             0x00
-#define DFC_EV2_DERIVATION_COUNTER_LOW              0x01
-#define DFC_EV2_DERIVATION_LENGTH_HIGH              0x00
-#define DFC_EV2_DERIVATION_LENGTH_LOW               0x80
 #define DFC_CONFIGURATION_APPLICATION_CAPABILITIES  0x05
 #define DFC_CONFIGURATION_USER_ATS                  0x02
+#define DFC_CONFIGURATION_DEFAULT_KEY               0x01
+#define DFC_DEFAULT_KEY_LENGTH                      (DFC_MAX_KEY_LEN + 1) // With its version
 #define DFC_CONFIGURATION_SECURE_MESSAGING          0x04
+#define DFC_CONFIGURATION_DF_NAME                   0x06
 #define DFC_CONFIGURATION_CARD_OR_APPLICATION       0x00
 #define DFC_CONFIGURATION_DISABLE_FORMAT            0x01
 #define DFC_CONFIGURATION_RANDOM_ID                 0x02
@@ -518,6 +542,12 @@ bool dfc_aes_wire_mac(
 #define DFC_CONFIGURATION_EV1_PICC_RESERVED_MASK    0xFC
 #define DFC_CONFIGURATION_APPLICATION_RESERVED_MASK 0xFE
 #define DFC_TRANSACTION_TIMER_EXPIRY_MILLISECONDS   1000
+// A genuine EV3 still answered after 10.4 s and 104.9 s of waiting, and no longer after
+// 10.9 s and 105.4 s (hardware_physical_ev3_8k_pcsc_timer_2 and _3).
+#define DFC_TRANSACTION_TIMER_MEDIUM                0x02
+#define DFC_TRANSACTION_TIMER_LONG                  0x03
+#define DFC_TRANSACTION_TIMER_MEDIUM_MILLISECONDS   10500
+#define DFC_TRANSACTION_TIMER_LONG_MILLISECONDS     105000
 #define DFC_SET_CONFIGURATION_OPTION_OFFSET         1
 #define DFC_SET_CONFIGURATION_DATA_OFFSET           2
 #define DFC_APPLICATION_CAPABILITY_DATA_LENGTH      10
@@ -542,6 +572,8 @@ bool dfc_aes_wire_mac(
 
 size_t dfc_key_len_for_cipher(uint8_t cipher);
 size_t dfc_block_size_for_cipher(uint8_t cipher);
+// The checksum inside enciphered data: CRC16 in a D40 session, CRC32 in others.
+size_t dfc_secure_messaging_crc_length(uint8_t cipher);
 
 bool dfc_desfire_uid_is_detectable(const uint8_t* uid, size_t uid_len);
 const char* dfc_authentication_mode_to_string(uint8_t auth_command);
@@ -570,8 +602,10 @@ bool dfc_wrap_native_response_as_iso7816(
     size_t output_capacity,
     size_t* output_len);
 
-// Rotate an N-byte buffer left by one byte (used in the RndA/RndB challenge rotation).
-void dfc_rotate_left(uint8_t* buffer, size_t len);
+// The cipher family an authentication command selects.
+static inline DfcCipher dfc_cipher_for_authentication(uint8_t auth_command) {
+    return auth_command == DFC_CMD_AUTHENTICATE_AES ? DfcCipherAes : DfcCipherDes;
+}
 
 bool dfc_worker_aes_cbc_decrypt(
     const uint8_t* key,

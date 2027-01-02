@@ -7,6 +7,8 @@
 #include "dfc_common.h"
 #include "dfc_sdm_i.h"
 
+#if DFC_ENABLE_DESFIRE
+
 #define SDM_ASCII_OCTETS_PER_BYTE 2
 #define SDM_WIRE_MAC_LENGTH       8
 #define SDM_ASCII_MAC_LENGTH      (SDM_WIRE_MAC_LENGTH * SDM_ASCII_OCTETS_PER_BYTE)
@@ -379,3 +381,31 @@ cleanup:
     return status;
 #endif
 }
+
+#if DFC_ENABLE_SDM
+size_t dfc_sdm_layout_fields(DfcSdmLayout* layout, uint32_t* fields[DFC_SDM_LAYOUT_MAX_FIELDS]) {
+    const uint8_t meta_read = (uint8_t)(layout->access_rights >> DFC_SDM_META_READ_SHIFT);
+    const uint8_t file_read =
+        (uint8_t)((layout->access_rights >> DFC_SDM_FILE_READ_SHIFT) & DFC_SDM_ACCESS_MASK);
+    size_t count = 0;
+    if(meta_read == DFC_SDM_FREE_ACCESS) {
+        if(layout->options & DFC_SDM_UID_MIRROR_MASK) fields[count++] = &layout->uid_offset;
+        if(layout->options & DFC_SDM_COUNTER_MIRROR_MASK)
+            fields[count++] = &layout->read_counter_offset;
+    } else if(meta_read < DFC_SDM_FREE_ACCESS) {
+        fields[count++] = &layout->picc_data_offset;
+    }
+    if(file_read != DFC_SDM_DENIED_ACCESS) {
+        fields[count++] = &layout->mac_input_offset;
+        if(layout->options & DFC_SDM_ENCRYPTED_FILE_MASK) {
+            fields[count++] = &layout->encrypted_file_offset;
+            fields[count++] = &layout->encrypted_file_length;
+        }
+        fields[count++] = &layout->mac_offset;
+    }
+    if(layout->options & DFC_SDM_COUNTER_LIMIT_MASK) fields[count++] = &layout->read_counter_limit;
+    return count;
+}
+#endif
+
+#endif // DFC_ENABLE_DESFIRE

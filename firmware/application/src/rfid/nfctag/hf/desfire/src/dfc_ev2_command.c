@@ -1,5 +1,7 @@
 #include "dfc_ev2_command.h"
 
+#if DFC_ENABLE_DESFIRE
+
 DfcEv2CommandMetadata dfc_ev2_command_metadata(uint8_t command) {
     DfcEv2CommandMetadata metadata = {.encrypted_header_length = DfcEv2NoEncryptedHeader};
     uint8_t base = dfc_file_command_base(command);
@@ -95,3 +97,52 @@ DfcEv2CommandMetadata dfc_ev2_command_metadata(uint8_t command) {
 
     return metadata;
 }
+
+// The same for a genuine EV2 4K and EV3 8K. What is not listed is left to the handlers.
+static const DfcCommandLength ev2_commands[] = {
+    {DFC_CMD_AUTHENTICATE_LEGACY, 1, 1},
+    {DFC_CMD_CREDIT, 5, 5},
+    {DFC_CMD_AUTHENTICATE_ISO, 1, 1},
+    {DFC_CMD_LIMITED_CREDIT, 5, 5},
+    // Of these two only the bare command is refused for its length before its place.
+    {DFC_CMD_GET_FILE_COUNTERS, 1, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_CREATE_TRANSACTION_MAC_FILE, 1, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_WRITE_RECORD, 7, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_WRITE_RECORD_ISO, 7, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_WRITE_DATA, 7, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_WRITE_DATA_ISO, 7, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_CHANGE_KEY_SETTINGS, 4, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_SET_CONFIGURATION, 1, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_CHANGE_FILE_SETTINGS, 4, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_GET_KEY_VERSION, 1, 2},
+    {DFC_CMD_GET_VALUE, 1, 1},
+    {DFC_CMD_AUTHENTICATE_AES, 1, 1},
+    {DFC_CMD_READ_RECORDS, 7, 7},
+    {DFC_CMD_READ_RECORDS_ISO, 7, 7},
+    {DFC_CMD_READ_DATA, 7, 7},
+    {DFC_CMD_READ_DATA_ISO, 7, 7},
+    {DFC_CMD_CREATE_CYCLIC_RECORD_FILE, 10, 12},
+    {DFC_CMD_CREATE_LINEAR_RECORD_FILE, 10, 12},
+    {DFC_CMD_CHANGE_KEY, 4, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_CREATE_APPLICATION, 5, DFC_COMMAND_ANY_LENGTH},
+    {DFC_CMD_CREATE_BACKUP_DATA_FILE, 7, 9},
+    {DFC_CMD_CREATE_VALUE_FILE, 17, 17},
+    {DFC_CMD_CREATE_STD_DATA_FILE, 7, 9},
+    {DFC_CMD_DELETE_APPLICATION, 3, 3},
+    {DFC_CMD_DEBIT, 5, 5},
+    {DFC_CMD_DELETE_FILE, 1, 1},
+    {DFC_CMD_CLEAR_RECORD_FILE, 1, 1},
+    {DFC_CMD_GET_FILE_SETTINGS, 1, 1},
+    {DFC_CMD_FORMAT_PICC, 0, 0},
+#if DFC_ENABLE_TRANSACTION_MAC
+    {DFC_CMD_COMMIT_READER_ID, 1, DFC_COMMAND_ANY_LENGTH},
+#endif
+};
+
+const DfcCommandLength* dfc_ev2_command_length(uint8_t command) {
+    for(size_t i = 0; i < sizeof(ev2_commands) / sizeof(ev2_commands[0]); i++)
+        if(ev2_commands[i].command == command) return &ev2_commands[i];
+    return NULL;
+}
+
+#endif // DFC_ENABLE_DESFIRE

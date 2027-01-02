@@ -59,10 +59,20 @@ bool dfc_random_fill(uint8_t* buf, size_t len);
 // Starts one public PICC operation. Ports clear the previous operation's
 // failure classification here; the classification remains readable by every
 // layer handling the current operation.
+// Ports whose entropy source never supports caller-driven retries may define
+// DFC_PORT_RANDOM_NO_RETRY=1 so the compiler constant-folds retry checks away.
+#if defined(DFC_PORT_RANDOM_NO_RETRY) && DFC_PORT_RANDOM_NO_RETRY
+static inline void dfc_random_operation_begin(void) {
+}
+static inline bool dfc_random_failure_is_retryable(void) {
+    return false;
+}
+#else
 void dfc_random_operation_begin(void);
 // True only when the caller controls the source and can retry after adding
 // more bytes. Terminal entropy/backend failures return false.
 bool dfc_random_failure_is_retryable(void);
+#endif
 
 /* Object allocation.
  *
@@ -80,6 +90,8 @@ typedef enum {
     DfcAllocByteBuf,
     DfcAllocCommandChain,
     DfcAllocTransactionSnapshot,
+    DfcAllocSdmRead,
+    DfcAllocPendingCommand,
     DfcAllocCount,
 } DfcAllocTag;
 

@@ -20,6 +20,10 @@
     (1 + DFC_EV2_COUNTER_LENGTH + DFC_EV2_TRANSACTION_IDENTIFIER_LENGTH)
 #define DFC_EV2_PADDING_MARKER 0x80
 
+#define DFC_EV2_ENCRYPTION_LABEL \
+    ((uint16_t)(DFC_EV2_ENCRYPTION_LABEL_HIGH << 8 | DFC_EV2_ENCRYPTION_LABEL_LOW))
+#define DFC_EV2_MAC_LABEL ((uint16_t)(DFC_EV2_MAC_LABEL_HIGH << 8 | DFC_EV2_MAC_LABEL_LOW))
+
 // Largest body one EV2 MAC covers. A chained command is MACed as a whole, so
 // this is sized above one frame.
 #ifndef DFC_EV2_MAC_DATA_MAX
@@ -31,10 +35,6 @@ typedef enum {
     DfcEv2DirectionCommand,
     DfcEv2DirectionResponse,
 } DfcEv2Direction;
-
-void dfc_ev2_rotate_left(
-    const uint8_t input[DFC_EV2_RANDOM_LENGTH],
-    uint8_t output[DFC_EV2_RANDOM_LENGTH]);
 
 // SesAuthENCKey and SesAuthMACKey from the static key and both challenges.
 bool dfc_ev2_derive_session_keys(
@@ -100,5 +100,4 @@ bool dfc_ev2_decrypt_data(
     size_t* clear_len,
     bool allow_unpadded);
 
-// Comparison whose duration does not depend on where two MACs differ.
 #endif // DFC_ENABLE_EV2_SECURE_MESSAGING

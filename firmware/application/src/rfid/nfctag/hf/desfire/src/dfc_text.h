@@ -17,32 +17,9 @@
 
 #include "dfc_credential.h"
 #include "dfc_der.h"
-
-// Largest .dfc value this codec will handle. Text is an order of magnitude
-// looser than the octets it compiles to, so this is generous rather than tight.
-#define DFC_TEXT_MAX_SIZE 65536
-
-// One error vocabulary for both encodings: the classes of section 2.4.
-typedef DfcDerStatus DfcTextStatus;
-
-#define DfcTextOk          DfcDerOk
-#define DfcTextMalformed   DfcDerMalformed
-#define DfcTextUnsupported DfcDerUnsupported
-#define DfcTextCapacity    DfcDerCapacity
-
-#define DFC_TEXT_ERROR_MESSAGE_MAX 96
-
-// Where a parse failed. `line` is 1-based and 0 when the fault belongs to the
-// document rather than to one line, which is what a person authoring a .dfc by
-// hand needs in order to find it.
-typedef struct {
-    size_t line;
-    char message[DFC_TEXT_ERROR_MESSAGE_MAX];
-} DfcTextError;
+#include "dfc_text_lines.h"
 
 #if DFC_ENABLE_TEXT_CODEC
-
-const char* dfc_text_status_name(DfcTextStatus status);
 
 // Parse `len` octets of `text` into `credential`, which is cleared first.
 // `detail` may be NULL. Enforces section 2.1 in full plus the section 2.2.4
@@ -52,6 +29,16 @@ const char* dfc_text_status_name(DfcTextStatus status);
 DfcTextStatus
     dfc_text_parse(DfcCredential* credential, const char* text, size_t len, DfcTextError* detail);
 
+// Streaming form of dfc_text_parse: pulls successive chunks from `source` into
+// caller-provided `window` (`window_capacity` must fit the longest line).
+DfcTextStatus dfc_text_parse_stream(
+    DfcCredential* credential,
+    DfcTextSource source,
+    void* context,
+    char* window,
+    size_t window_capacity,
+    DfcTextError* detail);
+
 // Write the canonical text of `credential` into `out`, which is NUL-terminated
 // when there is room for the terminator. `*len` receives the octet count the
 // text occupies, excluding that terminator, whether or not it fit. Returns
@@ -59,10 +46,6 @@ DfcTextStatus
 // itself is not representable. Passing NULL and a `cap` of 0 sizes the text
 // without writing it.
 DfcTextStatus dfc_text_write(const DfcCredential* credential, char* out, size_t cap, size_t* len);
-
-// A sink for streamed text: it receives successive chunks of the document in order
-// and returns false to abort (for example on a storage error).
-typedef bool (*DfcTextSink)(void* context, const char* data, size_t len);
 
 // Write the canonical text of `credential` by handing successive chunks to `sink`,
 // without ever holding the whole document in memory (the streaming form of

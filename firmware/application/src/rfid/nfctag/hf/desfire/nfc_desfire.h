@@ -16,14 +16,10 @@
 #include "nfc_14a.h"
 #include "tag_emulation.h"
 
-/* 'DFR1'. Bumped only when the persisted layout changes incompatibly. dfc-core
- * 2.0.0's DfcCredential again reorders and resizes every member relative to
- * the v2 Unreleased snapshot v4 was built against (tagged unions for
- * file-type state, pooled key-set metadata, compacted DER field indexing),
- * so a v4 slot must not be reinterpreted as v5; info_is_valid() rejects it
- * and build_defaults() replaces it, same as any other capacity mismatch. */
+/* 'DFR1'. Version bumps when the persisted layout changes; older slots then
+ * fall back to defaults. 6: dfc-core 2.3.0. */
 #define NFC_DESFIRE_MAGIC   0x44465231u
-#define NFC_DESFIRE_VERSION 5u
+#define NFC_DESFIRE_VERSION 6u
 
 /**
  * Per-slot persisted data.
@@ -70,6 +66,9 @@ DfcCredential *nfc_tag_desfire_get_credential(void);
  * with no stored record never runs the load callback, so build the defaults in
  * RAM (nothing is written to flash). False if type is not a DESFire type. */
 bool nfc_tag_desfire_prepare_load(tag_specific_type_t type);
+
+/* False if the file pool cannot hold every file in full. */
+bool nfc_tag_desfire_materialize(DfcCredential *credential, uint8_t *scratch, size_t scratch_len);
 
 /* Re-validate and re-bind the engine after a host command rewrites the slot
  * buffer in place. Returns false if the blob failed validation. */

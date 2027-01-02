@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "cmac_internal.h"
-#include "dfc_common.h"
+#include "dfc_base.h"
 
 static inline void dfc_cmac_xor_in_place(uint8_t* value, const uint8_t* mask, size_t length) {
     for(size_t i = 0; i < length; i++) {

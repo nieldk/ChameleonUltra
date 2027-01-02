@@ -1,9 +1,41 @@
 #include "dfc_emulator_commands_i.h"
 #include "dfc_credential_i.h"
 
-#if DFC_ENABLE_EMULATOR && DFC_ENABLE_RECORD_FILES
+#if DFC_ENABLE_DESFIRE_EMULATOR && DFC_ENABLE_RECORD_FILES
 
 #define read_uint24_le dfc_emulator_read_uint24_le
+
+// The record file a command may change under `access` (write or read&write), or NULL
+// after appending the refusal.
+static DfcFile* record_file_for(
+    DfcEmulator* emulator,
+    uint8_t number,
+    DfcFileAccess access,
+    DfcByteBuf* tx_buffer) {
+    DfcFile* file = dfc_emulator_find_selected_file(emulator, number, NULL);
+    if(!file ||
+       (file->type != DFC_FILE_TYPE_LINEAR_RECORD && file->type != DFC_FILE_TYPE_CYCLIC_RECORD)) {
+        dfc_bytebuf_append_byte(
+            tx_buffer, dfc_emulator_file_lookup_failure_status(number, file != NULL));
+        return NULL;
+    }
+    if(!dfc_emulator_file_access_allowed(emulator, file, access)) {
+        dfc_bytebuf_append_byte(
+            tx_buffer,
+            access == DfcFileAccessWrite ?
+                dfc_emulator_command_file_access_refusal_status(file, true) :
+                dfc_emulator_command_file_read_write_refusal_status(file));
+        return NULL;
+    }
+    // Only a reader the file's rights admit learns anything about how it is stored.
+    if(!dfc_emulator_record_storage_is_consistent(file)) {
+        // The stored bytes do not cover the declared records: refuse, never index.
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_OUT_OF_EEPROM);
+        return NULL;
+    }
+    return file;
+}
+
 void dfc_emulator_command_write_record(
     DfcEmulator* emulator,
     const uint8_t* apdu,
@@ -13,31 +45,14 @@ void dfc_emulator_command_write_record(
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return;
     }
-    DfcFile* file = dfc_emulator_find_selected_file(emulator, apdu[1], NULL);
-    if(!file ||
-       (file->type != DFC_FILE_TYPE_LINEAR_RECORD && file->type != DFC_FILE_TYPE_CYCLIC_RECORD)) {
-        dfc_bytebuf_append_byte(
-            tx_buffer, dfc_emulator_file_lookup_failure_status(apdu[1], file != NULL));
-        return;
-    }
-    if(!dfc_emulator_command_file_allows_write(file, emulator)) {
-        dfc_bytebuf_append_byte(
-            tx_buffer, dfc_emulator_command_file_access_refusal_status(file, true));
-        return;
-    }
-    // Only a reader the file's rights admit learns anything about how it is stored.
-    if(!dfc_emulator_record_storage_is_consistent(file)) {
-        // The stored bytes do not cover the declared records: refuse, never index.
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_OUT_OF_EEPROM);
-        return;
-    }
-
     uint32_t offset = read_uint24_le(apdu + 2);
     uint32_t write_len = read_uint24_le(apdu + 5);
     if(write_len == 0) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PARAMETER_ERROR);
         return;
     }
+    DfcFile* file = record_file_for(emulator, apdu[1], DfcFileAccessWrite, tx_buffer);
+    if(!file) return;
     uint8_t comm = dfc_emulator_file_effective_comm_settings(
         emulator, file, DfcFileAccessWrite, file->comm_settings);
     const uint8_t* record_data = NULL;
@@ -48,6 +63,7 @@ void dfc_emulator_command_write_record(
         apdu_len,
         7,
         comm,
+        write_len,
         emulator->pending_chain,
         sizeof(emulator->pending_chain),
         &record_data,
@@ -102,41 +118,31 @@ void dfc_emulator_command_write_record(
         return;
     }
 
-    size_t record_index = 0;
-    if(operation == RecordTransactionWrite) {
+    // A linear file with no room left refuses the first write in a
+    // transaction. Further writes target the record that call created.
+    if(operation != RecordTransactionWrite &&
+       file->state.record.count >= file->state.record.max_records &&
+       file->type == DFC_FILE_TYPE_LINEAR_RECORD) {
+        dfc_secure_wipe(emulator->pending_chain, scratch_len);
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_BOUNDARY_ERROR);
+        return;
+    }
 #if DFC_ENABLE_TRANSACTION_MAC
-        if(!dfc_emulator_command_transaction_mac_add_data(
-               emulator, apdu[0], apdu[1], offset, write_len, record_data, clear_len)) {
+    if(!dfc_emulator_command_transaction_mac_add_data(
+           emulator, apdu[0], apdu[1], offset, write_len, record_data, clear_len)) {
 #if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
-            if(!transaction_snapshot_was_active) dfc_emulator_abort_transaction_snapshot(emulator);
+        if(!transaction_snapshot_was_active) dfc_emulator_abort_transaction_snapshot(emulator);
 #endif
-            dfc_secure_wipe(emulator->pending_chain, scratch_len);
-            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_BOUNDARY_ERROR);
-            return;
-        }
-#endif
-        record_index = emulator->transaction_record_numbers[file_index];
-    } else {
-        // A linear file with no room left refuses the first write in a
-        // transaction. Further writes target the record that call created.
-        if(file->state.record.count >= file->state.record.max_records &&
-           file->type == DFC_FILE_TYPE_LINEAR_RECORD) {
-            dfc_secure_wipe(emulator->pending_chain, scratch_len);
-            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_BOUNDARY_ERROR);
-            return;
-        }
-#if DFC_ENABLE_TRANSACTION_MAC
-        if(!dfc_emulator_command_transaction_mac_add_data(
-               emulator, apdu[0], apdu[1], offset, write_len, record_data, clear_len)) {
-#if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
-            if(!transaction_snapshot_was_active) dfc_emulator_abort_transaction_snapshot(emulator);
-#endif
-            dfc_secure_wipe(emulator->pending_chain, scratch_len);
-            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_BOUNDARY_ERROR);
-            return;
-        }
+        dfc_secure_wipe(emulator->pending_chain, scratch_len);
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_BOUNDARY_ERROR);
+        return;
+    }
 #endif
 
+    size_t record_index = 0;
+    if(operation == RecordTransactionWrite) {
+        record_index = emulator->transaction_record_numbers[file_index];
+    } else {
         record_index = file->state.record.count;
         if(file->type == DFC_FILE_TYPE_CYCLIC_RECORD &&
            file->state.record.count >= usable_capacity) {
@@ -170,29 +176,17 @@ void dfc_emulator_command_update_record(
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return;
     }
-    DfcFile* file = dfc_emulator_find_selected_file(emulator, apdu[1], NULL);
-    if(!file ||
-       (file->type != DFC_FILE_TYPE_LINEAR_RECORD && file->type != DFC_FILE_TYPE_CYCLIC_RECORD)) {
-        dfc_bytebuf_append_byte(
-            tx_buffer, dfc_emulator_file_lookup_failure_status(apdu[1], file != NULL));
-        return;
-    }
-    if(!dfc_emulator_command_file_allows_read_write(file, emulator)) {
-        dfc_bytebuf_append_byte(
-            tx_buffer, dfc_emulator_command_file_read_write_refusal_status(file));
-        return;
-    }
-    // Only a reader the file's rights admit learns anything about how it is stored.
-    if(!dfc_emulator_record_storage_is_consistent(file)) {
-        // The stored bytes do not cover the declared records: refuse, never index.
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_OUT_OF_EEPROM);
-        return;
-    }
     uint32_t record_number = read_uint24_le(apdu + 2);
     uint32_t offset = read_uint24_le(apdu + 5);
     uint32_t write_length = read_uint24_le(apdu + 8);
+    if(write_length == 0) {
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PARAMETER_ERROR);
+        return;
+    }
+    DfcFile* file = record_file_for(emulator, apdu[1], DfcFileAccessReadWrite, tx_buffer);
+    if(!file) return;
     if(record_number >= file->state.record.count || offset >= file->state.record.size ||
-       write_length == 0 || offset + write_length > file->state.record.size) {
+       offset + write_length > file->state.record.size) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_BOUNDARY_ERROR);
         return;
     }
@@ -206,6 +200,7 @@ void dfc_emulator_command_update_record(
         apdu_len,
         DFC_UPDATE_RECORD_HEADER_SIZE - 1,
         comm,
+        write_length,
         emulator->pending_chain,
         sizeof(emulator->pending_chain),
         &update_data,
@@ -282,24 +277,8 @@ void dfc_emulator_command_clear_record_file(
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return;
     }
-    DfcFile* file = dfc_emulator_find_selected_file(emulator, apdu[1], NULL);
-    if(!file ||
-       (file->type != DFC_FILE_TYPE_LINEAR_RECORD && file->type != DFC_FILE_TYPE_CYCLIC_RECORD)) {
-        dfc_bytebuf_append_byte(
-            tx_buffer, dfc_emulator_file_lookup_failure_status(apdu[1], file != NULL));
-        return;
-    }
-    if(!dfc_emulator_command_file_allows_read_write(file, emulator)) {
-        dfc_bytebuf_append_byte(
-            tx_buffer, dfc_emulator_command_file_read_write_refusal_status(file));
-        return;
-    }
-    // Only a reader the file's rights admit learns anything about how it is stored.
-    if(!dfc_emulator_record_storage_is_consistent(file)) {
-        // The stored bytes do not cover the declared records: refuse, never index.
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_OUT_OF_EEPROM);
-        return;
-    }
+    DfcFile* file = record_file_for(emulator, apdu[1], DfcFileAccessReadWrite, tx_buffer);
+    if(!file) return;
 #if DFC_ENABLE_TRANSACTION_MAC
     if(!dfc_emulator_command_transaction_mac_can_add_clear_record(emulator)) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_BOUNDARY_ERROR);

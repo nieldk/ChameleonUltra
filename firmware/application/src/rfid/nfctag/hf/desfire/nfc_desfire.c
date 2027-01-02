@@ -441,6 +441,61 @@ static bool bind_session(void) {
     return true;
 }
 
+/* Grow each file to its full allocation, so reads past the loaded part work.
+ * From dfc-core 2.1.0, dropped upstream. */
+bool nfc_tag_desfire_materialize(
+    DfcCredential* credential,
+    uint8_t* scratch,
+    size_t scratch_len) {
+    if(!credential || !scratch) return false;
+    bool complete = true;
+    for(size_t i = 0; i < credential->num_files; i++) {
+        DfcFile* file = &credential->files[i];
+        size_t want;
+        if(file->type == 0x00 || file->type == 0x01) {
+            uint32_t declared_size;
+            if(!dfc_file_get_declared_size(file, &declared_size)) return false;
+            want = declared_size;
+        } else if(file->type == 0x03 || file->type == 0x04) {
+            want = (size_t)file->state.record.count * (size_t)file->state.record.size;
+        } else {
+            continue; // value files hold no pool slice
+        }
+        if(file->data_len >= want) {
+            file->contents_complete = true;
+            continue;
+        }
+        // Park the known prefix in scratch while the slice is reallocated.
+        size_t known_len = file->data_len;
+        if(known_len > scratch_len) {
+            complete = false;
+            continue;
+        }
+        if(known_len > 0 && file->data_offset != DFC_FILE_POOL_NONE &&
+           file->data_offset + known_len == credential->file_pool_used &&
+           want <= DFC_MAX_FILE_DATA &&
+           want - known_len <= dfc_credential_file_pool_free(credential)) {
+            size_t grow = want - known_len;
+            memset(credential->file_pool + credential->file_pool_used, 0, grow);
+            credential->file_pool_used = (DfcFilePoolSize)(credential->file_pool_used + grow);
+            file->data_len = (DfcFilePoolSize)want;
+            file->contents_complete = true;
+            continue;
+        }
+        const uint8_t* src = dfc_file_data_const(credential, file);
+        if(src && known_len) memcpy(scratch, src, known_len);
+
+        if(!dfc_file_resize(credential, file, want)) {
+            complete = false;
+            continue;
+        }
+        uint8_t* dst = dfc_file_data(credential, file);
+        if(dst && known_len) memcpy(dst, scratch, known_len);
+        file->contents_complete = true;
+    }
+    return complete;
+}
+
 int nfc_tag_desfire_data_loadcb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
     (void)type;
     int info_size = sizeof(nfc_tag_desfire_information_t);

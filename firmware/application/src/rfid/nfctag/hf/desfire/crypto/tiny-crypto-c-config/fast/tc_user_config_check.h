@@ -165,6 +165,21 @@
 #if !defined(TC_AES_GCM_SEAL_WIDTHS) || TC_AES_GCM_SEAL_WIDTHS != 8
 #error "TC_AES_GCM_SEAL_WIDTHS mismatch"
 #endif
+#if !defined(TC_AES_HARDWARE_BLOCK) || TC_AES_HARDWARE_BLOCK != 0
+#error "TC_AES_HARDWARE_BLOCK mismatch"
+#endif
+#if !defined(TC_AES_HARDWARE_CBC_ENCRYPT) || TC_AES_HARDWARE_CBC_ENCRYPT != 0
+#error "TC_AES_HARDWARE_CBC_ENCRYPT mismatch"
+#endif
+#if !defined(TC_AES_HARDWARE_CBC_MAC) || TC_AES_HARDWARE_CBC_MAC != 0
+#error "TC_AES_HARDWARE_CBC_MAC mismatch"
+#endif
+#if !defined(TC_AES_HARDWARE_CCM) || TC_AES_HARDWARE_CCM != 0
+#error "TC_AES_HARDWARE_CCM mismatch"
+#endif
+#if !defined(TC_AES_HARDWARE_DECRYPT_BLOCK) || TC_AES_HARDWARE_DECRYPT_BLOCK != 0
+#error "TC_AES_HARDWARE_DECRYPT_BLOCK mismatch"
+#endif
 #if !defined(TC_AES_KEY_BITS) || TC_AES_KEY_BITS != 128
 #error "TC_AES_KEY_BITS mismatch"
 #endif
@@ -353,6 +368,9 @@
 #endif
 #if !defined(TC_DES_CMAC_TDEA3_VERIFY) || TC_DES_CMAC_TDEA3_VERIFY != 0
 #error "TC_DES_CMAC_TDEA3_VERIFY mismatch"
+#endif
+#if !defined(TC_DES_CONTEXT_MAX_KEYS) || TC_DES_CONTEXT_MAX_KEYS != 3
+#error "TC_DES_CONTEXT_MAX_KEYS mismatch"
 #endif
 #if !defined(TC_DES_ENABLE_CBC) || TC_DES_ENABLE_CBC != 1
 #error "TC_DES_ENABLE_CBC mismatch"
@@ -555,6 +573,12 @@
 #if !defined(TC_EC_GENERATE_CURVES) || TC_EC_GENERATE_CURVES != 128
 #error "TC_EC_GENERATE_CURVES mismatch"
 #endif
+#if !defined(TC_EC_HARDWARE_ECDH) || TC_EC_HARDWARE_ECDH != 0
+#error "TC_EC_HARDWARE_ECDH mismatch"
+#endif
+#if !defined(TC_EC_HARDWARE_ECDSA_VERIFY) || TC_EC_HARDWARE_ECDSA_VERIFY != 0
+#error "TC_EC_HARDWARE_ECDSA_VERIFY mismatch"
+#endif
 #if !defined(TC_EC_POINT_CURVES) || TC_EC_POINT_CURVES != 128
 #error "TC_EC_POINT_CURVES mismatch"
 #endif
@@ -611,6 +635,9 @@
 #endif
 #if !defined(TC_ENABLE_BLAKE2) || TC_ENABLE_BLAKE2 != 0
 #error "TC_ENABLE_BLAKE2 mismatch"
+#endif
+#if !defined(TC_ENABLE_BLOWFISH) || TC_ENABLE_BLOWFISH != 0
+#error "TC_ENABLE_BLOWFISH mismatch"
 #endif
 #if !defined(TC_ENABLE_CHACHA20) || TC_ENABLE_CHACHA20 != 0
 #error "TC_ENABLE_CHACHA20 mismatch"
@@ -684,6 +711,12 @@
 #if !defined(TC_ENABLE_EC) || TC_ENABLE_EC != 0
 #error "TC_ENABLE_EC mismatch"
 #endif
+#if !defined(TC_ENABLE_ED25519) || TC_ENABLE_ED25519 != 0
+#error "TC_ENABLE_ED25519 mismatch"
+#endif
+#if !defined(TC_ENABLE_ED448) || TC_ENABLE_ED448 != 0
+#error "TC_ENABLE_ED448 mismatch"
+#endif
 #if !defined(TC_ENABLE_FASCN) || TC_ENABLE_FASCN != 0
 #error "TC_ENABLE_FASCN mismatch"
 #endif
@@ -708,8 +741,14 @@
 #if !defined(TC_ENABLE_LDS) || TC_ENABLE_LDS != 0
 #error "TC_ENABLE_LDS mismatch"
 #endif
+#if !defined(TC_ENABLE_LRP) || TC_ENABLE_LRP != 0
+#error "TC_ENABLE_LRP mismatch"
+#endif
 #if !defined(TC_ENABLE_MD5) || TC_ENABLE_MD5 != 0
 #error "TC_ENABLE_MD5 mismatch"
+#endif
+#if !defined(TC_ENABLE_ML_DSA) || TC_ENABLE_ML_DSA != 0
+#error "TC_ENABLE_ML_DSA mismatch"
 #endif
 #if !defined(TC_ENABLE_OSDP_SC) || TC_ENABLE_OSDP_SC != 0
 #error "TC_ENABLE_OSDP_SC mismatch"
@@ -810,7 +849,7 @@
 #if !defined(TC_ENABLE_SSKDF) || TC_ENABLE_SSKDF != 0
 #error "TC_ENABLE_SSKDF mismatch"
 #endif
-#if !defined(TC_ENABLE_TLV) || TC_ENABLE_TLV != 0
+#if !defined(TC_ENABLE_TLV) || TC_ENABLE_TLV != 1
 #error "TC_ENABLE_TLV mismatch"
 #endif
 #if !defined(TC_ENABLE_TRUST_ANCHOR_FORMAT) || TC_ENABLE_TRUST_ANCHOR_FORMAT != 0
@@ -848,6 +887,9 @@
 #endif
 #if !defined(TC_ENABLE_X509_ANCHOR_CONVERSION) || TC_ENABLE_X509_ANCHOR_CONVERSION != 0
 #error "TC_ENABLE_X509_ANCHOR_CONVERSION mismatch"
+#endif
+#if !defined(TC_ENABLE_X509_BASELINE_REQUIREMENTS) || TC_ENABLE_X509_BASELINE_REQUIREMENTS != 0
+#error "TC_ENABLE_X509_BASELINE_REQUIREMENTS mismatch"
 #endif
 #if !defined(TC_ENABLE_X509_CERTIFICATE) || TC_ENABLE_X509_CERTIFICATE != 0
 #error "TC_ENABLE_X509_CERTIFICATE mismatch"
@@ -926,6 +968,30 @@
 #endif
 #if !defined(TC_ENABLE_X509_TIME) || TC_ENABLE_X509_TIME != 0
 #error "TC_ENABLE_X509_TIME mismatch"
+#endif
+#if !defined(TC_FOOTGUN_CITE_TEST_OIDS) || TC_FOOTGUN_CITE_TEST_OIDS != 0
+#error "TC_FOOTGUN_CITE_TEST_OIDS mismatch"
+#endif
+#if !defined(TC_FOOTGUN_DES_WEAK_KEYS) || TC_FOOTGUN_DES_WEAK_KEYS != 1
+#error "TC_FOOTGUN_DES_WEAK_KEYS mismatch"
+#endif
+#if !defined(TC_FOOTGUN_EAX_PRIME) || TC_FOOTGUN_EAX_PRIME != 0
+#error "TC_FOOTGUN_EAX_PRIME mismatch"
+#endif
+#if !defined(TC_FOOTGUN_RSA_RAW) || TC_FOOTGUN_RSA_RAW != 0
+#error "TC_FOOTGUN_RSA_RAW mismatch"
+#endif
+#if !defined(TC_FOOTGUN_SHORT_TAGS) || TC_FOOTGUN_SHORT_TAGS != 0
+#error "TC_FOOTGUN_SHORT_TAGS mismatch"
+#endif
+#if !defined(TC_FOOTGUN_SINGLE_DES) || TC_FOOTGUN_SINGLE_DES != 1
+#error "TC_FOOTGUN_SINGLE_DES mismatch"
+#endif
+#if !defined(TC_FOOTGUN_UNCHECKED_SIGNING_CERTIFICATE) || TC_FOOTGUN_UNCHECKED_SIGNING_CERTIFICATE != 0
+#error "TC_FOOTGUN_UNCHECKED_SIGNING_CERTIFICATE mismatch"
+#endif
+#if !defined(TC_FOOTGUN_UNSIGNED_CHUID) || TC_FOOTGUN_UNSIGNED_CHUID != 0
+#error "TC_FOOTGUN_UNSIGNED_CHUID mismatch"
 #endif
 #if !defined(TC_HKDF_SHA1_DERIVE) || TC_HKDF_SHA1_DERIVE != 0
 #error "TC_HKDF_SHA1_DERIVE mismatch"
@@ -1008,6 +1074,9 @@
 #if !defined(TC_HMAC_SHA256_GENERATE_STREAM) || TC_HMAC_SHA256_GENERATE_STREAM != 0
 #error "TC_HMAC_SHA256_GENERATE_STREAM mismatch"
 #endif
+#if !defined(TC_HMAC_SHA256_HARDWARE_DIGEST) || TC_HMAC_SHA256_HARDWARE_DIGEST != 0
+#error "TC_HMAC_SHA256_HARDWARE_DIGEST mismatch"
+#endif
 #if !defined(TC_HMAC_SHA256_VERIFY) || TC_HMAC_SHA256_VERIFY != 0
 #error "TC_HMAC_SHA256_VERIFY mismatch"
 #endif
@@ -1031,6 +1100,9 @@
 #endif
 #if !defined(TC_HMAC_SHA512_GENERATE_STREAM) || TC_HMAC_SHA512_GENERATE_STREAM != 0
 #error "TC_HMAC_SHA512_GENERATE_STREAM mismatch"
+#endif
+#if !defined(TC_HMAC_SHA512_HARDWARE_DIGEST) || TC_HMAC_SHA512_HARDWARE_DIGEST != 0
+#error "TC_HMAC_SHA512_HARDWARE_DIGEST mismatch"
 #endif
 #if !defined(TC_HMAC_SHA512_VERIFY) || TC_HMAC_SHA512_VERIFY != 0
 #error "TC_HMAC_SHA512_VERIFY mismatch"
@@ -1121,6 +1193,15 @@
 #endif
 #if !defined(TC_MIN_TAG_LEN) || TC_MIN_TAG_LEN != 8
 #error "TC_MIN_TAG_LEN mismatch"
+#endif
+#if !defined(TC_MLDSA_ENABLE_44) || TC_MLDSA_ENABLE_44 != 0
+#error "TC_MLDSA_ENABLE_44 mismatch"
+#endif
+#if !defined(TC_MLDSA_ENABLE_65) || TC_MLDSA_ENABLE_65 != 0
+#error "TC_MLDSA_ENABLE_65 mismatch"
+#endif
+#if !defined(TC_MLDSA_ENABLE_87) || TC_MLDSA_ENABLE_87 != 0
+#error "TC_MLDSA_ENABLE_87 mismatch"
 #endif
 #if !defined(TC_MP_MONTGOMERY_MODE) || TC_MP_MONTGOMERY_MODE != 1
 #error "TC_MP_MONTGOMERY_MODE mismatch"
@@ -1287,6 +1368,9 @@
 #if !defined(TC_RSA_ENABLE_USE) || TC_RSA_ENABLE_USE != 0
 #error "TC_RSA_ENABLE_USE mismatch"
 #endif
+#if !defined(TC_RSA_ENABLE_VERIFY_8192) || TC_RSA_ENABLE_VERIFY_8192 != 0
+#error "TC_RSA_ENABLE_VERIFY_8192 mismatch"
+#endif
 #if !defined(TC_RSA_ENCODE_V15_SHA1_BITS) || TC_RSA_ENCODE_V15_SHA1_BITS != 16
 #error "TC_RSA_ENCODE_V15_SHA1_BITS mismatch"
 #endif
@@ -1392,6 +1476,9 @@
 #if !defined(TC_RSA_PSS_VERIFY_4096_PAIRS) || TC_RSA_PSS_VERIFY_4096_PAIRS != 33554432
 #error "TC_RSA_PSS_VERIFY_4096_PAIRS mismatch"
 #endif
+#if !defined(TC_RSA_PSS_VERIFY_8192_PAIRS) || TC_RSA_PSS_VERIFY_8192_PAIRS != 33554432
+#error "TC_RSA_PSS_VERIFY_8192_PAIRS mismatch"
+#endif
 #if !defined(TC_RSA_PSS_VERIFY_PREPARED_1024_PAIRS) || TC_RSA_PSS_VERIFY_PREPARED_1024_PAIRS != 33554432
 #error "TC_RSA_PSS_VERIFY_PREPARED_1024_PAIRS mismatch"
 #endif
@@ -1404,10 +1491,13 @@
 #if !defined(TC_RSA_PSS_VERIFY_PREPARED_4096_PAIRS) || TC_RSA_PSS_VERIFY_PREPARED_4096_PAIRS != 33554432
 #error "TC_RSA_PSS_VERIFY_PREPARED_4096_PAIRS mismatch"
 #endif
-#if !defined(TC_RSA_RAW_PRIVATE_BITS) || TC_RSA_RAW_PRIVATE_BITS != 16
+#if !defined(TC_RSA_PSS_VERIFY_PREPARED_8192_PAIRS) || TC_RSA_PSS_VERIFY_PREPARED_8192_PAIRS != 33554432
+#error "TC_RSA_PSS_VERIFY_PREPARED_8192_PAIRS mismatch"
+#endif
+#if !defined(TC_RSA_RAW_PRIVATE_BITS) || TC_RSA_RAW_PRIVATE_BITS != 0
 #error "TC_RSA_RAW_PRIVATE_BITS mismatch"
 #endif
-#if !defined(TC_RSA_RAW_PUBLIC_BITS) || TC_RSA_RAW_PUBLIC_BITS != 16
+#if !defined(TC_RSA_RAW_PUBLIC_BITS) || TC_RSA_RAW_PUBLIC_BITS != 0
 #error "TC_RSA_RAW_PUBLIC_BITS mismatch"
 #endif
 #if !defined(TC_RSA_SIGN_V15_CRT_SHA1_BITS) || TC_RSA_SIGN_V15_CRT_SHA1_BITS != 16
@@ -1560,6 +1650,9 @@
 #if !defined(TC_SHA224_PUBLIC_STREAM) || TC_SHA224_PUBLIC_STREAM != 0
 #error "TC_SHA224_PUBLIC_STREAM mismatch"
 #endif
+#if !defined(TC_SHA256_HARDWARE_DIGEST) || TC_SHA256_HARDWARE_DIGEST != 0
+#error "TC_SHA256_HARDWARE_DIGEST mismatch"
+#endif
 #if !defined(TC_SHA256_PUBLIC) || TC_SHA256_PUBLIC != 0
 #error "TC_SHA256_PUBLIC mismatch"
 #endif
@@ -1577,6 +1670,9 @@
 #endif
 #if !defined(TC_SHA384_PUBLIC_STREAM) || TC_SHA384_PUBLIC_STREAM != 0
 #error "TC_SHA384_PUBLIC_STREAM mismatch"
+#endif
+#if !defined(TC_SHA512_HARDWARE_DIGEST) || TC_SHA512_HARDWARE_DIGEST != 0
+#error "TC_SHA512_HARDWARE_DIGEST mismatch"
 #endif
 #if !defined(TC_SHA512_PUBLIC) || TC_SHA512_PUBLIC != 0
 #error "TC_SHA512_PUBLIC mismatch"
@@ -1677,7 +1773,7 @@
 #if !defined(TC_X509_OCSP_REQUEST_HASH_ALGORITHMS) || TC_X509_OCSP_REQUEST_HASH_ALGORITHMS != 32
 #error "TC_X509_OCSP_REQUEST_HASH_ALGORITHMS mismatch"
 #endif
-#if !defined(TC_X509_PUBLIC_KEY_TYPES) || TC_X509_PUBLIC_KEY_TYPES != 511
+#if !defined(TC_X509_PUBLIC_KEY_TYPES) || TC_X509_PUBLIC_KEY_TYPES != 1023
 #error "TC_X509_PUBLIC_KEY_TYPES mismatch"
 #endif
 #if !defined(TC_X509_SIGNATURE_OPERATIONS) || TC_X509_SIGNATURE_OPERATIONS != 7

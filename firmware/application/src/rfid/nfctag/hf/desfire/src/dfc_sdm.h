@@ -5,6 +5,30 @@
 #include <stdint.h>
 
 #define DFC_SDM_VERIFY_AES_KEY_LENGTH 16
+
+// The secure dynamic messaging part of a file's settings, as GetFileSettings
+// reports it and ChangeFileSettings takes it. Only the offsets that `options`
+// and `access_rights` call for are on the wire; the others are zero.
+typedef struct {
+    uint8_t options;
+    // Meta read in the high nibble, then file read, one unused nibble of ones
+    // and counter retrieval in the low nibble.
+    uint16_t access_rights;
+    uint32_t uid_offset;
+    uint32_t read_counter_offset;
+    uint32_t picc_data_offset;
+    uint32_t mac_input_offset;
+    uint32_t encrypted_file_offset;
+    uint32_t encrypted_file_length;
+    uint32_t mac_offset;
+    uint32_t read_counter_limit;
+} DfcSdmLayout;
+
+#define DFC_SDM_LAYOUT_MAX_FIELDS 8
+
+// Points `fields` at the offsets of `layout` that are on the wire, in wire order,
+// and returns how many there are.
+size_t dfc_sdm_layout_fields(DfcSdmLayout* layout, uint32_t* fields[DFC_SDM_LAYOUT_MAX_FIELDS]);
 #define DFC_SDM_VERIFY_UID_MAX_LENGTH 10
 
 typedef enum {

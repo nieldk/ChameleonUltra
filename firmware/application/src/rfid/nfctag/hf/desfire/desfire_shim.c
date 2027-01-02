@@ -60,11 +60,15 @@ static uint8_t m_emulator_command_chain[DFC_EMULATOR_CHAIN_BUFFER_SIZE];
 static uint8_t m_emulator_transaction_snapshot[DFC_FILE_POOL_SIZE];
 static DfcSecureMessaging m_secure_messaging;
 static DfcVirtualPiccSession m_session;
+static uint8_t m_sdm_read[DFC_MAX_FILE_DATA];
+static uint8_t m_pending_command[DFC_EMULATOR_CHAIN_BUFFER_SIZE];
 static bool m_emulator_used;
 static bool m_emulator_command_chain_used;
 static bool m_emulator_transaction_snapshot_used;
 static bool m_secure_messaging_used;
 static bool m_session_used;
+static bool m_sdm_read_used;
+static bool m_pending_command_used;
 
 void *dfc_platform_alloc(size_t size, DfcAllocTag tag) {
     switch (tag) {
@@ -97,6 +101,14 @@ void *dfc_platform_alloc(size_t size, DfcAllocTag tag) {
             if (m_session_used || size > sizeof(m_session)) return NULL;
             m_session_used = true;
             return &m_session;
+        case DfcAllocSdmRead:
+            if (m_sdm_read_used || size > sizeof(m_sdm_read)) return NULL;
+            m_sdm_read_used = true;
+            return m_sdm_read;
+        case DfcAllocPendingCommand:
+            if (m_pending_command_used || size > sizeof(m_pending_command)) return NULL;
+            m_pending_command_used = true;
+            return m_pending_command;
         case DfcAllocByteBuf:
         case DfcAllocCount:
             /* Never requested here: this port's dfc_bytebuf_alloc() (below)
@@ -118,6 +130,10 @@ void dfc_platform_free(void *ptr) {
         m_secure_messaging_used = false;
     } else if (ptr == &m_session) {
         m_session_used = false;
+    } else if (ptr == m_sdm_read) {
+        m_sdm_read_used = false;
+    } else if (ptr == m_pending_command) {
+        m_pending_command_used = false;
     }
 }
 

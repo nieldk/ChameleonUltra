@@ -8,8 +8,12 @@ typedef enum {
     DfcEv2CommandSecured,
     DfcEv2CommandFull,
     DfcEv2CommandInvalid,
+    DfcEv2CommandWrongLength,
+    DfcEv2CommandUnexpected,
 } DfcEv2CommandSecurity;
 
+// `clear_command` may be the same buffer as `command`. Authentication verifies
+// the complete ciphertext before any in-place decrypt writes plaintext over it.
 DfcEv2CommandSecurity dfc_ev2_prepare_command(
     DfcEmulator* emulator,
     const uint8_t* command,

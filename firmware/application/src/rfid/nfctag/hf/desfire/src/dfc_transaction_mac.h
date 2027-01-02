@@ -36,6 +36,8 @@ typedef struct {
 // - add_data: command || file number || 24-bit offset || 24-bit length. It
 //   accepts ReadData and WriteData, plus native and ISO ReadRecords and
 //   WriteRecord commands. The data component is the bytes read or written.
+//   ReadRecords counts records, not octets. A read of "all", with length 0,
+//   enters with the number that came back.
 // - add_record_update: command || file number || 24-bit record number ||
 //   24-bit offset || 24-bit length, followed by the update bytes. It accepts
 //   native and ISO UpdateRecord commands.

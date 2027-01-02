@@ -5,7 +5,7 @@
 
 #include <string.h>
 
-#if DFC_ENABLE_EMULATOR
+#if DFC_ENABLE_DESFIRE_EMULATOR
 
 #if DFC_ENABLE_EV2_SECURE_MESSAGING
 
@@ -194,6 +194,11 @@ DfcEv2CommandSecurity dfc_ev2_prepare_command(
         return DfcEv2CommandPlain;
     }
     if(plain_file_command(emulator, command, command_len)) {
+        const DfcCommandLength* length = dfc_ev2_command_length(command[0]);
+        const size_t data_len = command_len - 1;
+        if(length && (data_len < length->shortest ||
+                      (length->longest != DFC_COMMAND_ANY_LENGTH && data_len > length->longest)))
+            return DfcEv2CommandWrongLength;
         if(emulator->ev2_command_counter == UINT16_MAX || command_len > clear_capacity)
             return DfcEv2CommandInvalid;
         memmove(clear_command, command, command_len);
@@ -207,7 +212,31 @@ DfcEv2CommandSecurity dfc_ev2_prepare_command(
         *clear_len = command_len;
         return DfcEv2CommandPlain;
     }
-    if(command_len < 1 + DFC_WIRE_MAC_LENGTH) return DfcEv2CommandInvalid;
+    // With a random UID the signature would give the card away, so it needs the MAC of a login.
+    if(command[0] == DFC_CMD_READ_SIGNATURE && command_len == 2 &&
+       emulator->credential->picc_random_id)
+        return DfcEv2CommandUnexpected;
+    // A card finds a missing file before it looks at the MAC, and a command too short for
+    // its data and a MAC before it computes one (hardware_physical_ev3_8k_ev2_session_errors.vec).
+    if(dfc_ev2_command_has(&metadata, DfcEv2CommandTargetsFile) && command_len > 1 &&
+       emulator->selected_application == DfcEmulatorSelectedApplicationApp &&
+       !target_file(emulator, command, command_len)) {
+        // Without the MAC, whose length is not that of a plain command
+        // (hardware_physical_ev3_8k_pm3_record_access_cyclic_enc.vec).
+        const DfcCommandLength* plain = dfc_ev2_command_length(command[0]);
+        if(plain && command_len >= 1 + (size_t)plain->shortest + DFC_WIRE_MAC_LENGTH)
+            command_len -= DFC_WIRE_MAC_LENGTH;
+        if(command_len > clear_capacity) return DfcEv2CommandInvalid;
+        memmove(clear_command, command, command_len);
+        *clear_len = command_len;
+        return DfcEv2CommandPlainCounted;
+    }
+    const DfcCommandLength* length = dfc_ev2_command_length(command[0]);
+    size_t shortest = length ? length->shortest : 0;
+    if(metadata.encrypted_header_length != DfcEv2NoEncryptedHeader &&
+       !dfc_ev2_command_has(&metadata, DfcEv2CommandTargetsFile))
+        shortest = metadata.encrypted_header_length + DFC_AES_KEY_LENGTH;
+    if(command_len < 1 + shortest + DFC_WIRE_MAC_LENGTH) return DfcEv2CommandWrongLength;
 
     size_t secured_data_len = command_len - 1 - DFC_WIRE_MAC_LENGTH;
     const uint8_t* secured_data = command + 1;
@@ -275,10 +304,11 @@ bool dfc_ev2_protect_response(
     DfcFile* file = NULL;
     uint8_t comm = command_file_comm(emulator, clear_command, clear_command_len, &file);
     uint8_t base_command = dfc_file_command_base(clear_command[0]);
-    // GetCardUID is Full regardless of file settings; file reads inherit Full
+    // GetCardUID and the signature are Full regardless of file settings; file reads inherit Full
     // from the selected file's effective communication mode.
     bool encrypt =
         base_command == DFC_CMD_GET_CARD_UID ||
+        (base_command == DFC_CMD_READ_SIGNATURE && status == DFC_STATUS_SPECIAL_SUCCESS) ||
         (file && comm == DFC_COMM_ENCIPHERED &&
          (base_command == DFC_CMD_READ_DATA || base_command == DFC_CMD_READ_RECORDS ||
           base_command == DFC_CMD_GET_VALUE || base_command == DFC_CMD_GET_FILE_COUNTERS));
@@ -387,4 +417,4 @@ bool dfc_ev2_protect_response(
 
 #endif
 
-#endif // DFC_ENABLE_EMULATOR
+#endif // DFC_ENABLE_DESFIRE_EMULATOR

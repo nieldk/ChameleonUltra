@@ -667,7 +667,7 @@ endif
 # to the vendored tiny-crypto-c, so no mbedTLS or OpenSSL dependency is added.
   DESFIRE_DIR := $(PROJ_DIR)/rfid/nfctag/hf/desfire
   # DES/3DES has no CC310 frontend: tiny-crypto-c (submodule, tag
-  # flipper-v3.0.0), DES only. TC_DES_SBOX picks the generated config:
+  # flipper-v5.0.0), DES only. TC_DES_SBOX picks the generated config:
   # fast (default; table S-boxes, ~19x faster per its Cortex-M4 benchmark,
   # key-dependent timing) or constant-time (library default). See
   # crypto/tiny-crypto-c-config/README.txt.
@@ -678,9 +678,9 @@ endif
   TC_DES_SBOX ?= fast
   TC_DES_SBOX := $(strip $(TC_DES_SBOX))
   ifeq ($(TC_DES_SBOX),constant-time)
-    TC_FINGERPRINT := 0x53d7dd6831b1a093ULL
+    TC_FINGERPRINT := 0xd9c742fe19fe8907ULL
   else ifeq ($(TC_DES_SBOX),fast)
-    TC_FINGERPRINT := 0x9c5c2551703a418cULL
+    TC_FINGERPRINT := 0x594a258bc047f484ULL
   else
     $(error TC_DES_SBOX must be constant-time or fast)
   endif
@@ -722,12 +722,21 @@ endif
     $(DESFIRE_DIR)/src/dfc_sdm.c \
     $(DESFIRE_DIR)/src/dfc_transaction_mac.c \
     $(DESFIRE_DIR)/src/dfc_response.c \
+    $(DESFIRE_DIR)/src/dfc_model.c \
+    $(DESFIRE_DIR)/src/dfc_tlv.c \
+    $(DESFIRE_DIR)/src/dfc_base.c \
+    $(DESFIRE_DIR)/src/dfc_file.c \
+    $(DESFIRE_DIR)/src/dfc_aes_session.c \
+    $(DESFIRE_DIR)/src/dfc_challenge.c \
     $(TC_DIR)/src/common.c \
     $(TC_DIR)/src/des.c \
     $(TC_DIR)/src/des_modes.c \
     $(TC_DIR)/src/des_mac.c \
     $(TC_DIR)/src/des_bindings.c \
     $(TC_DIR)/src/block_modes.c \
+    $(TC_DIR)/src/tlv.c \
+    $(TC_DIR)/src/tlv_walk.c \
+    $(TC_DIR)/src/tlv_write.c \
     $(DESFIRE_DIR)/shim/mbedtls_compat.c \
 
   # PACE curves micro-ecc lacks: tiny-crypto ec.c, configured only for these
@@ -759,21 +768,8 @@ endif
 # DESFire slots, so treat them as frozen once released.
 #
 # Ceiling is the _Static_assert in nfc_desfire.c: slot record must fit one
-# 8192B FDS page (8136B after record overhead). x86-64 host build at these
-# limits (size_t is 8B here, 4B on the real target, so this over-estimates):
-# EV3 credential 2860B (dfc-core 2.1.0, up from 2716B on 2.0.0 -- DfcFile grew
-# 64->80B for additional access-right sets, DfcCard and DfcApplication each
-# gained a few scalar fields), record ~2916B, ~5220B spare. Re-check on an ARM
-# build once a toolchain is available.
-#
-# dfc-core 2.1.0's credential format version advanced to 7 (readers still
-# accept 4 through 7, writers now emit 7) and DfcFile's layout changed size,
-# which changes sizeof(DfcCredential) and so the persisted slot record layout:
-# existing saved DESFire slots will not match on first boot after this update
-# and nfc_desfire.c's own size check (cred_size == sizeof(DfcCredential))
-# resets them to defaults rather than misreading them. Not data corruption,
-# but it is data loss -- flag it before this ships somewhere people rely on
-# saved slots surviving an update.
+# 8192B FDS page (8136B after record overhead). ARM sizes with dfc-core 2.3.0:
+# credential 4140B, record 4432B.
 CFLAGS += -DDFC_KEY_POOL_SIZE=448
 CFLAGS += -DDFC_MAX_APPS=4 -DDFC_MAX_KEYS=14 -DDFC_MAX_FILES=8
 CFLAGS += -DDFC_FILE_POOL_SIZE=1024 -DDFC_MAX_FILE_DATA=1024
@@ -815,6 +811,13 @@ FLASH_SIZE_OBJS := app_cmd logflash wiegand dfc_reader dfc_credential \
 # -U: mf1_crapto1.h only inlines filter() when the whole build is not -Os.
 $(foreach o,$(FLASH_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os -fgnu89-inline -U__OPTIMIZE_SIZE__))
 %/ec.c.o %/nfc_emrtd_ec.c.o: CFLAGS += $(TC_EC_FLAGS)
+
+# dfc-core 2.3.0 does not fit at -O3. Build card admin and codec parts for size;
+# auth, data, records and crypto keep -O3.
+DESFIRE_SIZE_OBJS := dfc_model dfc_tlv dfc_file tlv tlv_walk tlv_write \
+                     dfc_emulator_commands_lifecycle dfc_emulator_commands_metadata \
+                     dfc_emulator_commands_keys
+$(foreach o,$(DESFIRE_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os))
 
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
 # emulator->credential->num_files` over a DFC_MAX_FILES-sized array. Every

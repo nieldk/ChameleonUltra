@@ -1,6 +1,6 @@
 #include "dfc_emulator_commands_i.h"
 
-#if DFC_ENABLE_EMULATOR
+#if DFC_ENABLE_DESFIRE_EMULATOR
 
 static bool storage_version_code(const DfcCard* card, uint8_t* code) {
     // Match the legacy 8 KiB capacity of a zeroed, not yet configured card.
@@ -77,8 +77,10 @@ void dfc_emulator_command_get_version(DfcEmulator* emulator, DfcByteBuf* tx_buff
 }
 
 void dfc_emulator_command_get_version_continuation(DfcEmulator* emulator, DfcByteBuf* tx_buffer) {
-    static const uint8_t production_legacy[] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x24};
-    static const uint8_t production_ev3[] = {0x00, 0x00, 0x00, '0', '0', 0x01, 0x24};
+    static const uint8_t production_legacy[DFC_PRODUCTION_DATA_LENGTH] = {
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x24};
+    static const uint8_t production_ev3[DFC_PRODUCTION_DATA_LENGTH] = {
+        0x00, 0x00, 0x00, '0', '0', 0x01, 0x24};
 
     if(emulator->get_version_frame == 1) {
         uint8_t default_version[7];
@@ -107,10 +109,11 @@ void dfc_emulator_command_get_version_continuation(DfcEmulator* emulator, DfcByt
         } else {
             dfc_bytebuf_append_bytes(tx_buffer, emulator->credential->uid, DFC_DESFIRE_UID_LEN);
         }
-        const uint8_t* production = emulator->credential->card.generation == DfcGenerationEv3 ?
-                                        production_ev3 :
-                                        production_legacy;
-        dfc_bytebuf_append_bytes(tx_buffer, production, sizeof(production_legacy));
+        const DfcCard* card = &emulator->credential->card;
+        const uint8_t* production = card->has_production_data            ? card->production_data :
+                                    card->generation == DfcGenerationEv3 ? production_ev3 :
+                                                                           production_legacy;
+        dfc_bytebuf_append_bytes(tx_buffer, production, DFC_PRODUCTION_DATA_LENGTH);
         return;
     }
 
@@ -135,8 +138,37 @@ void dfc_emulator_command_read_signature(
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_NO_CHANGES);
         return;
     }
+    // hardware_physical_ev3_8k_pm3_ridvc_open80_signature.vec
+    if(emulator->credential->picc_random_id &&
+       !dfc_emulator_command_secure_session_open(emulator)) {
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_UNEXPECTED_COMMAND);
+        return;
+    }
     if(!emulator->credential->picc_has_static_signature) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_ILLEGAL_COMMAND_CODE);
+        return;
+    }
+    // A session enciphers it (hardware_physical_ev3_8k_ev2_signature.vec). The transport does
+    // that for an EV2 session, and no capture shows a D40 one.
+    if(dfc_emulator_native_authentication_active(emulator) &&
+       emulator->secure_messaging->cipher != DFC_CMD_AUTHENTICATE_LEGACY) {
+        uint8_t response[DFC_STATIC_SIGNATURE_LENGTH + DFC_SM_MAX_CIPHER_BLOCK_SIZE];
+        const size_t response_len = dfc_secure_messaging_generate_response(
+            emulator->secure_messaging,
+            DFC_COMM_ENCIPHERED,
+            DFC_STATUS_SPECIAL_SUCCESS,
+            emulator->credential->picc_static_signature,
+            DFC_STATIC_SIGNATURE_LENGTH,
+            response,
+            sizeof(response));
+        if(response_len == 0) {
+            dfc_emulator_reset_session(emulator);
+            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_INTEGRITY_ERROR);
+            return;
+        }
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_SPECIAL_SUCCESS);
+        dfc_bytebuf_append_bytes(tx_buffer, response, response_len);
+        emulator->response_secured = true;
         return;
     }
     dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_SPECIAL_SUCCESS);

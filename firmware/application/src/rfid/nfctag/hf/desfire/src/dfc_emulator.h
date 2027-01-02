@@ -8,7 +8,6 @@
 #include "dfc_secure_messaging.h"
 #include "dfc_transaction_mac_i.h"
 
-#define DFC_SDM_READ_CACHE_SIZE          192
 #define DFC_TRANSACTION_FILE_BITMAP_SIZE ((DFC_MAX_FILES + 7u) / 8u)
 #define DFC_GET_VERSION_DATA_LENGTH      28u
 
@@ -88,6 +87,13 @@ typedef struct {
     // Largest a final frame may carry. A secured answer keeps its MAC on the
     // last frame, so its final frame runs to the full limit above the block size.
     size_t pending_chain_last;
+#if DFC_ENABLE_SDM
+    // An SDM reply is going out: where in the file it began and how much of it went out
+    // before pending_chain begins. The mirrors decide where its frames end.
+    bool sdm_reply;
+    uint32_t sdm_reply_offset;
+    size_t pending_chain_base;
+#endif
     size_t command_chain_len;
     size_t command_chain_expected;
     size_t df_names_next;
@@ -107,6 +113,8 @@ typedef struct {
     size_t proximity_transcript_len;
 #endif
 #if DFC_ENABLE_SDM
+    // The file as the first read rendered it, sdm_read_cache_len octets. Owned.
+    uint8_t* sdm_read_cache;
     size_t sdm_read_cache_len;
     uint8_t sdm_read_cache_family;
 #endif
@@ -120,11 +128,14 @@ typedef struct {
 
     DfcEmulatorSelectedApplication selected_application;
     bool selected_secondary_application;
+    // The command at hand creates or deletes a file of the second one.
+    bool in_second_application;
 #if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
     bool transaction_snapshot_has_secondary;
 #endif
 #if DFC_ENABLE_TRANSACTION_TIMER
     uint32_t transaction_timer_elapsed_milliseconds;
+    uint32_t transaction_timer_limit_milliseconds;
 #endif
 #if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
     DfcTransactionSnapshotRecordCount transaction_snapshot_record_counts[DFC_MAX_FILES];
@@ -142,11 +153,14 @@ typedef struct {
 #if DFC_ENABLE_EV2_SECURE_MESSAGING
     uint16_t ev2_command_counter;
     bool ev2_response_plain;
+    bool ev2_plain_answer_pending;
     bool ev2_authentication_pending;
     bool ev2_authentication_non_first;
+    bool ev2_originality_login;
     bool ev2_session_active;
     bool ev2_retire_after_response;
-    bool ev2_select_picc_after_response;
+    // A NonFirst login that failed may be tried again.
+    bool ev2_non_first_failed;
     uint8_t ev2_authenticated_key_no;
     uint8_t ev2_pending_authenticated_key_no;
     uint8_t ev2_transaction_identifier[DFC_EV2_TRANSACTION_IDENTIFIER_LENGTH];
@@ -186,6 +200,8 @@ typedef struct {
     // Native command chaining reassembles one logical write before secure
     // messaging and file handlers inspect it.
     bool command_chain_active;
+    // True when command_chain borrows pending_chain instead of heap storage.
+    bool command_chain_borrowed;
     // GetDFNames answers one application per frame; the next one to send.
     bool df_names_pending;
     bool data_written; // set on any successful WriteData this emulation session
@@ -194,9 +210,12 @@ typedef struct {
     // once, as a whole, before it is split.
     bool response_secured;
     bool first_frame_logged;
+    // The reader sends bare native commands. Their answers have one status octet, not two.
+    bool native_frames;
 
 #if DFC_ENABLE_TRANSACTION_TIMER
     bool transaction_timer_enabled;
+    bool transaction_timer_started;
 #endif
 
 #if DFC_ENABLE_PROXIMITY_CHECK
@@ -218,7 +237,6 @@ typedef struct {
 #if DFC_ENABLE_SDM
     bool sdm_read_cache_valid;
     uint8_t sdm_read_cache_file_number;
-    uint8_t sdm_read_cache[DFC_SDM_READ_CACHE_SIZE];
 #endif
 #if DFC_ENABLE_TRANSACTION_MAC
     DfcTransactionMacAccumulator transaction_mac;
@@ -235,6 +253,10 @@ typedef struct {
     // adding it does not move any previously published structure field.
     bool proximity_failed;
 #endif
+#if DFC_ENABLE_VIRTUAL_CARD
+    // Selected by a name the card does not have, so it plays another card.
+    bool virtual_card_hidden;
+#endif
 } DfcEmulator;
 
 #if DFC_ENABLE_ISO7816_AUTH
@@ -244,7 +266,7 @@ _Static_assert(
     "native and ISO pending authentication must share storage");
 #endif
 
-#if DFC_ENABLE_EMULATOR
+#if DFC_ENABLE_DESFIRE_EMULATOR
 
 DfcEmulator* dfc_emulator_alloc(DfcCredential* credential);
 
@@ -292,10 +314,10 @@ bool dfc_emulator_handle_command_secured(
     size_t buffer_len,
     DfcByteBuf* tx_buffer,
     void* context);
-bool dfc_emulator_reject_after_proximity_failure(
+bool dfc_emulator_reject_while_locked(
     DfcEmulator* emulator,
     uint8_t command,
     DfcByteBuf* tx_buffer);
 #endif
 
-#endif // DFC_ENABLE_EMULATOR
+#endif // DFC_ENABLE_DESFIRE_EMULATOR

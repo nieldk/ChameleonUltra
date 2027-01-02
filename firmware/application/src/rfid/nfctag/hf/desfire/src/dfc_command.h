@@ -16,8 +16,9 @@
 #include <stdint.h>
 
 #include "dfc_common.h"
+#include "dfc_sdm.h"
 
-#if DFC_ENABLE_READER
+#if DFC_ENABLE_DESFIRE_READER
 
 // Largest data field a single native frame carries: the one-octet Lc bounds it.
 #define DFC_COMMAND_MAX_DATA      255
@@ -89,6 +90,9 @@ DfcCommandStatus dfc_command_get_key_version(DfcCommand* command, uint8_t key_no
 DfcCommandStatus dfc_command_get_key_set_versions(DfcCommand* command);
 
 // --------------------------------------------------------- applications ---
+
+// Unlike SelectApplication, the builders here send `aid` as it is given: least
+// significant octet first, so a decoded AID has to be turned round.
 
 typedef struct {
     uint8_t aid[DFC_COMMAND_AID_LENGTH];
@@ -188,6 +192,13 @@ DfcCommandStatus dfc_command_create_transaction_mac_file(
 DfcCommandStatus dfc_command_delete_file(DfcCommand* command, uint8_t file_no);
 DfcCommandStatus dfc_command_get_file_settings(DfcCommand* command, uint8_t file_no);
 DfcCommandStatus dfc_command_get_file_counters(DfcCommand* command, uint8_t file_no);
+#if DFC_ENABLE_SDM
+// The SDM part of ChangeFileSettings' `additional`: options, rights and the
+// offsets they call for. The communication settings then carry DFC_SDM_ENABLED_MASK.
+DfcCommandStatus
+    dfc_command_sdm_settings(const DfcSdmLayout* layout, uint8_t* out, size_t cap, size_t* len);
+#endif
+
 // `additional` holds whatever follows the access rights, such as SDM settings.
 DfcCommandStatus dfc_command_change_file_settings(
     DfcCommand* command,
@@ -295,6 +306,58 @@ DfcCommandStatus
 DfcCommandStatus
     dfc_command_verify_proximity_check(DfcCommand* command, const uint8_t* data, size_t data_len);
 
+// ------------------------------------------------------------- ISO 7816 ---
+
+// Standard-class APDUs, written to `out`. dfc_reader_iso_exchange_begin runs them;
+// dfc_reader_iso_append_record_apdu (dfc_reader.h) builds APPEND RECORD.
+
+// SELECT of an application by its DF name, or of the card by D2760000850100. With
+// `return_fci` the card answers with the file control information it has, and
+// without it with the status alone.
+DfcCommandStatus dfc_command_iso_select_name(
+    const uint8_t* name,
+    size_t name_len,
+    bool return_fci,
+    uint8_t* out,
+    size_t cap,
+    size_t* len);
+// SELECT by file identifier: `p1` is DFC_ISO7816_SELECT_BY_FILE_ID, _CHILD_DF or
+// _CHILD_EF.
+DfcCommandStatus dfc_command_iso_select_file(
+    uint8_t p1,
+    uint16_t file_id,
+    bool return_fci,
+    uint8_t* out,
+    size_t cap,
+    size_t* len);
+// `short_file_id` 1 through 30 names the file, and then `offset` is at most 255.
+// Zero reads the selected file, with an offset up to 0x7FFF. `le` is sent as it is:
+// 0 asks for up to 256 octets, and a MACed answer counts its MAC.
+DfcCommandStatus dfc_command_iso_read_binary(
+    uint8_t short_file_id,
+    uint16_t offset,
+    uint8_t le,
+    uint8_t* out,
+    size_t cap,
+    size_t* len);
+DfcCommandStatus dfc_command_iso_update_binary(
+    uint8_t short_file_id,
+    uint16_t offset,
+    const uint8_t* data,
+    size_t data_len,
+    uint8_t* out,
+    size_t cap,
+    size_t* len);
+// One record, or with `through_last` every record from `record` to the last.
+DfcCommandStatus dfc_command_iso_read_records(
+    uint8_t record,
+    uint8_t short_file_id,
+    bool through_last,
+    uint8_t le,
+    uint8_t* out,
+    size_t cap,
+    size_t* len);
+
 // -------------------------------------------------------- authentication ---
 
 // `cipher` is DFC_CMD_AUTHENTICATE_LEGACY, _ISO or _AES.
@@ -309,4 +372,4 @@ DfcCommandStatus dfc_command_authenticate_ev2_non_first(DfcCommand* command, uin
 DfcCommandStatus
     dfc_command_additional_frame(DfcCommand* command, const uint8_t* data, size_t data_len);
 
-#endif // DFC_ENABLE_READER
+#endif // DFC_ENABLE_DESFIRE_READER

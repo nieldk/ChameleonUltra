@@ -38,3 +38,17 @@ static inline bool
     dfc_ev2_command_has(const DfcEv2CommandMetadata* metadata, DfcEv2CommandFlags flag) {
     return (metadata->flags & (uint8_t)flag) != 0;
 }
+
+// Data that may be sent in several frames.
+#define DFC_COMMAND_ANY_LENGTH UINT8_MAX
+
+// A command with the shortest and longest data it takes outside a session. A card checks
+// the code first, then the length, then everything else.
+typedef struct {
+    uint8_t command;
+    uint8_t shortest;
+    uint8_t longest;
+} DfcCommandLength;
+
+// NULL for a command whose length an EV2 or EV3 leaves to the command itself.
+const DfcCommandLength* dfc_ev2_command_length(uint8_t command);

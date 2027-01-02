@@ -21,7 +21,7 @@ static inline bool dfc_emulator_native_authentication_active(const DfcEmulator* 
 }
 size_t dfc_emulator_key_len(DfcEmulator* emulator);
 size_t dfc_emulator_num_keys(DfcEmulator* emulator);
-uint8_t* dfc_emulator_key(DfcEmulator* emulator, uint8_t key_no);
+const uint8_t* dfc_emulator_key(DfcEmulator* emulator, uint8_t key_no);
 typedef enum {
     DfcFileAccessRead,
     DfcFileAccessWrite,
@@ -55,6 +55,7 @@ bool dfc_emulator_file_access_is_free(const DfcFile* file, DfcFileAccess access)
 bool dfc_emulator_is_authenticated_with_key(const DfcEmulator* emulator, uint8_t key_no);
 bool dfc_emulator_access_nibble_allows(const DfcEmulator* emulator, uint8_t nibble);
 uint8_t* dfc_emulator_key_version(DfcEmulator* emulator, uint8_t key_no);
+uint8_t* dfc_emulator_command_chain_alloc(DfcEmulator* emulator, size_t size);
 void dfc_emulator_discard_command_chain(DfcEmulator* emulator);
 // End authentication and command state while preserving the open file transaction.
 void dfc_emulator_retire_authentication(DfcEmulator* emulator);
@@ -72,7 +73,8 @@ void dfc_emulator_publish_transaction(DfcEmulator* emulator);
 #if DFC_ENABLE_SDM
 typedef enum {
     DfcSdmRenderFailed,
-    DfcSdmRenderRandomExhausted,
+    // No random numbers, or no memory.
+    DfcSdmRenderNoResources,
     DfcSdmRenderOk,
 } DfcSdmRenderStatus;
 typedef enum {
@@ -80,6 +82,8 @@ typedef enum {
     DfcSdmReadFamilyNativeIsoDep,
     DfcSdmReadFamilyIso7816,
 } DfcSdmReadFamily;
+// The file's SDM counter has reached its limit, so it is not read without a login.
+bool dfc_emulator_sdm_reads_are_used_up(const DfcEmulator* emulator, const DfcFile* file);
 DfcSdmRenderStatus dfc_emulator_render_sdm_read_status(
     DfcEmulator* emulator,
     DfcFile* file,
@@ -192,6 +196,7 @@ void dfc_emulator_select_application(
     DfcEmulator* emulator,
     DfcEmulatorSelectedApplication selection,
     size_t app_index);
+void dfc_emulator_refresh_transaction_timer(DfcEmulator* emulator);
 
 uint32_t dfc_emulator_read_uint24_le(const uint8_t* data);
 bool dfc_emulator_d40_receive_plain(

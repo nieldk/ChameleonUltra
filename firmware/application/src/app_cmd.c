@@ -5086,7 +5086,7 @@ static data_frame_tx_t *cmd_processor_desfire_set_credential(uint16_t cmd, uint1
         st = DfcDerUnsupported;
     }
     if (st == DfcDerOk) {
-        if (!dfc_credential_materialize_contents(cred, m_desfire_xfer, sizeof(m_desfire_xfer))) {
+        if (!nfc_tag_desfire_materialize(cred, m_desfire_xfer, sizeof(m_desfire_xfer))) {
             stage = 3;
             st = DfcDerCapacity;
         }

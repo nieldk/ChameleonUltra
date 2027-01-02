@@ -32,9 +32,10 @@
 #include <stdint.h>
 
 #include "dfc_command.h"
+#include "dfc_reader_status.h"
 #include "dfc_secure_messaging.h"
 
-#if DFC_ENABLE_READER
+#if DFC_ENABLE_DESFIRE_READER
 
 // Largest response, after reassembling every additional frame, one exchange
 // collects.
@@ -42,6 +43,10 @@
 #define DFC_READER_MAX_RESPONSE 600
 #endif
 // Largest secured command field, before an EV2 exchange splits it into frames.
+// Applications a GetDFNames answer is taken apart for.
+#ifndef DFC_READER_MAX_DF_NAMES
+#define DFC_READER_MAX_DF_NAMES 32
+#endif
 #ifndef DFC_READER_MAX_COMMAND
 #define DFC_READER_MAX_COMMAND 520
 #endif
@@ -51,24 +56,6 @@
 #define DFC_READER_AUTH_NONE 0x00
 #define DFC_READER_AUTH_EV2  DFC_CMD_AUTHENTICATE_EV2_FIRST
 
-typedef enum {
-    DfcReaderOk = 0,
-    // A frame is ready to send. Pass the card's answer to the next step.
-    DfcReaderPending,
-    // An argument is out of range, or the operation does not fit the session.
-    DfcReaderInvalid,
-    // The caller-provided output buffer is too small; retry with more space.
-    DfcReaderBufferTooSmall,
-    // The card's answer is malformed or not the answer this step expects.
-    DfcReaderProtocolError,
-    // A MAC, a CRC or a returned challenge did not verify.
-    DfcReaderIntegrityError,
-    // The card answered with an error status; dfc_reader_result_status has it.
-    DfcReaderCardError,
-    // This build does not carry what the operation needs.
-    DfcReaderUnsupported,
-} DfcReaderStatus;
-
 // How frames travel. ISO 7816 wraps each native command as 90 INS 00 00 Lc
 // data 00 and the card answers data 91 status. Native framing sends INS data
 // and the card answers status data.
@@ -77,6 +64,16 @@ typedef enum {
     DfcReaderFramingNative,
 } DfcReaderFraming;
 
+// How a card differs from the EV2 and EV3 rules that the reader follows. The caller sets
+// what it knows about the card; a session that is cleared or replaced keeps it.
+typedef struct {
+    // An EV1: the card's own key stays logged in after it has deleted an application,
+    // and a refused ISO 7816 file command keeps the login.
+    bool keeps_session_after_delete;
+    // A NonFirst login starts the command counter again. One recording of an EV3 4K shows it.
+    bool nonfirst_resets_command_counter;
+} DfcReaderCard;
+
 typedef struct {
     // DFC_READER_AUTH_NONE, DFC_CMD_AUTHENTICATE_LEGACY / _ISO / _AES, or
     // DFC_READER_AUTH_EV2.
@@ -84,6 +81,7 @@ typedef struct {
     uint8_t key_no;
     // SelectApplication updates the scope even though it retires authentication.
     bool selected_application_is_picc;
+    DfcReaderCard card;
     // Legacy/EV1 and EV2 keys are alternative session families. Keep their
     // secret material in the same storage; the EV2 transaction context below
     // survives key retirement for a following NonFirst authentication.
@@ -145,10 +143,13 @@ typedef struct {
     uint8_t comm_mode;
     uint8_t response_plan;
     uint8_t status;
+    // SW1 of an ISO 7816 answer; zero for a native command.
+    uint8_t status_high;
     bool invalidates_session;
     bool selects_picc;
     bool special_success;
     bool requires_response_data;
+    size_t expected_data_len; // SIZE_MAX when the command does not say
 
     union {
         struct {
@@ -179,6 +180,10 @@ typedef struct {
             bool auth_first;
         };
     };
+
+    // How long each frame of a GetDFNames answer was, but the last.
+    uint8_t df_name_lengths[DFC_READER_MAX_DF_NAMES - 1];
+    uint8_t df_name_frames;
 
     union {
         // Command storage ends when the last frame is emitted. The response
@@ -246,6 +251,8 @@ DfcReaderStatus dfc_reader_authenticate_begin(
 #if DFC_ENABLE_ISO7816_AUTH
 // Standard ISO 7816 mutual authentication uses two caller-supplied challenges.
 // The key reference is 0x00-0x0D at PICC level or 0x80-0x8D in an application.
+// DFC_ISO7816_AUTH_ALGORITHM_CONTEXT leaves the algorithm to the card: 8-octet
+// challenges are then 2TDEA, and 16-octet ones AES or, with a 24-octet key, 3TDEA.
 DfcReaderStatus dfc_reader_authenticate_iso7816_begin(
     DfcReaderExchange* exchange,
     DfcReaderSession* session,
@@ -313,6 +320,21 @@ DfcReaderStatus dfc_reader_update_record_begin(
     size_t data_len,
     uint8_t comm_mode);
 
+// One ISO/IEC 7816-4 SELECT, READ BINARY, UPDATE BINARY, READ RECORD or APPEND
+// RECORD APDU under the session, sent as given (dfc_command.h builds them).
+// Logins have dfc_reader_authenticate_iso7816_begin.
+//
+// Under an ISO or AES login a successful read carries a CMAC, which is checked and
+// removed; under a legacy login it carries a MAC when `options` says the file is
+// MACed. An enciphered file cannot be read this way. An EV2 session does not
+// outlive any of these, and a SELECT of an application ends the login.
+DfcReaderStatus dfc_reader_iso_exchange_begin(
+    DfcReaderExchange* exchange,
+    DfcReaderSession* session,
+    const uint8_t* apdu,
+    size_t apdu_len,
+    const DfcReaderOptions* options);
+
 // Advance an operation. Pass NULL and 0 on the first call, then each answer.
 // Returns DfcReaderPending with the next frame in `out`, DfcReaderOk when the
 // operation is complete, or the reason it failed. DfcReaderBufferTooSmall does
@@ -329,11 +351,23 @@ DfcReaderStatus dfc_reader_step(
 // The card's final status and its clear response data, after the MAC is
 // stripped and anything encrypted is decrypted.
 uint8_t dfc_reader_result_status(const DfcReaderExchange* exchange);
+// SW1 SW2 after an ISO 7816 exchange or login; zero for a native command.
+uint16_t dfc_reader_result_status_word(const DfcReaderExchange* exchange);
 const uint8_t* dfc_reader_result_data(const DfcReaderExchange* exchange, size_t* len);
 
-// The ChangeKey cryptogram for a legacy, ISO or AES session: the data field
+// The record of one application in a GetDFNames answer, for
+// dfc_response_decode_df_name. DfcReaderInvalid past the last one.
+DfcReaderStatus dfc_reader_result_df_name(
+    const DfcReaderExchange* exchange,
+    size_t index,
+    const uint8_t** record,
+    size_t* record_len);
+
+// The ChangeKey cryptogram for a legacy, ISO, AES or EV2 session: the data field
 // after the key number. `current_key` is required when changing a key other
 // than the authenticated one. `new_version` is carried for AES keys only.
+// Under an EV2 session the result is the clear data, which the ChangeKey exchange
+// itself enciphers.
 DfcReaderStatus dfc_reader_change_key_cryptogram(
     const DfcReaderSession* session,
     uint8_t key_no,
@@ -375,6 +409,15 @@ DfcReaderStatus dfc_reader_create_delegated_application_begin(
     const uint8_t* initial_key,
     size_t initial_key_len,
     uint8_t initial_version);
+
+// DeleteApplication of a delegated application under an EV2 session opened with
+// the DAM authentication key: the AID followed by its MAC under the DAM MAC key.
+// Run the command with dfc_reader_exchange_begin.
+DfcReaderStatus dfc_reader_delete_delegated_application_command(
+    const DfcReaderSession* session,
+    const uint8_t aid[3],
+    const uint8_t dam_mac_key[DFC_AES_KEY_LENGTH],
+    DfcCommand* command);
 #endif
 
 // The proximity-check MAC over the parameters PrepareProximityCheck published
@@ -413,4 +456,4 @@ DfcReaderStatus dfc_reader_virtual_card_authenticate_apdu(
     size_t out_cap,
     size_t* out_len);
 
-#endif // DFC_ENABLE_READER
+#endif // DFC_ENABLE_DESFIRE_READER

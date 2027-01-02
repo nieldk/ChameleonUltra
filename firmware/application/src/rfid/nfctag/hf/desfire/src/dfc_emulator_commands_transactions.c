@@ -3,7 +3,7 @@
 #include "dfc_ev2.h"
 #include "dfc_transaction_mac_i.h"
 
-#if DFC_ENABLE_EMULATOR
+#if DFC_ENABLE_DESFIRE_EMULATOR
 #if DFC_ENABLE_TRANSACTION_MAC
 static DfcFile* transaction_mac_file(DfcEmulator* emulator) {
     DfcFile* file = dfc_credential_find_transaction_mac_file(
@@ -69,15 +69,26 @@ static bool transaction_mac_publish_candidate(
     return result == TransactionMacUpdateOk;
 }
 
+// Of two selected applications one can have a transaction MAC. It covers the files of that
+// application only (hardware_physical_ev3_8k_pm3_tmac_dual_primary_plain.vec).
+static bool transaction_mac_covers(const DfcEmulator* emulator, uint8_t file_selector) {
+    const DfcFile* file = transaction_mac_file_const(emulator);
+    if(!file) return false;
+    const bool secondary = emulator->selected_secondary_application &&
+                           (file_selector & 0x80u) != 0;
+    return file->app_index ==
+           (secondary ? emulator->selected_secondary_app_index : emulator->selected_app_index);
+}
+
 bool dfc_emulator_command_transaction_mac_add_data(
     DfcEmulator* emulator,
     uint8_t command,
-    uint8_t file_number,
+    uint8_t file_selector,
     uint32_t offset,
     uint32_t length,
     const uint8_t* data,
     size_t data_length) {
-    if(!transaction_mac_file(emulator)) return true;
+    if(!transaction_mac_covers(emulator, file_selector)) return true;
     DfcTransactionMacAccumulator candidate;
     TransactionMacUpdateResult result = transaction_mac_candidate(emulator, &candidate);
     if(result != TransactionMacUpdateOk) {
@@ -87,7 +98,7 @@ bool dfc_emulator_command_transaction_mac_add_data(
     if(offset > 0xFFFFFFu || length > 0xFFFFFFu || (data_length && !data))
         result = TransactionMacUpdateTerminal;
     else if(!dfc_transaction_mac_accumulator_add_data(
-                &candidate, command, file_number, offset, length, data, data_length))
+                &candidate, command, file_selector, offset, length, data, data_length))
         result = TransactionMacUpdateCryptoFailed;
     return transaction_mac_publish_candidate(emulator, &candidate, result);
 }
@@ -95,11 +106,11 @@ bool dfc_emulator_command_transaction_mac_add_data(
 bool dfc_emulator_command_transaction_mac_add_zero_data(
     DfcEmulator* emulator,
     uint8_t command,
-    uint8_t file_number,
+    uint8_t file_selector,
     uint32_t offset,
     uint32_t length,
     size_t data_length) {
-    if(!transaction_mac_file(emulator)) return true;
+    if(!transaction_mac_covers(emulator, file_selector)) return true;
     DfcTransactionMacAccumulator candidate;
     TransactionMacUpdateResult result = transaction_mac_candidate(emulator, &candidate);
     if(result != TransactionMacUpdateOk) {
@@ -108,7 +119,7 @@ bool dfc_emulator_command_transaction_mac_add_zero_data(
     }
     if(offset > 0xFFFFFFu || length > 0xFFFFFFu ||
        !dfc_transaction_mac_accumulator_add_zero_data(
-           &candidate, command, file_number, offset, length, data_length))
+           &candidate, command, file_selector, offset, length, data_length))
         result = TransactionMacUpdateCryptoFailed;
     return transaction_mac_publish_candidate(emulator, &candidate, result);
 }
@@ -116,13 +127,13 @@ bool dfc_emulator_command_transaction_mac_add_zero_data(
 bool dfc_emulator_command_transaction_mac_add_record_update(
     DfcEmulator* emulator,
     uint8_t command,
-    uint8_t file_number,
+    uint8_t file_selector,
     uint32_t record_number,
     uint32_t offset,
     uint32_t length,
     const uint8_t* data,
     size_t data_length) {
-    if(!transaction_mac_file(emulator)) return true;
+    if(!transaction_mac_covers(emulator, file_selector)) return true;
     DfcTransactionMacAccumulator candidate;
     TransactionMacUpdateResult result = transaction_mac_candidate(emulator, &candidate);
     if(result != TransactionMacUpdateOk) {
@@ -133,7 +144,14 @@ bool dfc_emulator_command_transaction_mac_add_record_update(
        (data_length && !data))
         result = TransactionMacUpdateTerminal;
     else if(!dfc_transaction_mac_accumulator_add_record_update(
-                &candidate, command, file_number, record_number, offset, length, data, data_length))
+                &candidate,
+                command,
+                file_selector,
+                record_number,
+                offset,
+                length,
+                data,
+                data_length))
         result = TransactionMacUpdateCryptoFailed;
     return transaction_mac_publish_candidate(emulator, &candidate, result);
 }
@@ -149,9 +167,9 @@ bool dfc_emulator_command_transaction_mac_can_add_record_update(
 bool dfc_emulator_command_transaction_mac_add_value(
     DfcEmulator* emulator,
     uint8_t command,
-    uint8_t file_number,
+    uint8_t file_selector,
     const uint8_t value[4]) {
-    if(!transaction_mac_file(emulator)) return true;
+    if(!transaction_mac_covers(emulator, file_selector)) return true;
     DfcTransactionMacAccumulator candidate;
     TransactionMacUpdateResult result = transaction_mac_candidate(emulator, &candidate);
     if(result != TransactionMacUpdateOk) {
@@ -160,22 +178,22 @@ bool dfc_emulator_command_transaction_mac_add_value(
     }
     if(!value)
         result = TransactionMacUpdateTerminal;
-    else if(!dfc_transaction_mac_accumulator_add_value(&candidate, command, file_number, value))
+    else if(!dfc_transaction_mac_accumulator_add_value(&candidate, command, file_selector, value))
         result = TransactionMacUpdateCryptoFailed;
     return transaction_mac_publish_candidate(emulator, &candidate, result);
 }
 
 bool dfc_emulator_command_transaction_mac_add_clear_record(
     DfcEmulator* emulator,
-    uint8_t file_number) {
-    if(!transaction_mac_file(emulator)) return true;
+    uint8_t file_selector) {
+    if(!transaction_mac_covers(emulator, file_selector)) return true;
     DfcTransactionMacAccumulator candidate;
     TransactionMacUpdateResult result = transaction_mac_candidate(emulator, &candidate);
     if(result != TransactionMacUpdateOk) {
         emulator->transaction_mac_retryable_failure = result == TransactionMacUpdateCryptoFailed;
         return false;
     }
-    if(!dfc_transaction_mac_accumulator_add_clear_record(&candidate, file_number))
+    if(!dfc_transaction_mac_accumulator_add_clear_record(&candidate, file_selector))
         result = TransactionMacUpdateCryptoFailed;
     return transaction_mac_publish_candidate(emulator, &candidate, result);
 }
@@ -186,6 +204,7 @@ bool dfc_emulator_command_transaction_mac_can_add_clear_record(const DfcEmulator
 }
 #endif
 
+#if DFC_ENABLE_VALUE_FILES
 static bool value_delta_result(const DfcFile* file, int32_t delta, int32_t* result) {
     int64_t current = file->state.value.pending ? (file->state.value.pending_absolute ?
                                                        file->state.value.pending_value :
@@ -228,9 +247,16 @@ void dfc_emulator_command_get_value(
     // batch): GetValue works with any one of the Read, Write or Read&Write rights. When none
     // is satisfied, the answer is "authenticate" (AE) if a key could still satisfy one of
     // them, and "denied" (9D) when none can.
-    if(!(dfc_emulator_command_file_allows_read(file, emulator) ||
-         dfc_emulator_command_file_allows_write(file, emulator) ||
-         dfc_emulator_command_file_allows_read_write(file, emulator))) {
+    // Bit 1 of the value file's options lets anyone read the value, and unprotected
+    // (hardware_genuine_ev1_2k_protected_transfers.vec). An EV3 whose file denies all three
+    // rights still refuses (hardware_physical_ev3_2k_value_record_transaction_boundaries.vec).
+    const bool free_value =
+        (file->state.value.limited_credit & DFC_VALUE_OPTION_FREE_READ) != 0 &&
+        (emulator->credential->card.generation == DfcGenerationEv1 ||
+         value_refusal_status(file, true, true, true) == DFC_STATUS_AUTHENTICATION_ERR);
+    if(!free_value && !(dfc_emulator_command_file_allows_read(file, emulator) ||
+                        dfc_emulator_command_file_allows_write(file, emulator) ||
+                        dfc_emulator_command_file_allows_read_write(file, emulator))) {
         dfc_bytebuf_append_byte(tx_buffer, value_refusal_status(file, true, true, true));
         return;
     }
@@ -250,8 +276,9 @@ void dfc_emulator_command_get_value(
     }
 #endif
 
-    uint8_t comm = dfc_emulator_file_effective_comm_settings_for_rights(
-        emulator, file, true, true, true, file->comm_settings);
+    uint8_t comm = free_value ? DFC_COMM_PLAIN :
+                                dfc_emulator_file_effective_comm_settings_for_rights(
+                                    emulator, file, true, true, true, file->comm_settings);
     bool ev1_sm = dfc_emulator_native_authentication_active(emulator) &&
                   dfc_secure_messaging_applies_ev1(emulator->secure_messaging, DFC_CMD_GET_VALUE);
 
@@ -334,6 +361,24 @@ void dfc_emulator_command_value_delta(
     const uint8_t* body = apdu + 1;
     size_t body_len = apdu_len - 1;
     int32_t amount = 0;
+
+    // The length is compared with the one the protection asks for before anything else
+    // (hardware_genuine_ev1_2k_protected_transfers.vec and its EV2 and EV3 twins).
+    if(dfc_emulator_native_authentication_active(emulator)) {
+        const uint8_t cipher = emulator->secure_messaging->cipher;
+        const uint8_t comm = dfc_emulator_file_effective_comm_settings_for_rights(
+            emulator, file, debit, !plain_credit, true, file->comm_settings);
+        const size_t protected_len =
+            comm == DFC_COMM_PLAIN ? 4 :
+            comm == DFC_COMM_MAC   ? 4 + (cipher == DFC_CMD_AUTHENTICATE_LEGACY ?
+                                              DFC_SM_LEGACY_MAC_LENGTH :
+                                              DFC_WIRE_MAC_LENGTH) :
+                                     dfc_block_size_for_cipher(cipher);
+        if(body_len != 1 + protected_len) {
+            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
+            return;
+        }
+    }
 
     if(dfc_emulator_native_authentication_active(emulator) &&
        dfc_secure_messaging_applies_ev1(emulator->secure_messaging, cmd)) {
@@ -460,19 +505,26 @@ void dfc_emulator_command_value_delta(
         amount = dfc_emulator_command_read_int32_le(body + 1);
     }
 
-    if(amount < 0) {
+    // An EV1 looks at the amount first, the later cards at the option.
+    const bool option_missing = limited_credit && (file->state.value.limited_credit &
+                                                   DFC_VALUE_OPTION_LIMITED_CREDIT) == 0;
+    const bool ev1_card = emulator->credential->card.generation == DfcGenerationEv1;
+    if(amount < 0 && (ev1_card || !option_missing)) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PARAMETER_ERROR);
+        return;
+    }
+    if(option_missing) {
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PERMISSION_DENIED);
         return;
     }
 
     int32_t delta = debit ? -amount : amount;
     if(limited_credit) {
-        if((file->state.value.limited_credit & 0x01u) == 0) {
-            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PERMISSION_DENIED);
-            return;
-        }
         int32_t available = file->state.value.limited_credit_pending > 0 ?
                                 file->state.value.limited_credit_pending :
+                            file->state.value.limited_credit_pending ==
+                                    DFC_LIMITED_CREDIT_TRANSACTION_ZERO ?
+                                0 :
                                 file->state.value.limited_credit_value;
         if(file->state.value.limited_credit_pending == DFC_LIMITED_CREDIT_TRANSACTION_CONSUMED ||
            amount > available) {
@@ -505,15 +557,19 @@ void dfc_emulator_command_value_delta(
                                                               (int32_t)aggregate;
     if(limited_credit) {
         file->state.value.limited_credit_pending = DFC_LIMITED_CREDIT_TRANSACTION_CONSUMED;
-    } else if(debit && file->state.value.limited_credit_pending >= 0) {
-        if(amount > INT32_MAX - file->state.value.limited_credit_pending) {
-            file->state.value.limited_credit_pending = INT32_MAX;
-        } else {
-            file->state.value.limited_credit_pending += amount;
-        }
+    } else if(
+        debit &&
+        file->state.value.limited_credit_pending != DFC_LIMITED_CREDIT_TRANSACTION_CONSUMED) {
+        int32_t debited = file->state.value.limited_credit_pending > 0 ?
+                              file->state.value.limited_credit_pending :
+                              0;
+        debited = amount > INT32_MAX - debited ? INT32_MAX : debited + amount;
+        file->state.value.limited_credit_pending =
+            debited > 0 ? debited : DFC_LIMITED_CREDIT_TRANSACTION_ZERO;
     }
     dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_OK);
 }
+#endif
 
 #if DFC_ENABLE_TRANSACTION_MAC
 static bool transaction_mac_calculate(
@@ -545,6 +601,15 @@ void dfc_emulator_command_commit_reader_id(
     uint8_t clear_reader_id[DFC_TRANSACTION_READER_ID_LENGTH];
     const uint8_t* reader_id = buffer + 1;
     if(dfc_emulator_native_authentication_active(emulator)) {
+        // The length counts before the MAC and before the file is looked for
+        // (hardware_physical_ev3_8k_tmac_older_sessions.vec).
+        if(buffer_len != 1 + DFC_TRANSACTION_READER_ID_LENGTH +
+                             (emulator->secure_messaging->cipher == DFC_CMD_AUTHENTICATE_LEGACY ?
+                                  DFC_SM_LEGACY_MAC_LENGTH :
+                                  DFC_WIRE_MAC_LENGTH)) {
+            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
+            return;
+        }
         size_t clear_length = SIZE_MAX;
         if(dfc_secure_messaging_applies_ev1(emulator->secure_messaging, buffer[0])) {
             clear_length = dfc_secure_messaging_verify_ev1_transmitted_command_mac(
@@ -567,15 +632,13 @@ void dfc_emulator_command_commit_reader_id(
             return;
         }
         reader_id = clear_reader_id;
-        buffer_len = 1 + clear_length;
+    } else if(buffer_len != 1 + DFC_TRANSACTION_READER_ID_LENGTH) {
+        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
+        return;
     }
     DfcFile* file = transaction_mac_file(emulator);
     if(!file) {
         dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PERMISSION_DENIED);
-        return;
-    }
-    if(buffer_len != 1 + DFC_TRANSACTION_READER_ID_LENGTH) {
-        dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
         return;
     }
     uint8_t read_write = dfc_access_nibble(file->access_rights, 4);
@@ -761,14 +824,22 @@ void dfc_emulator_command_commit_transaction(
 #endif
     bool changed = false;
 #if DFC_ENABLE_TRANSACTION_MAC
+    DfcFile* transaction_file = transaction_mac_file(emulator);
+    // With two applications selected, the MAC needs a change in the one that has it.
+    bool mac_covers_a_change = !emulator->selected_secondary_application;
     if(emulator->transaction_mac.has_pending) changed = true;
 #endif
     for(size_t i = 0; i < emulator->credential->num_files; i++) {
         DfcFile* file = &emulator->credential->files[i];
         if(!dfc_emulator_app_is_selected(emulator, file->app_index)) continue;
         if((file->type == DFC_FILE_TYPE_VALUE && file->state.value.pending) ||
-           file->transaction_pending)
+           file->transaction_pending) {
             changed = true;
+#if DFC_ENABLE_TRANSACTION_MAC
+            if(transaction_file && file->app_index == transaction_file->app_index)
+                mac_covers_a_change = true;
+#endif
+        }
     }
 
     if(!changed) {
@@ -777,7 +848,13 @@ void dfc_emulator_command_commit_transaction(
     }
 
 #if DFC_ENABLE_TRANSACTION_MAC
-    DfcFile* transaction_file = transaction_mac_file(emulator);
+    if(!mac_covers_a_change) {
+        if(return_transaction_mac) {
+            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_PARAMETER_ERROR);
+            return;
+        }
+        transaction_file = NULL;
+    }
     uint8_t mac[DFC_WIRE_MAC_LENGTH] = {0};
     uint32_t next_counter = 0;
     if(transaction_file) {
@@ -808,6 +885,7 @@ void dfc_emulator_command_commit_transaction(
 #if DFC_ENABLE_TRANSACTION_MAC
     if(transaction_file) {
         transaction_file->state.transaction_mac.counter = next_counter;
+        memcpy(transaction_file->state.transaction_mac.mac, mac, sizeof(mac));
         if(return_transaction_mac) {
             const uint8_t counter[] = {
                 (uint8_t)next_counter,

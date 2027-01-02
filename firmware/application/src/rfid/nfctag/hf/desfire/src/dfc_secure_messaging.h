@@ -213,6 +213,19 @@ bool dfc_secure_messaging_unwrap(
     uint8_t* out,
     size_t out_capacity,
     size_t* out_len);
+// The same when the reader knows how much it asked for. A CRC that ends in 00 also
+// agrees one octet early, and expected_len settles which it is. SIZE_MAX: not known.
+// A payload of another length is still accepted, so check out_len.
+bool dfc_secure_messaging_unwrap_expecting(
+    DfcSecureMessaging* sm,
+    uint8_t comm_mode,
+    uint8_t status,
+    const uint8_t* wrapped,
+    size_t wrapped_len,
+    size_t expected_len,
+    uint8_t* out,
+    size_t out_capacity,
+    size_t* out_len);
 
 // Emulator side: generates a plain or enciphered response payload.
 size_t dfc_secure_messaging_generate_response(
@@ -246,6 +259,31 @@ bool dfc_secure_messaging_verify_command_with_length(
     uint8_t* out,
     size_t out_capacity,
     size_t* out_len);
+
+// The same with the length the command announces; see dfc_secure_messaging_unwrap_expecting.
+bool dfc_secure_messaging_verify_command_expecting(
+    DfcSecureMessaging* sm,
+    uint8_t comm_mode,
+    const uint8_t* header,
+    size_t header_len,
+    const uint8_t* wrapped,
+    size_t wrapped_len,
+    size_t expected_len,
+    uint8_t* out,
+    size_t out_capacity,
+    size_t* out_len);
+
+// Opens an enciphered command whose CRC sits right after clear_len octets, or, for
+// SIZE_MAX, just before the last 80. Returns the clear length, or SIZE_MAX.
+size_t dfc_secure_messaging_open_command_at(
+    DfcSecureMessaging* sm,
+    const uint8_t* header,
+    size_t header_len,
+    const uint8_t* wrapped,
+    size_t wrapped_len,
+    size_t clear_len,
+    uint8_t* out,
+    size_t out_capacity);
 
 // Compatibility form: returns zero for both an empty payload and failure.
 size_t dfc_secure_messaging_verify_command(

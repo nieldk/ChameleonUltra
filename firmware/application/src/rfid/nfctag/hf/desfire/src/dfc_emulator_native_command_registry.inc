@@ -22,7 +22,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_PREPARE_PROXIMITY_CHECK) {
         }
         if(buffer_len != 1) {
             commit_ev1_command_update(emulator, prepare_candidate_iv, prepare_has_candidate);
-            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
+            dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_NO_CHANGES);
             return true;
         }
         if(dfc_emulator_command_prepare_proximity_check(emulator, tx_buffer)) {
@@ -88,8 +88,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_GET_KEY_SETTINGS)
         dfc_emulator_command_get_key_settings(emulator, tx_buffer);
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_GET_KEY_VERSION)
-        if(buffer_len < 2 ||
-           (buffer_len != 2 && !dfc_emulator_command_secure_session_open(emulator))) {
+        if(buffer_len < 2) {
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
             return true;
         }
@@ -197,7 +196,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_GET_FILE_SETTINGS)
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_CHANGE_FILE_SETTINGS)
         if(buffer_len < 2) return false;
-        if(!require_selected_application(emulator, tx_buffer)) return true;
+        if(!require_application_for_file(emulator, buffer[1], tx_buffer)) return true;
         dfc_emulator_command_change_file_settings(emulator, buffer, buffer_len, tx_buffer);
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_CREATE_STD_DATA_FILE)
@@ -231,7 +230,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_CREATE_VALUE_FILE)
 #if DFC_ENABLE_RECORD_FILES
 DFC_NATIVE_COMMAND(DFC_CMD_CREATE_LINEAR_RECORD_FILE)
 DFC_NATIVE_COMMAND(DFC_CMD_CREATE_CYCLIC_RECORD_FILE)
-        if(!require_selected_application(emulator, tx_buffer)) return true;
+        if(!require_application_for_file(emulator, buffer[1], tx_buffer)) return true;
         dfc_emulator_command_create_record_file(
             emulator,
             buffer,
@@ -251,6 +250,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_DELETE_FILE)
         return true;
 
 /* Value files and transactions. */
+#if DFC_ENABLE_VALUE_FILES
 DFC_NATIVE_COMMAND(DFC_CMD_GET_VALUE)
         if(buffer_len < 2) {
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
@@ -276,8 +276,8 @@ DFC_NATIVE_COMMAND(DFC_CMD_DEBIT)
             cmd == DFC_CMD_DEBIT,
             cmd == DFC_CMD_LIMITED_CREDIT);
         return true;
+#endif
 DFC_NATIVE_COMMAND(DFC_CMD_COMMIT_TRANSACTION)
-        if(!require_selected_application(emulator, tx_buffer)) return true;
         // EV2 and EV3 accept one option byte whose low bit requests a transaction
         // MAC. EV1 rejects any payload, and reserved option bits are invalid.
         if(buffer_len > 2) {
@@ -285,6 +285,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_COMMIT_TRANSACTION)
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
             return true;
         }
+        if(!require_selected_application(emulator, tx_buffer)) return true;
         bool commit_return_mac = false;
         if(buffer_len == 2) {
             if(emulator->credential->card.generation >= DfcGenerationEv2) {
@@ -304,10 +305,16 @@ DFC_NATIVE_COMMAND(DFC_CMD_COMMIT_TRANSACTION)
         return true;
 #if DFC_ENABLE_TRANSACTION_MAC
 DFC_NATIVE_COMMAND(DFC_CMD_CREATE_TRANSACTION_MAC_FILE)
+        if(!allows_length_without_application(
+               emulator, buffer_len, DFC_CREATE_TRANSACTION_MAC_FILE_LENGTH, tx_buffer))
+            return true;
         if(!require_selected_application(emulator, tx_buffer)) return true;
         dfc_emulator_command_create_transaction_mac_file(emulator, buffer, buffer_len, tx_buffer);
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_COMMIT_READER_ID)
+        if(!allows_length_without_application(
+               emulator, buffer_len, 1 + DFC_TRANSACTION_READER_ID_LENGTH, tx_buffer))
+            return true;
         if(!require_selected_application(emulator, tx_buffer)) return true;
         dfc_emulator_command_commit_reader_id(emulator, buffer, buffer_len, tx_buffer);
         return true;
@@ -316,12 +323,12 @@ DFC_NATIVE_COMMAND(DFC_CMD_NOTIFY_TRANSACTION_SUCCESS)
         return true;
 #endif
 DFC_NATIVE_COMMAND(DFC_CMD_ABORT_TRANSACTION)
-        if(!require_selected_application(emulator, tx_buffer)) return true;
         if(buffer_len != 1) {
             dfc_emulator_command_clear_selected_app_pending_values(emulator);
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
             return true;
         }
+        if(!require_selected_application(emulator, tx_buffer)) return true;
         dfc_emulator_command_abort_transaction(emulator, tx_buffer);
         return true;
 
@@ -329,8 +336,12 @@ DFC_NATIVE_COMMAND(DFC_CMD_ABORT_TRANSACTION)
 DFC_NATIVE_COMMAND(DFC_CMD_CHANGE_KEY)
         dfc_emulator_command_change_key(emulator, buffer, buffer_len, tx_buffer);
         return true;
+#if DFC_ENABLE_AUTH_D40
 DFC_NATIVE_COMMAND(DFC_CMD_AUTHENTICATE_LEGACY)
+#endif
+#if DFC_ENABLE_AUTH_ISO
 DFC_NATIVE_COMMAND(DFC_CMD_AUTHENTICATE_ISO)
+#endif
 DFC_NATIVE_COMMAND(DFC_CMD_AUTHENTICATE_AES)
         if(buffer_len < 2) return false;
         dfc_emulator_command_authenticate_step1(emulator, cmd, buffer, tx_buffer);
@@ -445,6 +456,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_READ_DATA)
 #endif
 #if DFC_ENABLE_SDM
 DFC_NATIVE_COMMAND(DFC_CMD_GET_FILE_COUNTERS)
+        if(!allows_length_without_application(emulator, buffer_len, 2, tx_buffer)) return true;
         if(!require_selected_application(emulator, tx_buffer)) return true;
         dfc_emulator_command_get_file_counters(emulator, buffer, buffer_len, tx_buffer);
         return true;
@@ -454,7 +466,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_WRITE_DATA)
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
             return true;
         }
-        if(!require_selected_application(emulator, tx_buffer)) return true;
+        if(!require_application_for_write(emulator, buffer + 2, tx_buffer)) return true;
         dfc_emulator_command_write_data(emulator, buffer, buffer_len, tx_buffer);
         return true;
 #if DFC_ENABLE_RECORD_FILES
@@ -463,7 +475,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_WRITE_RECORD)
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
             return true;
         }
-        if(!require_selected_application(emulator, tx_buffer)) return true;
+        if(!require_application_for_write(emulator, buffer + 2, tx_buffer)) return true;
         dfc_emulator_command_write_record(emulator, buffer, buffer_len, tx_buffer);
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_READ_RECORDS)
@@ -483,7 +495,7 @@ DFC_NATIVE_COMMAND(DFC_CMD_UPDATE_RECORD)
             dfc_bytebuf_append_byte(tx_buffer, DFC_STATUS_LENGTH_ERROR);
             return true;
         }
-        if(!require_selected_application(emulator, tx_buffer)) return true;
+        if(!require_application_for_write(emulator, buffer + 5, tx_buffer)) return true;
         dfc_emulator_command_update_record(emulator, buffer, buffer_len, tx_buffer);
         return true;
 DFC_NATIVE_COMMAND(DFC_CMD_CLEAR_RECORD_FILE)

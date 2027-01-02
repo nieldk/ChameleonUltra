@@ -1,5 +1,5 @@
 #include "dfc_crypto_internal.h"
-#include "dfc_common.h"
+#include "dfc_base.h"
 
 #include <string.h>
 

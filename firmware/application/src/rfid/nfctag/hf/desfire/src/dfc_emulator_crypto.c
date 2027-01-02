@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-#if DFC_ENABLE_EMULATOR
+#if DFC_ENABLE_DESFIRE_EMULATOR
 
 uint32_t dfc_emulator_read_uint24_le(const uint8_t* data) {
 #if (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) || defined(_WIN32)
@@ -34,4 +34,4 @@ uint8_t dfc_emulator_des_key_version(const uint8_t* key) {
     return version;
 }
 
-#endif // DFC_ENABLE_EMULATOR
+#endif // DFC_ENABLE_DESFIRE_EMULATOR

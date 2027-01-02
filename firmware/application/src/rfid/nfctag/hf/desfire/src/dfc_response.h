@@ -10,8 +10,9 @@
 #include <stdint.h>
 
 #include "dfc_common.h"
+#include "dfc_sdm.h"
 
-#if DFC_ENABLE_READER
+#if DFC_ENABLE_DESFIRE_READER
 
 #define DFC_RESPONSE_VERSION_LENGTH       28
 #define DFC_RESPONSE_VERSION_UID_LENGTH   7
@@ -101,6 +102,55 @@ typedef struct {
         } records;
     } settings;
 } DfcResponseFileSettings;
+
+// GetFileSettings in full: also files with additional access rights or SDM, and
+// Transaction MAC files.
+typedef struct {
+    DfcResponseFileSettings file;
+    uint8_t additional_count;
+    DfcResponseAccessRights additional[DFC_MAX_ADDITIONAL_ACCESS_RIGHTS];
+    bool has_sdm;
+    DfcSdmLayout sdm;
+    uint8_t transaction_mac_key_type;
+    uint8_t transaction_mac_key_version;
+} DfcResponseFullFileSettings;
+
+typedef struct {
+    uint8_t slot_version;
+    uint16_t quota_limit;
+    uint16_t free_blocks;
+    // Zero for an empty slot.
+    uint8_t aid[DFC_RESPONSE_AID_LENGTH];
+} DfcResponseDelegatedInfo;
+
+#define DFC_RESPONSE_DF_NAME_MAX_LENGTH 16
+
+typedef struct {
+    uint8_t aid[DFC_RESPONSE_AID_LENGTH];
+    uint16_t file_id;
+    uint8_t name[DFC_RESPONSE_DF_NAME_MAX_LENGTH];
+    size_t name_length;
+} DfcResponseDfName;
+
+DfcResponseDecodeStatus dfc_response_decode_full_file_settings(
+    const uint8_t* response,
+    size_t response_len,
+    DfcResponseFullFileSettings* settings);
+
+// GetFileCounters: how often an SDM file was read.
+DfcResponseDecodeStatus dfc_response_decode_file_counters(
+    const uint8_t* response,
+    size_t response_len,
+    uint32_t* read_counter);
+
+DfcResponseDecodeStatus dfc_response_decode_delegated_info(
+    const uint8_t* response,
+    size_t response_len,
+    DfcResponseDelegatedInfo* info);
+
+// One application's record of GetDFNames; dfc_reader_result_df_name gives them.
+DfcResponseDecodeStatus
+    dfc_response_decode_df_name(const uint8_t* record, size_t record_len, DfcResponseDfName* name);
 
 const char* dfc_response_decode_status_name(DfcResponseDecodeStatus status);
 

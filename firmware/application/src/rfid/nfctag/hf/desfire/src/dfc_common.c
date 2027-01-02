@@ -1,8 +1,6 @@
 #include "dfc_common.h"
 
-#if DFC_ENABLE_AES_CRYPTO
-#include "aes_cmac.h"
-#endif
+#if DFC_ENABLE_DESFIRE
 
 bool dfc_uid_length_is_valid(size_t length) {
     return length == DFC_DESFIRE_UID_SHORT_LEN || length == DFC_DESFIRE_UID_LEN ||
@@ -72,80 +70,15 @@ uint8_t dfc_key_type_for_set_type(uint8_t type) {
     return DFC_KEY_TYPE_DES_2K3DES;
 }
 
-bool dfc_ct_equal(const uint8_t* left, const uint8_t* right, size_t length) {
-    uint8_t difference = 0;
-    for(size_t i = 0; i < length; i++)
-        difference |= left[i] ^ right[i];
-    return difference == 0;
-}
-
-void dfc_truncate_aes_wire_mac(
-    const uint8_t full[DFC_AES_CMAC_LENGTH],
-    uint8_t wire[DFC_WIRE_MAC_LENGTH]) {
-    for(size_t i = 0; i < DFC_WIRE_MAC_LENGTH; i++)
-        wire[i] = full[i * 2 + 1];
-}
-
-bool dfc_aes_wire_mac(
-    const uint8_t key[DFC_AES_KEY_LENGTH],
-    const uint8_t* input,
-    size_t input_len,
-    uint8_t output[DFC_WIRE_MAC_LENGTH]) {
-    if(!output) return false;
-    memset(output, 0, DFC_WIRE_MAC_LENGTH);
-    if(!key || (input_len != 0 && !input)) return false;
-
-#if DFC_ENABLE_AES_CRYPTO
-    uint8_t full[DFC_AES_CMAC_LENGTH] = {0};
-    bool success = aes_cmac((uint8_t*)key, DFC_AES_KEY_LENGTH, (uint8_t*)input, input_len, full);
-    if(success) dfc_truncate_aes_wire_mac(full, output);
-    dfc_secure_wipe(full, sizeof(full));
-    return success;
-#else
-    return false;
-#endif
-}
-
-void dfc_secure_wipe(void* buffer, size_t length) {
-    volatile uint8_t* bytes = buffer;
-    while(length--)
-        *bytes++ = 0;
-}
-
-uint16_t dfc_crc16_iso14443_extend(uint16_t crc, const uint8_t* data, size_t length) {
-    for(size_t i = 0; i < length; i++) {
-        uint8_t byte = data[i] ^ (crc & 0xFF);
-        byte ^= byte << 4;
-        crc = (uint16_t)((crc >> 8) ^ ((uint16_t)byte << 8) ^ ((uint16_t)byte << 3) ^
-                         ((uint16_t)byte >> 4));
-    }
-    return crc;
-}
-
-uint16_t dfc_crc16_iso14443(const uint8_t* data, size_t length) {
-    return dfc_crc16_iso14443_extend(0x6363, data, length);
-}
-
-uint32_t dfc_crc32_extend(uint32_t crc, const uint8_t* data, size_t length) {
-    for(size_t i = 0; i < length; i++) {
-        crc ^= data[i];
-        for(size_t bit = 0; bit < 8; bit++) {
-            uint32_t mask = 0u - (crc & 1u);
-            crc = (crc >> 1) ^ (0xEDB88320u & mask);
-        }
-    }
-    return crc;
-}
-
-uint32_t dfc_crc32(const uint8_t* data, size_t length) {
-    return dfc_crc32_extend(0xFFFFFFFFu, data, length);
-}
-
 const uint8_t DFC_ISO_AID[7] = {0xD2, 0x76, 0x00, 0x00, 0x85, 0x01, 0x00};
 
 size_t dfc_key_len_for_cipher(uint8_t cipher) {
     if(cipher == DFC_CMD_AUTHENTICATE_AES) return 16;
     return 8;
+}
+
+size_t dfc_secure_messaging_crc_length(uint8_t cipher) {
+    return cipher == DFC_CMD_AUTHENTICATE_LEGACY ? 2 : 4;
 }
 
 size_t dfc_block_size_for_cipher(uint8_t cipher) {
@@ -280,13 +213,6 @@ bool dfc_wrap_native_response_as_iso7816(
     return true;
 }
 
-void dfc_rotate_left(uint8_t* buffer, size_t len) {
-    if(len == 0) return;
-    uint8_t first = buffer[0];
-    memmove(buffer, buffer + 1, len - 1);
-    buffer[len - 1] = first;
-}
-
 #if DFC_ENABLE_DES_CRYPTO
 bool dfc_worker_des_cbc_decrypt(
     const uint8_t* key,
@@ -380,3 +306,5 @@ void dfc_derive_session_key(
         *out_len = 8;
     }
 }
+
+#endif // DFC_ENABLE_DESFIRE

@@ -2,7 +2,7 @@
  * transport. The Flipper listener and the host virtual PICC both call it. */
 #include "dfc_emulator_i.h"
 
-#if DFC_ENABLE_EMULATOR
+#if DFC_ENABLE_DESFIRE_EMULATOR
 
 #define TAG                  DFC_EMULATOR_TAG
 #define ISO14443_4A_CID_MASK DFC_ISO14443_4A_CID_MASK
@@ -64,4 +64,4 @@ bool dfc_emulator_handle_iso7816_select(
     return dfc_bytebuf_get_size_bytes(tx_buffer) > prefix_len;
 }
 
-#endif // DFC_ENABLE_EMULATOR
+#endif // DFC_ENABLE_DESFIRE_EMULATOR

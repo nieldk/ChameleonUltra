@@ -65,21 +65,6 @@ bool dfc_transaction_mac_accumulator_finalize(
     const DfcTransactionMacAccumulator* accumulator,
     uint8_t mac[DFC_AES_CMAC_LENGTH]);
 
-bool dfc_transaction_mac_input_can_add_data(
-    size_t input_capacity,
-    size_t input_length,
-    size_t data_length);
-bool dfc_transaction_mac_input_can_add_record_update(
-    size_t input_capacity,
-    size_t input_length,
-    size_t data_length);
-bool dfc_transaction_mac_input_can_add_value(size_t input_capacity, size_t input_length);
-bool dfc_transaction_mac_input_can_add_clear_record(size_t input_capacity, size_t input_length);
-bool dfc_transaction_mac_input_can_add_reader_id(
-    size_t input_capacity,
-    size_t input_length,
-    bool authenticated);
-
 bool dfc_transaction_mac_input_add_data(
     uint8_t* input,
     size_t input_capacity,

@@ -2,7 +2,7 @@
 
 #include "dfc_emulator_i.h"
 
-#if DFC_ENABLE_EMULATOR
+#if DFC_ENABLE_DESFIRE_EMULATOR
 
 #if DFC_ENABLE_TRANSACTIONAL_DATA_FILES
 enum {
@@ -31,6 +31,12 @@ static inline bool dfc_emulator_command_secure_session_open(const DfcEmulator* e
     return open;
 }
 
+#if DFC_ENABLE_VIRTUAL_CARD
+/* Whether the reader has to select this virtual card first. */
+bool dfc_emulator_waits_for_selection(const DfcEmulator* emulator);
+#endif
+bool dfc_emulator_waits_for_reader(const DfcEmulator* emulator);
+
 /* Private seams shared by the native command-family translation units. */
 int32_t dfc_emulator_command_read_int32_le(const uint8_t* data);
 void dfc_emulator_command_append_int32_le(DfcByteBuf* tx_buffer, int32_t value);
@@ -43,7 +49,6 @@ bool dfc_emulator_command_is_authenticated_as_master(const DfcEmulator* emulator
 uint8_t dfc_emulator_command_current_key_settings_1(DfcEmulator* emulator);
 uint8_t dfc_emulator_command_current_key_settings_2(DfcEmulator* emulator);
 bool dfc_emulator_command_require_directory_access(DfcEmulator* emulator, DfcByteBuf* tx_buffer);
-uint8_t dfc_emulator_command_access_change_nibble(uint16_t access_rights);
 bool dfc_emulator_command_key_references_exist(
     uint32_t references,
     size_t reference_count,
@@ -81,13 +86,19 @@ static inline size_t dfc_emulator_record_usable_capacity(const DfcFile* file) {
         return file->state.record.max_records > 1 ? (size_t)file->state.record.max_records - 1 : 0;
     return file->state.record.max_records;
 }
+// Whether every record the file has is stored, which is enough to read them.
+static inline bool dfc_emulator_records_are_stored(const DfcFile* file) {
+    return file && file->state.record.size > 0 &&
+           file->state.record.count <= file->state.record.max_records &&
+           (uint64_t)file->state.record.count * file->state.record.size <= file->data_len;
+}
 // Whether the bytes actually stored for a record file cover every record its own
-// header says it can hold. A credential that was read back only partly can
+// header says it can hold, which it takes to change one. A credential that was read back only partly can
 // declare more records than it stores, and every record command indexes the
 // file's bytes by record number times record size. Without this check an
 // unauthenticated reader could read, or overwrite, whatever follows the file in
 // the credential's file pool: other files, and the keys behind them. Every
-// record read, write, update and clear refuses such a file.
+// record write, update and clear refuses such a file.
 static inline bool dfc_emulator_record_storage_is_consistent(const DfcFile* file) {
     return file && file->state.record.size > 0 &&
            file->state.record.count <= file->state.record.max_records &&
@@ -96,8 +107,14 @@ static inline bool dfc_emulator_record_storage_is_consistent(const DfcFile* file
 uint8_t dfc_emulator_command_file_access_refusal_status(const DfcFile* file, bool write);
 uint8_t dfc_emulator_command_file_read_write_refusal_status(const DfcFile* file);
 #if DFC_ENABLE_DELEGATED_APPLICATIONS
-uint16_t
-    dfc_emulator_command_delegated_application_overhead_blocks(uint8_t num_keys, size_t key_length);
+uint16_t dfc_emulator_command_delegated_application_overhead_blocks(const DfcApplication* app);
+// Whether the card has this many blocks of memory left. Also brings the stored count of used
+// memory up to date.
+bool dfc_emulator_command_has_free_blocks(DfcEmulator* emulator, uint16_t blocks);
+void dfc_emulator_command_charge_blocks(
+    DfcEmulator* emulator,
+    uint32_t used_before,
+    uint16_t blocks);
 #endif
 void dfc_emulator_command_apply_ev1_response_secure_messaging(
     DfcEmulator* emulator,
@@ -110,18 +127,29 @@ size_t dfc_emulator_command_unwrap_write_payload(
     size_t apdu_len,
     size_t header_len,
     uint8_t comm,
+    size_t expected_len,
     uint8_t* scratch,
     size_t scratch_cap,
     const uint8_t** clear,
     size_t* scratch_len);
 void dfc_emulator_command_clear_pending_chain(DfcEmulator* emulator);
+bool dfc_emulator_command_opens_card_key_session(const DfcEmulator* emulator, uint8_t key_no);
 const uint8_t* dfc_emulator_command_auth_key(
     DfcEmulator* emulator,
     uint8_t key_no,
     uint8_t* factory,
     size_t factory_capacity,
     size_t* key_len);
-bool dfc_emulator_command_picc_disabled_special_key(DfcEmulator* emulator, uint8_t key_no);
+// Whether another application than the one at this index has the ISO name.
+bool dfc_emulator_command_df_name_in_use(
+    const DfcCredential* credential,
+    const uint8_t* df_name,
+    size_t df_name_len,
+    size_t excluded_app_index);
+bool dfc_emulator_command_picc_disabled_special_key(
+    DfcEmulator* emulator,
+    uint8_t key_no,
+    bool login);
 bool dfc_emulator_command_is_available_authentication_key(DfcEmulator* emulator, uint8_t key_no);
 bool dfc_emulator_command_has_pending_additional_work(const DfcEmulator* emulator);
 void dfc_emulator_command_get_key_settings(DfcEmulator* emulator, DfcByteBuf* tx_buffer);
@@ -209,6 +237,8 @@ void dfc_emulator_command_delete_file(
     DfcEmulator* emulator,
     const uint8_t* apdu,
     DfcByteBuf* tx_buffer);
+// Deletes a file of the selected application without asking for any right.
+bool dfc_emulator_delete_file(DfcEmulator* emulator, uint8_t file_no);
 #if DFC_ENABLE_TRANSACTION_MAC
 void dfc_emulator_command_create_transaction_mac_file(
     DfcEmulator* emulator,
@@ -217,6 +247,7 @@ void dfc_emulator_command_create_transaction_mac_file(
     DfcByteBuf* tx_buffer);
 #endif
 
+#if DFC_ENABLE_VALUE_FILES
 void dfc_emulator_command_get_value(
     DfcEmulator* emulator,
     const uint8_t* apdu,
@@ -229,6 +260,7 @@ void dfc_emulator_command_value_delta(
     uint8_t cmd,
     bool debit,
     bool limited_credit);
+#endif
 #if DFC_ENABLE_TRANSACTION_MAC
 void dfc_emulator_command_commit_reader_id(
     DfcEmulator* emulator,

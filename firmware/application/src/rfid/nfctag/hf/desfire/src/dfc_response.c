@@ -1,6 +1,6 @@
 #include "dfc_response.h"
 
-#if DFC_ENABLE_READER
+#if DFC_ENABLE_DESFIRE_READER
 
 #include <string.h>
 
@@ -249,6 +249,141 @@ DfcResponseDecodeStatus dfc_response_decode_key_version(
     if(!input_is_valid(response, response_len) || response_len != 1)
         return DfcResponseDecodeMalformed;
     *key_version = response[0];
+    return DfcResponseDecodeOk;
+}
+
+static uint32_t read_le24(const uint8_t* bytes) {
+    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16;
+}
+
+enum {
+    SettingsHeaderLength = 4,
+    DataSettingsLength = 7,
+    ValueSettingsLength = 17,
+    RecordSettingsLength = 13,
+    TransactionMacSettingsLength = 6,
+};
+
+static size_t settings_body_length(uint8_t type) {
+    switch(type) {
+    case DFC_FILE_TYPE_STANDARD_DATA:
+    case DFC_FILE_TYPE_BACKUP_DATA:
+        return DataSettingsLength;
+    case DFC_FILE_TYPE_VALUE:
+        return ValueSettingsLength;
+    case DFC_FILE_TYPE_LINEAR_RECORD:
+    case DFC_FILE_TYPE_CYCLIC_RECORD:
+        return RecordSettingsLength;
+    case DFC_FILE_TYPE_TRANSACTION_MAC:
+        return TransactionMacSettingsLength;
+    default:
+        return 0;
+    }
+}
+
+DfcResponseDecodeStatus dfc_response_decode_full_file_settings(
+    const uint8_t* response,
+    size_t response_len,
+    DfcResponseFullFileSettings* settings) {
+    if(!response || !settings || response_len < SettingsHeaderLength)
+        return DfcResponseDecodeMalformed;
+    DfcResponseFullFileSettings decoded = {0};
+    const uint8_t type = response[0];
+    const uint8_t options = response[1];
+    size_t length = settings_body_length(type);
+    if(!length) return DfcResponseDecodeUnsupported;
+    if(response_len < length) return DfcResponseDecodeMalformed;
+
+    // The part every layout has goes through the plain decoder.
+    uint8_t body[ValueSettingsLength];
+    memcpy(body, response, length);
+    body[1] &= (uint8_t)~(DFC_SDM_ENABLED_MASK | DFC_FILE_OPTION_ADDITIONAL_RIGHTS);
+    if(type == DFC_FILE_TYPE_TRANSACTION_MAC) {
+        decoded.file.type = type;
+        decoded.file.communication_mode = body[1];
+        decoded.file.access_rights_raw = (uint16_t)(body[2] | (uint16_t)body[3] << 8);
+        decoded.file.access = decode_access_rights(decoded.file.access_rights_raw);
+        decoded.transaction_mac_key_type = body[4];
+        decoded.transaction_mac_key_version = body[5];
+    } else {
+        const DfcResponseDecodeStatus status =
+            dfc_response_decode_file_settings(body, length, &decoded.file);
+        if(status != DfcResponseDecodeOk) return status;
+    }
+
+    if(options & DFC_FILE_OPTION_ADDITIONAL_RIGHTS) {
+        if(length >= response_len) return DfcResponseDecodeMalformed;
+        const uint8_t count = response[length++];
+        if(count > DFC_MAX_ADDITIONAL_ACCESS_RIGHTS || response_len - length < 2u * count)
+            return DfcResponseDecodeMalformed;
+        for(size_t i = 0; i < count; i++, length += 2)
+            decoded.additional[i] = decode_access_rights(
+                (uint16_t)(response[length] | (uint16_t)response[length + 1] << 8));
+        decoded.additional_count = count;
+    }
+
+    if(options & DFC_SDM_ENABLED_MASK) {
+#if DFC_ENABLE_SDM
+        if(response_len - length < DFC_SDM_BASE_SETTINGS_LENGTH) return DfcResponseDecodeMalformed;
+        decoded.has_sdm = true;
+        decoded.file.sdm_enabled = true;
+        decoded.sdm.options = response[length];
+        decoded.sdm.access_rights =
+            (uint16_t)(response[length + 1] | (uint16_t)response[length + 2] << 8);
+        length += DFC_SDM_BASE_SETTINGS_LENGTH;
+        uint32_t* fields[DFC_SDM_LAYOUT_MAX_FIELDS];
+        const size_t count = dfc_sdm_layout_fields(&decoded.sdm, fields);
+        if(response_len - length != count * DFC_SDM_OFFSET_LENGTH)
+            return DfcResponseDecodeMalformed;
+        for(size_t i = 0; i < count; i++, length += DFC_SDM_OFFSET_LENGTH)
+            *fields[i] = read_le24(response + length);
+#else
+        return DfcResponseDecodeUnsupported;
+#endif
+    }
+    if(length != response_len) return DfcResponseDecodeMalformed;
+    *settings = decoded;
+    return DfcResponseDecodeOk;
+}
+
+DfcResponseDecodeStatus dfc_response_decode_file_counters(
+    const uint8_t* response,
+    size_t response_len,
+    uint32_t* read_counter) {
+    // The counter and two octets the card keeps to itself.
+    if(!response || !read_counter || response_len != 5) return DfcResponseDecodeMalformed;
+    *read_counter = read_le24(response);
+    return DfcResponseDecodeOk;
+}
+
+DfcResponseDecodeStatus dfc_response_decode_delegated_info(
+    const uint8_t* response,
+    size_t response_len,
+    DfcResponseDelegatedInfo* info) {
+    if(!response || !info || response_len != 8) return DfcResponseDecodeMalformed;
+    DfcResponseDelegatedInfo decoded = {
+        .slot_version = response[0],
+        .quota_limit = (uint16_t)(response[1] | (uint16_t)response[2] << 8),
+        .free_blocks = (uint16_t)(response[3] | (uint16_t)response[4] << 8),
+        .aid = {response[7], response[6], response[5]},
+    };
+    *info = decoded;
+    return DfcResponseDecodeOk;
+}
+
+DfcResponseDecodeStatus
+    dfc_response_decode_df_name(const uint8_t* record, size_t record_len, DfcResponseDfName* name) {
+    const size_t header = DFC_RESPONSE_AID_LENGTH + 2;
+    if(!record || !name || record_len < header ||
+       record_len - header > DFC_RESPONSE_DF_NAME_MAX_LENGTH)
+        return DfcResponseDecodeMalformed;
+    DfcResponseDfName decoded = {
+        .aid = {record[2], record[1], record[0]},
+        .file_id = (uint16_t)(record[3] | (uint16_t)record[4] << 8),
+        .name_length = record_len - header,
+    };
+    memcpy(decoded.name, record + header, decoded.name_length);
+    *name = decoded;
     return DfcResponseDecodeOk;
 }
 

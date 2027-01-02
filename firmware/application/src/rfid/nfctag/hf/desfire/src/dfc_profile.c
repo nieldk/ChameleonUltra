@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#if DFC_ENABLE_DESFIRE
+
 static void say(char* reason, size_t cap, const char* fmt, ...) {
     if(!reason || cap == 0) return;
     va_list ap;
@@ -177,3 +179,5 @@ DfcDerStatus dfc_profile_check(
 
     return DfcDerOk;
 }
+
+#endif // DFC_ENABLE_DESFIRE

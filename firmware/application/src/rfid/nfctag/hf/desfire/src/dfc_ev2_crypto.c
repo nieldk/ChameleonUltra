@@ -4,33 +4,6 @@
 
 #if DFC_ENABLE_EV2_SECURE_MESSAGING
 
-void dfc_ev2_rotate_left(
-    const uint8_t input[DFC_EV2_RANDOM_LENGTH],
-    uint8_t output[DFC_EV2_RANDOM_LENGTH]) {
-    memcpy(output, input + 1, DFC_EV2_RANDOM_LENGTH - 1);
-    output[DFC_EV2_RANDOM_LENGTH - 1] = input[0];
-}
-
-static void build_session_vector(
-    uint8_t label_high,
-    uint8_t label_low,
-    const uint8_t random_a[DFC_EV2_RANDOM_LENGTH],
-    const uint8_t random_b[DFC_EV2_RANDOM_LENGTH],
-    uint8_t vector[DFC_EV2_SESSION_VECTOR_LENGTH]) {
-    memset(vector, 0, DFC_EV2_SESSION_VECTOR_LENGTH);
-    vector[0] = label_high;
-    vector[1] = label_low;
-    vector[2] = DFC_EV2_DERIVATION_COUNTER_HIGH;
-    vector[3] = DFC_EV2_DERIVATION_COUNTER_LOW;
-    vector[4] = DFC_EV2_DERIVATION_LENGTH_HIGH;
-    vector[5] = DFC_EV2_DERIVATION_LENGTH_LOW;
-    memcpy(vector + 6, random_a, 2);
-    for(size_t i = 0; i < 6; i++)
-        vector[8 + i] = random_a[2 + i] ^ random_b[i];
-    memcpy(vector + 14, random_b + 6, 10);
-    memcpy(vector + 24, random_a + 8, 8);
-}
-
 bool dfc_ev2_derive_session_keys(
     const uint8_t key[DFC_AES_KEY_LENGTH],
     const uint8_t random_a[DFC_EV2_RANDOM_LENGTH],
@@ -38,30 +11,13 @@ bool dfc_ev2_derive_session_keys(
     uint8_t encryption_key[DFC_AES_KEY_LENGTH],
     uint8_t mac_key[DFC_AES_KEY_LENGTH]) {
     if(!key || !random_a || !random_b || !encryption_key || !mac_key) return false;
-    uint8_t vector[DFC_EV2_SESSION_VECTOR_LENGTH] = {0};
-    uint8_t candidate_encryption_key[DFC_AES_KEY_LENGTH] = {0};
-    uint8_t candidate_mac_key[DFC_AES_KEY_LENGTH] = {0};
-    bool success = false;
-    build_session_vector(
-        DFC_EV2_ENCRYPTION_LABEL_HIGH, DFC_EV2_ENCRYPTION_LABEL_LOW, random_a, random_b, vector);
-    if(!aes_cmac(
-           (uint8_t*)key, DFC_AES_KEY_LENGTH, vector, sizeof(vector), candidate_encryption_key))
-        goto cleanup;
-    build_session_vector(
-        DFC_EV2_MAC_LABEL_HIGH, DFC_EV2_MAC_LABEL_LOW, random_a, random_b, vector);
-    if(!aes_cmac((uint8_t*)key, DFC_AES_KEY_LENGTH, vector, sizeof(vector), candidate_mac_key))
-        goto cleanup;
-    memcpy(encryption_key, candidate_encryption_key, sizeof(candidate_encryption_key));
-    memcpy(mac_key, candidate_mac_key, sizeof(candidate_mac_key));
-    success = true;
-cleanup:
+    bool success =
+        dfc_aes_session_key(key, DFC_EV2_ENCRYPTION_LABEL, random_a, random_b, encryption_key) &&
+        dfc_aes_session_key(key, DFC_EV2_MAC_LABEL, random_a, random_b, mac_key);
     if(!success) {
         memset(encryption_key, 0, DFC_AES_KEY_LENGTH);
         memset(mac_key, 0, DFC_AES_KEY_LENGTH);
     }
-    dfc_secure_wipe(vector, sizeof(vector));
-    dfc_secure_wipe(candidate_encryption_key, sizeof(candidate_encryption_key));
-    dfc_secure_wipe(candidate_mac_key, sizeof(candidate_mac_key));
     return success;
 }
 
@@ -84,38 +40,20 @@ bool dfc_ev2_mac(
     size_t second_len,
     uint8_t output[DFC_WIRE_MAC_LENGTH]) {
     if(!output) return false;
-    memset(output, 0, DFC_WIRE_MAC_LENGTH);
-    if(!mac_key || !transaction_identifier || (first_len != 0 && !first) ||
-       (second_len != 0 && !second) || first_len > DFC_EV2_MAC_DATA_MAX ||
-       second_len > DFC_EV2_MAC_DATA_MAX - first_len)
-        return false;
-    uint8_t prefix[DFC_EV2_MAC_PREFIX_LENGTH];
-    prefix[0] = lead;
-    prefix[1] = (uint8_t)counter;
-    prefix[2] = (uint8_t)(counter >> 8);
-    memcpy(prefix + 3, transaction_identifier, DFC_EV2_TRANSACTION_IDENTIFIER_LENGTH);
-    DfcCryptoSegment segments[] = {
-        {.data = prefix, .length = sizeof(prefix)},
-        {.data = first, .length = first_len},
-        {.data = second, .length = second_len},
-    };
-    uint8_t zero_iv[DFC_AES_CMAC_LENGTH] = {0};
-    uint8_t full[DFC_AES_CMAC_LENGTH] = {0};
-    if(!aes_cmac_segments_with_iv(
-           (uint8_t*)mac_key,
-           DFC_AES_KEY_LENGTH,
-           segments,
-           sizeof(segments) / sizeof(segments[0]),
-           zero_iv,
-           full)) {
-        dfc_secure_wipe(full, sizeof(full));
-        dfc_secure_wipe(prefix, sizeof(prefix));
+    if(first_len > DFC_EV2_MAC_DATA_MAX || second_len > DFC_EV2_MAC_DATA_MAX - first_len) {
+        memset(output, 0, DFC_WIRE_MAC_LENGTH);
         return false;
     }
-    dfc_truncate_aes_wire_mac(full, output);
-    dfc_secure_wipe(full, sizeof(full));
-    dfc_secure_wipe(prefix, sizeof(prefix));
-    return true;
+    return dfc_aes_session_mac(
+        mac_key,
+        lead,
+        counter,
+        transaction_identifier,
+        first,
+        first_len,
+        second,
+        second_len,
+        output);
 }
 
 bool dfc_ev2_derive_iv(
@@ -170,7 +108,7 @@ bool dfc_ev2_encrypt_data(
     padded_len += padding;
     if(padded_len > encrypted_capacity || padded_len > DFC_EV2_MAC_DATA_MAX) return false;
 
-    if(clear_len) memmove(encrypted, clear, clear_len);
+    if(clear_len && encrypted != clear) memmove(encrypted, clear, clear_len);
     encrypted[clear_len] = DFC_EV2_PADDING_MARKER;
     memset(encrypted + clear_len + 1, 0, padded_len - clear_len - 1);
     uint8_t iv[DFC_AES_KEY_LENGTH];
