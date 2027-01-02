@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import random
+import shlex
 import shutil
 import sys
 import time
@@ -314,12 +315,18 @@ class ChameleonCLI:
 
         unit: chameleon_cli_unit.BaseCLIUnit = tree_node.cls()
         unit.device_com = self.device_com
+        unit.dispatch = self.exec_cmd
         args_parse_result = unit.args_parser()
 
         assert args_parse_result is not None
         args: argparse.ArgumentParser = args_parse_result
         args.prog = tree_node.fullname
         try:
+            if unit.quoted_args:
+                try:
+                    arg_list = shlex.split(cmd_str)[len(argv) - len(arg_list):]
+                except ValueError as exc:
+                    raise chameleon_utils.ArgsParserError(str(exc)) from exc
             args_parse_result = args.parse_args(arg_list)
             if args.help_requested:
                 return

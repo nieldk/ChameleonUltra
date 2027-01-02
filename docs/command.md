@@ -2076,6 +2076,22 @@ Timestamped comment
 
 - `comment` — Your comment
 
+## `script`
+
+Lua and Python scripting
+
+### `script list`
+
+List available Lua and Python scripts
+
+
+### `script run`
+
+Execute a trusted local Lua or Python script (not sandboxed)
+
+- `filename` — Bundled name or explicit script path (required)
+- `params` — Arguments passed to the script
+
 ## `standalone`
 
 Host-less standalone modes
