@@ -7,6 +7,7 @@
 #include "lf_reader_data.h"
 #include "protocols/em410x.h"
 #include "protocols/protocols.h"
+#include "tag_base_type.h"
 
 #define NRF_LOG_MODULE_NAME em410x
 #include "nrf_log.h"
@@ -15,6 +16,8 @@
 NRF_LOG_MODULE_REGISTER();
 
 #define EM410X_BUFFER_SIZE (128)
+// An Electra epilogue ends after its EM410x frame, wait this many edges
+#define EM410X_ELECTRA_WAIT (192)
 
 static circular_buffer cb;
 
@@ -53,6 +56,8 @@ bool em410x_read(uint8_t *data, uint32_t timeout_ms) {
     start_lf_125khz_radio();
 
     bool ok = false;
+    bool found = false;
+    uint16_t wait = 0;
     autotimer *p_at = bsp_obtain_timer(0);
     while (!ok && NO_TIMEOUT_1MS(p_at, timeout_ms)) {
         uint16_t val = 0;
@@ -62,11 +67,22 @@ bool em410x_read(uint8_t *data, uint32_t timeout_ms) {
                 if (!p->decoder.feed(codecs[i], val)) {
                     continue;
                 }
+                if (found && p->tag_type != TAG_TYPE_EM410X_ELECTRA) {
+                    continue;
+                }
                 data[0] = p->tag_type >> 8;
                 data[1] = p->tag_type;
                 memcpy(data + 2, p->get_data(codecs[i]), p->data_size);
+                found = true;
+                if (p->tag_type == TAG_TYPE_EM410X_64) {
+                    wait = EM410X_ELECTRA_WAIT;
+                    continue;
+                }
                 ok = true;
                 break;
+            }
+            if (wait && --wait == 0) {
+                ok = true;
             }
         }
     }
@@ -80,5 +96,5 @@ bool em410x_read(uint8_t *data, uint32_t timeout_ms) {
         em410x_protocols[i]->free(codecs[i]);
     }
     free(codecs);
-    return ok;
+    return ok || found;
 }
