@@ -1337,16 +1337,18 @@ class HFMFAutopwn(ReaderRequiredUnit):
         return parser
 
     def get_mf_size(self, sak):
-        sizes = {
-            b"\x18": ("4k", 40),
-            b"\x08": ("1k", 16),
-            b"\x09": ("mini", 5),
-            b"\x10": ("2k", 32),
-            b"\x01": ("1k", 16),
-        }
-        if sak not in sizes:
-            print("Unknown SAK, defaulting to 16 sectors")
-        return sizes.get(sak, ("1k", 16))
+        # Masked SAK tree from Proxmark3 (detect_nxp_card / hf mf autopwn),
+        # not an exact-byte table: real cards set other SAK bits, and the
+        # 1K Renfe reports SAK 0x10, which the old table sized as 2K.
+        # b2 clear marks a Crypto1 Classic; b4+b5 set is the 2K/4K family
+        # (2K when b1 set, else 4K); b4 set with b5 clear and b1 set is Mini;
+        # everything else is 1K.
+        s = sak[0] if isinstance(sak, (bytes, bytearray)) else int(sak)
+        if s & 0x02 == 0 and s & 0x18 == 0x18:
+            return ("2k", 32) if s & 0x01 else ("4k", 40)
+        if s & 0x1A == 0x08 and s & 0x01:
+            return ("mini", 5)
+        return ("1k", 16)
 
     def getsak(self, deep=False):
         return self.scan(deep, "sak")
