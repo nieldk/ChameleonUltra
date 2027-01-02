@@ -41,11 +41,16 @@ by `remark: Hello from CU`. For a command that needs hardware, connect with
 The CLI splits commands at semicolons and newlines before parsing script
 arguments. Avoid those characters even inside quoted paths or arguments.
 
+On Windows, backslashes in script paths and arguments are kept as typed.
+
 ## Write a script
 
 `cu.console(command)` runs one [CLI command](command.md) and returns its
 printed text, including any diagnostics. It does not echo the text or return
 a success flag. Print the result to display it, or inspect it in your script.
+Output arrives when the command finishes, so long attacks stay silent until then.
+Confirmation questions still appear on the terminal and wait for your answer.
+Commands run by scripts do not train the command suggester.
 The binding rejects blank commands, `exit` and its aliases, and nested `script run` calls.
 
 ### Python

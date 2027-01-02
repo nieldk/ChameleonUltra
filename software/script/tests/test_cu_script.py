@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cu
-from chameleon_cli_main import ChameleonCLI
+from chameleon_cli_main import ChameleonCLI, split_quoted
 
 
 class ScriptTests(unittest.TestCase):
@@ -50,6 +50,32 @@ class ScriptTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             cu.console('rem stale')
         self.assertIn('remark: alive', self.execute('rem alive'))
+
+    def test_windows_paths(self):
+        line = r'script run C:\a\b.py "C:\my dir\" #x'
+        self.assertEqual(split_quoted(line, windows=True),
+                         ['script', 'run', r'C:\a\b.py', 'C:\\my dir\\', '#x'])
+        self.assertEqual(split_quoted(r'run my\ file', windows=False), ['run', 'my file'])
+
+    def test_prompt_visible(self):
+        path = self.folder / 'ask.py'
+        path.write_text('import cu\nassert cu.console("rem x") == "yes\\n"\n')
+
+        def ask(text=''):
+            print(text, end='')
+            return 'yes'
+
+        with patch('chameleon_cli_unit.RootRem.on_exec', lambda unit, args: print(input('Lock? '))), \
+                patch('builtins.input', ask):
+            self.assertEqual(self.execute(f'script run {path}'), 'Lock? ')
+            self.assertIs(input, ask)
+
+    def test_suggester_ignores_scripted_commands(self):
+        path = self.folder / 'loop.py'
+        path.write_text('import cu\nfor _ in range(5): cu.console("rem x")\n')
+        self.execute(f'script run {path}')
+        self.cli.suggester.record.assert_called_once()
+        self.assertEqual(self.cli.suggester.record.call_args.args[0], 'script run')
 
     def test_missing_lua(self):
         with patch('cli_script.shutil.which', return_value=None):

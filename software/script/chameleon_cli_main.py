@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import argparse
+import functools
+import os
 import random
 import shlex
 import shutil
@@ -217,6 +219,16 @@ ICEMAN = r"""
 """
 
 
+def split_quoted(line, windows=os.name == "nt"):
+    """shlex.split, but backslashes stay literal on Windows (paths)."""
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=False)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    if windows:
+        lexer.escape = ""
+    return list(lexer)
+
+
 class ChameleonCLI:
     """
     CLI for chameleon
@@ -280,7 +292,7 @@ class ChameleonCLI:
         badge = LITE_BADGE if model == 1 else ULTRA_BADGE
         _animate_banner_reveal(badge)
 
-    def exec_cmd(self, cmd_str):
+    def exec_cmd(self, cmd_str, record=True):
         if cmd_str == "":
             return
 
@@ -315,7 +327,8 @@ class ChameleonCLI:
 
         unit: chameleon_cli_unit.BaseCLIUnit = tree_node.cls()
         unit.device_com = self.device_com
-        unit.dispatch = self.exec_cmd
+        # scripted commands are not user habits: keep them out of the suggester
+        unit.dispatch = functools.partial(self.exec_cmd, record=False)
         args_parse_result = unit.args_parser()
 
         assert args_parse_result is not None
@@ -324,7 +337,7 @@ class ChameleonCLI:
         try:
             if unit.quoted_args:
                 try:
-                    arg_list = shlex.split(cmd_str)[len(argv) - len(arg_list):]
+                    arg_list = split_quoted(cmd_str)[len(argv) - len(arg_list):]
                 except ValueError as exc:
                     raise chameleon_utils.ArgsParserError(str(exc)) from exc
             args_parse_result = args.parse_args(arg_list)
@@ -365,7 +378,8 @@ class ChameleonCLI:
         except Exception:
             print(f"CLI exception: {color_string((CR, traceback.format_exc()))}")
         finally:
-            self.suggester.record(tree_node.fullname, ok, cmd_str)
+            if record:
+                self.suggester.record(tree_node.fullname, ok, cmd_str)
 
     @staticmethod
     def _split_commands(line):
