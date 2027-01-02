@@ -18,6 +18,7 @@ import wdt_optin
 globals().update({k: v for k, v in vars(cli_core).items() if not k.startswith('__')})
 
 # --- split-out command modules (register on `root` by import side-effect) ---
+import cli_script  # noqa: F401,E402
 import cli_hf_des  # noqa: F401,E402  (hf des ...)
 import cli_lf      # noqa: F401,E402  (lf ...)
 import cli_hf_mf   # noqa: F401,E402  (hf mf ...)

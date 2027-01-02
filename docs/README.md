@@ -10,6 +10,7 @@ from upstream you should follow these docs, not the wiki.
 | Topic | Page |
 |-------|------|
 | What this fork adds over upstream (feature map) | [fork-overview.md](fork-overview.md) |
+| Running and writing Lua and Python scripts | [scripting.md](scripting.md) |
 | Firmware / bootloader versioning and how `hw blver` works | [versioning.md](versioning.md) |
 | Bootloader: GDB server, UF2 flasher, flashing, recovery | [flashing-and-bootloader.md](flashing-and-bootloader.md) |
 | Persistent debug log (`hw log`) | [debug-log.md](debug-log.md) |

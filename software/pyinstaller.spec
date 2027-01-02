@@ -10,7 +10,8 @@ a = Analysis(
     binaries=[
         ("script/bin/*", "bin/"),
     ],
-    datas=[],
+    datas=[("script/lualibs", "lualibs"), ("script/luascripts", "luascripts"),
+           ("script/pyscripts", "pyscripts")],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

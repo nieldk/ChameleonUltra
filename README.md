@@ -109,6 +109,9 @@ python3 chameleon_cli_main.py
 Connect over USB or BLE from the `hw connect` command. Run `hw info` to see
 the running firmware and build.
 
+Run `script list` to see bundled Lua and Python scripts. The
+[scripting guide](docs/scripting.md) includes examples that work offline.
+
 ## Versioning
 
 Device version is derived at build time from `git describe` against `v*.*` tags

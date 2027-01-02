@@ -26,7 +26,7 @@ import pm3_trace
 import chameleon_ndef as ndef
 from enum import Enum
 from multiprocessing import Pool, cpu_count
-from typing import ClassVar, Union
+from typing import Callable, ClassVar, Union
 from pathlib import Path
 from platform import uname
 from datetime import datetime
@@ -391,6 +391,9 @@ def check_tools():
 
 
 class BaseCLIUnit:
+    quoted_args = False
+    dispatch: Callable[[str], None]
+
     def __init__(self):
         # new a device command transfer and receiver instance(Send cmd and receive response)
         self._device_com: Union[chameleon_com.ChameleonCom, None] = None
