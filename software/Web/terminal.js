@@ -4104,6 +4104,37 @@ async function dispatch(line){
   }
 }
 
+/* ================= script ================= *
+ * Bridge + command surface for the Scripts tab (scripting.js). cu.console in
+ * the CLI runs a command and returns its text; expose the same here by joining
+ * dispatch()'s output lines (DOM-node lines, e.g. plots, are dropped). */
+window.Phreak = window.Phreak || {};
+window.Phreak.console = async function(cmd){
+  const out = await dispatch(String(cmd));
+  return (out || []).filter(l => typeof l === "string").join("\n");
+};
+
+const script = ROOT.subgroup("script", "Run a saved command-script (Scripts tab) against the device");
+script.command("list", "List saved scripts (stored in this browser)", [], async () => {
+  const lib = (window.CUScript && window.CUScript.library()) || {};
+  const names = Object.keys(lib).sort();
+  return names.length ? names.map(n => " - " + n)
+                      : [" - No saved scripts. Write one in the Scripts tab."];
+});
+script.command("run", "Run a saved script by name (see `script list`)", [
+  {positional:true, dest:"name"},
+], async (a) => {
+  if(!window.CUScript) return ["error: scripting not loaded"];
+  if(window.CUScript.isRunning()) return ["error: a script is already running"];
+  const lib = window.CUScript.library();
+  const name = (a.name && a.name[0]) || "";
+  if(!name) return ["error: usage: script run <name>", ...Object.keys(lib).sort().map(n=>" - "+n)];
+  if(!(name in lib)) return ["error: no saved script '"+name+"'"];
+  const lines = [];
+  await window.CUScript.run(lib[name], (t) => lines.push(t));
+  return lines;
+});
+
 function walk(tokens){
   let node = ROOT;
   for(const t of tokens){

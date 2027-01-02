@@ -380,6 +380,7 @@ footer { border-top:1px solid var(--border); padding:32px 0; }
         <button class="tabbtn" data-tab="other">Other tags</button>
         <button class="tabbtn" data-tab="shell">Shell</button>
         <button class="tabbtn" data-tab="terminal">Terminal</button>
+        <button class="tabbtn" data-tab="scripts">Scripts</button>
       </div>
     </div>
     <div class="quicknav" id="quicknav"></div>
@@ -1444,6 +1445,31 @@ AABBCCDDEEFF</textarea></label>
     </div>
   </section>
 
+  <!-- ================= SCRIPTS (command-script runner) ================= -->
+  <section class="tabpanel" id="tab-scripts">
+    <div class="card card-amber">
+      <div class="card-label">Note</div>
+      <p>Runs a <b>command script</b> against the connected device: one CLI command per line, through the same engine as the Terminal tab. Lines starting with <code>#</code>, <code>//</code> or <code>--</code> are comments; <code>sleep &lt;seconds&gt;</code> waits (e.g. <code>sleep 0.5</code>). A run stops on the first command error. Scripts you save live in this browser only and can also be run from the Terminal with <code>script list</code> / <code>script run &lt;name&gt;</code>. This is not the CLI's Python/Lua engine: full logic (loops, branches) would need <code>'unsafe-eval'</code> in the page CSP and is intentionally not enabled here.</p>
+    </div>
+    <h2><span class="sec-num">SC1</span>Command script</h2>
+    <div class="block">
+      <div class="row">
+        <select id="script_lib" style="flex:1 1 220px"><option value="">-- saved scripts --</option></select>
+        <label class="cfgf" style="flex:1 1 180px">Name<input id="script_name" placeholder="my-script" autocomplete="off" spellcheck="false" style="width:100%"></label>
+        <button class="ghost" id="script_save">Save</button>
+        <button class="ghost" id="script_del">Delete</button>
+        <label class="ghost" style="cursor:pointer">Load file<input id="script_file" type="file" accept=".txt,.cli,.script,text/plain" style="display:none"></label>
+      </div>
+      <textarea id="script_src" rows="10" spellcheck="false" autocomplete="off" placeholder="# one command per line&#10;hw mode -r&#10;hf 14a scan&#10;sleep 0.5&#10;hf 14a info" style="width:100%;font-family:inherit;font-size:13px"></textarea>
+      <div class="row">
+        <button id="script_run">Run</button>
+        <button class="ghost" id="script_stop">Stop</button>
+        <button class="ghost" id="script_clear">Clear output</button>
+      </div>
+      <pre class="shell-log" id="script_out" aria-live="polite"></pre>
+    </div>
+  </section>
+
 </div>
 
 <footer>
@@ -1465,7 +1491,8 @@ AABBCCDDEEFF</textarea></label>
 <script src="fullcmd.js?v=30"></script>
 <script src="crypto1.js?v=1"></script>
 <script src="logic_tab.js?v=1"></script>
-<script src="terminal.js?v=28"></script>
+<script src="terminal.js?v=29"></script>
+<script src="scripting.js?v=1"></script>
 <script src="emrtd_sod.js?v=1"></script>
 <script src="emrtd.js?v=1"></script>
 <script src="emrtd_tab.js?v=4"></script>
