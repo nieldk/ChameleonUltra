@@ -78,7 +78,11 @@ STANDALONE_ESB_ENUM        ?= 0   # disabled by default (active enumeration of a
 STANDALONE_ESB_PRX         ?= 0   # disabled by default (emulate a Unifying receiver: RX + decrypt, two-CU test peer -- experimental)
 STANDALONE_ZB_TX           ?= 0   # disabled by default (transmit a raw 802.15.4 frame, e.g. a NWK Leave to force re-pair -- experimental)
 LF_IA_DEBUG                ?= 0   # disabled by default (interactive LF engine's trace ring + envelope capture, ~10KB RAM; bring-up only)
-ENABLE_HF14B_SCAN          ?= 1   # enabled by default (hf 14b scan + hf st25tb scan, share one ISO14443-B physical layer); set 0 to free flash when combining GDB_GATEWAY+USB_NET
+# usb_net only fits flash without hf 14b scan
+ifeq ($(strip $(STANDALONE_USB_NET)),1)
+ENABLE_HF14B_SCAN          ?= 0
+endif
+ENABLE_HF14B_SCAN          ?= 1   # enabled by default (hf 14b scan + hf st25tb scan, share one ISO14443-B physical layer); off with STANDALONE_USB_NET
 ENABLE_ST25TB_EMULATE      ?= 0   # disabled by default (ST25TB tag emulation port; ~12KB flash)
 ST25TB_REPAIR              ?= 0   # CRC repair of damaged reader requests; +~10KB flash
                                   # REAL ULTRA HARDWARE ONLY. The field-presence poll in nfc_st25tb_radio.c
@@ -818,6 +822,16 @@ DESFIRE_SIZE_OBJS := dfc_model dfc_tlv dfc_file tlv tlv_walk tlv_write \
                      dfc_emulator_commands_lifecycle dfc_emulator_commands_metadata \
                      dfc_emulator_commands_keys
 $(foreach o,$(DESFIRE_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os))
+
+# Same for housekeeping code with no RF timing: BLE bonding, logging, storage,
+# USB CDC, LEDs, startup. Room for the heavy standalone modes.
+SYSTEM_SIZE_OBJS := app_main ble_main rgb_marquee nrf_log_frontend SEGGER_RTT \
+                    fds fds_util peer_manager peer_manager_handler gatt_cache_manager \
+                    security_dispatcher security_manager id_manager pm_buffer \
+                    peer_data_storage peer_database peer_id gattc_cache_manager \
+                    gatts_cache_manager app_usbd app_usbd_core app_usbd_cdc_acm \
+                    app_usbd_string_desc
+$(foreach o,$(SYSTEM_SIZE_OBJS),$(eval %/$(o).c.o: CFLAGS += -Os))
 
 # False positive: dfc_emulator_abort_transaction_snapshot loops `index <
 # emulator->credential->num_files` over a DFC_MAX_FILES-sized array. Every

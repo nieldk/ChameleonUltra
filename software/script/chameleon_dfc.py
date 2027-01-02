@@ -150,6 +150,16 @@ DFC_VERSION_V6 = 6
 # additional access rights (dfc-core 2.1.0). No new auth-command semantics
 # over v6 -- the mask-based PICC/application auth encoding applies to v7 too.
 DFC_VERSION_V7 = 7
+# v8 adds a card type, a few DESFire fields and root extensions. Only the
+# DESFire card is handled here.
+DFC_VERSION_V8 = 8
+PRODUCTION_DATA_LEN = 7
+DEFAULT_KEY_LEN = 25
+CARD_KEY_STATE_LEN = 24
+DELEGATED_SLOT_LEN = 5
+DELEGATED_SLOTS_MAX = 8
+EXTENSION_MAX = 1024
+EXTENSION_ROW = 32
 AUTH_CMD_BITS = {
     "D40": 0x01,
     "ISO": 0x02,
@@ -352,7 +362,7 @@ class DfcCredential:
     picc_auth_command: int = 0x0A
     picc_auth_mask: int = 0  # v6: supported-command mask (0 = derive from native)
     picc_preferred_cmd: str = ""  # v6: preferred command name, "" = none
-    cred_version: int = 4  # decoded/target wire version (4-7)
+    cred_version: int = 4  # decoded/target wire version (4-8)
     picc_keys: list[DfcKey] = field(default_factory=list)
     picc_random_id: bool = False
     picc_format_disabled: bool = False
@@ -385,6 +395,13 @@ class DfcCredential:
     picc_dam_auth_key: bytes = b""
     picc_dam_mac_key: bytes = b""
     picc_dam_encryption_key: bytes = b""
+    picc_random_id_legacy: bool = False
+    card_production_data: bytes = b""  # v8, as are the ones below
+    picc_default_key: bytes = b""  # 24 octets of key, one of version
+    picc_card_key_state: bytes = b""
+    picc_delegated_slots: bytes = b""
+    picc_proximity_mandatory: bool = False  # only without a virtual card
+    extensions: bytes = b""  # unknown root TLVs, written back as read
 
     @property
     def picc_key_len(self) -> int:
@@ -400,16 +417,24 @@ class DfcCredential:
         if filetype != DFC_FILETYPE:
             raise DfcError(f"not a DESFire credential file (Filetype: {filetype!r})")
         version = _parse_int(fields.get("Version", "0"))
-        if not (DFC_VERSION <= version <= DFC_VERSION_V7):
+        if not (DFC_VERSION <= version <= DFC_VERSION_V8):
             # Earlier versions carried no card record, no PICC keys beyond the
             # master, and no declared file size. Reading one means inventing
             # those, and inventing them is what this format exists to stop.
             raise DfcError(
-                f"unsupported .dfc version {version}, expected 4 through 7",
+                f"unsupported .dfc version {version}, expected 4 through 8",
                 DfcErrorClass.UNSUPPORTED,
             )
+        if "Card Type" in fields:
+            raise DfcError(
+                f"{fields['Card Type']} is not a DESFire card", DfcErrorClass.UNSUPPORTED
+            )
         _validate_text_keys(fields)
-        return _parse_v4(cls, fields)
+        cred = _parse_v4(cls, fields)
+        if version >= DFC_VERSION_V7:
+            cred.cred_version = version
+        _parse_v8_fields(fields, cred, version)
+        return cred
 
     # ---------------------------------------------------------------- wire --
 
@@ -733,9 +758,22 @@ def _encode_app(cred: DfcCredential, index: int, app: DfcApplication) -> bytes:
     return _tlv(0x30, body)
 
 
+def _target_v8(cred) -> bool:
+    return bool(
+        cred.cred_version == 8
+        or cred.card_production_data
+        or cred.picc_default_key
+        or cred.picc_card_key_state
+        or cred.picc_delegated_slots
+        or cred.picc_proximity_mandatory
+        or cred.extensions
+    )
+
+
 def _target_v7(cred) -> bool:
     return (
         cred.cred_version == 7
+        or _target_v8(cred)
         or cred.card_nonvolatile_high_water
         or cred.card_ev2_nonfirst_resets_counter
         or any(a.delete_with_app_master for a in cred.apps)
@@ -748,7 +786,7 @@ def _target_v6(cred) -> bool:
     # preferred command) plus its own additions, so anything that needs v7
     # needs v6's encoding too.
     return (
-        cred.cred_version in (6, 7)
+        cred.cred_version in (6, 7, 8)
         or cred.picc_auth_mask
         or cred.picc_preferred_cmd
         or any(a.auth_mask or a.preferred_cmd or a.sm_disable >= 0 for a in cred.apps)
@@ -776,6 +814,8 @@ def der_encode(cred: DfcCredential) -> bytes:
         card += _int(0x87, cred.card_nonvolatile_high_water)
     if cred.card_ev2_nonfirst_resets_counter:
         card += _bool(0x88, True)
+    if cred.card_production_data:
+        card += _tlv(0x89, cred.card_production_data)
     picc = (
         _tlv(0x80, bytes([cred.picc_key_settings_1]))
         + _tlv(0x81, bytes([cred.picc_key_settings_2]))
@@ -836,10 +876,22 @@ def der_encode(cred: DfcCredential) -> bytes:
     # v6 PICC_PREFERRED_AUTH is P(15) = 0x8F, declared last.
     if _target_v6(cred) and cred.picc_preferred_cmd:
         picc += _int(0x8F, AUTH_CMD_BITS[cred.picc_preferred_cmd])
+    if cred.picc_random_id_legacy:
+        picc += _bool(0x90, True)
+    if cred.picc_default_key:
+        picc += _tlv(0x91, cred.picc_default_key)
+    if cred.picc_card_key_state:
+        picc += _tlv(0x92, cred.picc_card_key_state)
+    if cred.picc_delegated_slots:
+        picc += _tlv(0x93, cred.picc_delegated_slots)
+    if cred.picc_proximity_mandatory:
+        picc += _bool(0x94, True)
 
     apps = b"".join(_encode_app(cred, i, app) for i, app in enumerate(cred.apps))
 
-    if _target_v7(cred):
+    if _target_v8(cred):
+        ver = DFC_VERSION_V8
+    elif _target_v7(cred):
         ver = DFC_VERSION_V7
     elif _target_v6(cred):
         ver = DFC_VERSION_V6
@@ -848,12 +900,54 @@ def der_encode(cred: DfcCredential) -> bytes:
     else:
         ver = DFC_VERSION
     body = _int(0x80, ver) + _tlv(0xA1, card) + _tlv(0xA2, picc) + _tlv(0xA3, apps)
+    body += cred.extensions
     out = _tlv(0x60, body)
     if len(out) > DER_MAX_SIZE:
         raise DfcError(
             f"credential encodes to {len(out)} bytes, the limit is {DER_MAX_SIZE}"
         )
     return out
+
+
+def _iso_id_reserved(cred: DfcCredential, value: int) -> bool:
+    # EV1 takes any identifier (v8).
+    return cred.generation != GENERATIONS["EV1"] and value in RESERVED_ISO_FILE_IDS
+
+
+def _extension_tags(data: bytes) -> list[int]:
+    tags = []
+    cursor = 0
+    while cursor < len(data):
+        tag, _, cursor = _read_tlv(data, cursor)
+        tags.append(tag)
+    return tags
+
+
+def _validate_v8(cred: DfcCredential) -> None:
+    if cred.card_production_data and len(cred.card_production_data) != PRODUCTION_DATA_LEN:
+        raise DfcError(f"Card Production Data must be {PRODUCTION_DATA_LEN} bytes")
+    key = cred.picc_default_key
+    if key and (len(key) != DEFAULT_KEY_LEN or not any(key)):
+        raise DfcError(f"PICC Default Key must be {DEFAULT_KEY_LEN} bytes, not all zero")
+    state = cred.picc_card_key_state
+    if state and (len(state) != CARD_KEY_STATE_LEN or not any(state)):
+        raise DfcError(f"PICC Card Key State must be {CARD_KEY_STATE_LEN} bytes, not all zero")
+    slots = cred.picc_delegated_slots
+    if slots:
+        count, rest = divmod(len(slots), DELEGATED_SLOT_LEN)
+        numbers = {slots[i : i + 2] for i in range(0, len(slots), DELEGATED_SLOT_LEN)}
+        if rest or count > DELEGATED_SLOTS_MAX or len(numbers) != count:
+            raise DfcError("PICC Delegated Empty Slots malformed")
+    if cred.picc_proximity_mandatory and cred.virtual_card_configured:
+        raise DfcError("PICC Proximity Mandatory: the virtual card has its own field")
+    if cred.extensions:
+        tags = _extension_tags(cred.extensions)
+        if (
+            len(cred.extensions) > EXTENSION_MAX
+            or any(not (0xC0 <= t <= 0xDE or 0xE0 <= t <= 0xFE) for t in tags)
+            or any(a >= b for a, b in zip(tags, tags[1:]))
+        ):
+            raise DfcError("Extension Data: not a list of extensions")
 
 
 def _validate(cred: DfcCredential) -> None:
@@ -927,6 +1021,8 @@ def _validate(cred: DfcCredential) -> None:
             if len(_v) != AES_KEY_LEN:
                 raise DfcError(f"PICC DAM {_n} Key must be {AES_KEY_LEN} bytes")
 
+    _validate_v8(cred)
+
     seen_aids = set()
     for app in cred.apps:
         if len(app.aid) != 3:
@@ -980,7 +1076,7 @@ def _validate(cred: DfcCredential) -> None:
             )
         if len(app.iso_aid) > 16:
             raise DfcError("DF name longer than 16 bytes")
-        if app.has_iso_file_id and app.iso_file_id in RESERVED_ISO_FILE_IDS:
+        if app.has_iso_file_id and _iso_id_reserved(cred, app.iso_file_id):
             raise DfcError(f"ISO file ID {app.iso_file_id:04X} is reserved")
 
     seen_files = set()
@@ -995,7 +1091,7 @@ def _validate(cred: DfcCredential) -> None:
         if (f.app_index, f.number) in seen_files:
             raise DfcError(f"duplicate file number {f.number:02X}")
         seen_files.add((f.app_index, f.number))
-        if f.has_iso_file_id and f.iso_file_id in RESERVED_ISO_FILE_IDS:
+        if f.has_iso_file_id and _iso_id_reserved(cred, f.iso_file_id):
             raise DfcError(f"ISO file ID {f.iso_file_id:04X} is reserved")
 
         if f.type in (FILE_TYPE_STANDARD, FILE_TYPE_BACKUP):
@@ -1183,10 +1279,8 @@ def _read_octets(body: bytes, want: int) -> bytes:
 
 
 def _read_iso_file_id(body: bytes) -> int:
-    v = int.from_bytes(_read_octets(body, 2), "big")
-    if v in RESERVED_ISO_FILE_IDS:
-        raise DfcError(f"ISO file ID {v:04X} is reserved")
-    return v
+    # Reserved values depend on the card, checked in the callers.
+    return int.from_bytes(_read_octets(body, 2), "big")
 
 
 def _read_keys(body: bytes, key_len: int) -> list[DfcKey]:
@@ -1400,15 +1494,31 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
     if end != len(blob):
         raise DfcError("trailing octets after the credential")
 
-    got = _fields(body, (0x80, 0xA1, 0xA2, 0xA3))
+    # From v8, extensions may follow the four root components.
+    parts = _split(body)
+    extensions = b"".join(_tlv(t, v) for t, v in parts if t >= 0xC0)
+    if extensions and not body.endswith(extensions):
+        raise DfcError("extensions must end the credential")
+    core = body[: len(body) - len(extensions)]
+    got = _fields(core, (0x80, 0xA1, 0xA2, 0xA3))
     version = _read_uint(_req(got, 0x80), 0xFF)
-    if not (DFC_VERSION <= version <= DFC_VERSION_V7):
+    if extensions and version < DFC_VERSION_V8:
+        raise DfcError("extensions require format version 8")
+    if not (DFC_VERSION <= version <= DFC_VERSION_V8):
         raise DfcError(
             f"credential encoding version {version} is not supported",
             DfcErrorClass.UNSUPPORTED,
         )
 
     cred = cls()
+    cred.extensions = extensions
+
+    # Other v8 card types use their own card fields.
+    kind = dict(_split(_req(got, 0xA1))).get(0x80, b"")
+    if version >= DFC_VERSION_V8 and len(kind) == 1 and kind[0] >= 0x10:
+        raise DfcError(
+            f"card type 0x{kind[0]:02X} is not a DESFire card", DfcErrorClass.UNSUPPORTED
+        )
 
     if version == DFC_VERSION:
         # Format version 4 carries no card record past provenance: no static
@@ -1420,7 +1530,9 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
         # v7 adds the nonvolatile high-water mark and the EV2 non-first-
         # resets-counter flag, both declared last.
         card = _fields(
-            _req(got, 0xA1), (0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88)
+            _req(got, 0xA1),
+            (0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88)
+            + ((0x89,) if version >= DFC_VERSION_V8 else ()),
         )
     cred.generation = _read_uint(_req(card, 0x80), 0xFF)
     if cred.generation not in GENERATIONS.values():
@@ -1472,7 +1584,9 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
             0xAD,
             0xAE,
             0x8F,
-        ),
+            0x90,
+        )
+        + ((0x91, 0x92, 0x93, 0x94) if version >= DFC_VERSION_V8 else ()),
     )
     cred.picc_key_settings_1 = _read_octets(_req(picc, 0x80), 1)[0]
     cred.picc_key_settings_2 = _read_octets(_req(picc, 0x81), 1)[0]
@@ -1508,6 +1622,21 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
     if 0x88 in picc:
         cred.picc_sm_disable = _read_octets(picc[0x88], 1)[0]
     cred.picc_keys = _read_keys(_req(picc, 0xA9), cred.picc_key_len)
+    if 0x89 in card:
+        cred.card_production_data = _read_octets(card[0x89], PRODUCTION_DATA_LEN)
+    if 0x90 in picc:
+        if version < DFC_VERSION_V6 or not cred.picc_random_id:
+            raise DfcError("PICC Random ID Legacy Prefix without v6 random ID")
+        cred.picc_random_id_legacy = _read_default_false(picc, 0x90)
+    if 0x91 in picc:
+        cred.picc_default_key = _read_octets(picc[0x91], DEFAULT_KEY_LEN)
+    if 0x92 in picc:
+        cred.picc_card_key_state = _read_octets(picc[0x92], CARD_KEY_STATE_LEN)
+    if 0x93 in picc:
+        if not picc[0x93]:
+            raise DfcError("PICC Delegated Empty Slots malformed")
+        cred.picc_delegated_slots = picc[0x93]
+    cred.picc_proximity_mandatory = _read_default_false(picc, 0x94)
 
     if 0x8B in picc:
         cred.picc_has_ev2_capabilities = True
@@ -1649,6 +1778,12 @@ def der_decode(blob: bytes, cls=DfcCredential) -> "DfcCredential":
             raise DfcError(f"tag 0x{ftag:02X} where a file was expected")
         cred.files.append(_read_file(fvalue, OWNER_PICC, version))
 
+    _validate_v8(cred)
+    ids = [a.iso_file_id for a in cred.apps if a.has_iso_file_id]
+    ids += [f.iso_file_id for f in cred.files if f.has_iso_file_id]
+    for value in ids:
+        if _iso_id_reserved(cred, value):
+            raise DfcError(f"ISO file ID {value:04X} is reserved")
     return cred
 
 
@@ -1704,6 +1839,12 @@ _STATIC_TEXT_KEYS = {
     "PICC ATQA",
     "PICC SM Disable",
     "PICC File Count",
+    "PICC Random ID Legacy Prefix",
+    "Card Production Data",
+    "PICC Default Key",
+    "PICC Card Key State",
+    "PICC Delegated Empty Slots",
+    "PICC Proximity Mandatory",
     "Application Count",
     "Card Static Signature",
     "PICC EV2 Card Capabilities",
@@ -1730,7 +1871,7 @@ _KEY_SET_TEXT_PATTERN = re.compile(
 )
 _CAPABILITY_DELEGATED_TEXT_PATTERN = re.compile(
     r"Application [0-9A-F]{2} (?:"
-    r"Capability Data|Delegated (?:Slot Number|Slot Version|Quota Limit|Free Blocks))"
+    r"Capability Data|Delete With AppMaster|Delegated (?:Slot Number|Slot Version|Quota Limit|Free Blocks))"
 )
 
 _SDM_TMAC_TEXT_PATTERN = re.compile(
@@ -1753,7 +1894,8 @@ _FILE_TEXT_PATTERN = re.compile(
     r"(?:PICC |Application [0-9A-F]{2} )File [0-9A-F]{2} (?:Number|Type|"
     r"Communication Settings|Access Rights|ISO File ID|Size|Data|Data Complete|"
     r"Value Lower Limit|Value Upper Limit|Value|Limited Credit|Record Size|"
-    r"Max Records|Record Count|Record Complete|Record [0-9A-F]{2})"
+    r"Max Records|Record Count|Record Complete|Record [0-9A-F]{2}|"
+    r"Additional Access Rights Count|Additional Access Rights [0-9A-F]{2})"
 )
 
 
@@ -1772,6 +1914,8 @@ def _validate_text_keys(fields: dict[str, str]) -> None:
         if _CAPABILITY_DELEGATED_TEXT_PATTERN.fullmatch(key):
             continue
         if _SDM_TMAC_TEXT_PATTERN.fullmatch(key):
+            continue
+        if re.fullmatch(r"Extension Data [0-9A-F]{2}", key):
             continue
         raise DfcError(f"unrecognised text key {key!r}")
 
@@ -2193,6 +2337,38 @@ def _parse_transaction_mac_contents(fields: dict[str, str], prefix: str, f: DfcF
     f.previous_reader_id = reader_id
 
 
+def _parse_v8_fields(fields: dict[str, str], cred: "DfcCredential", version: int) -> None:
+    if "PICC Random ID Legacy Prefix" in fields:
+        cred.picc_random_id_legacy = _parse_bool(
+            fields["PICC Random ID Legacy Prefix"], "PICC Random ID Legacy Prefix"
+        )
+    names = (
+        ("Card Production Data", "card_production_data"),
+        ("PICC Default Key", "picc_default_key"),
+        ("PICC Card Key State", "picc_card_key_state"),
+        ("PICC Delegated Empty Slots", "picc_delegated_slots"),
+    )
+    rows = []
+    while f"Extension Data {len(rows):02X}" in fields:
+        rows.append(_parse_hex(fields[f"Extension Data {len(rows):02X}"]))
+    used = [n for n, _ in names if n in fields]
+    if "PICC Proximity Mandatory" in fields:
+        used.append("PICC Proximity Mandatory")
+        cred.picc_proximity_mandatory = _parse_bool(
+            fields["PICC Proximity Mandatory"], "PICC Proximity Mandatory"
+        )
+    if (used or rows) and version < DFC_VERSION_V8:
+        raise DfcError(f"{(used or ['Extension Data'])[0]} requires format version 8")
+    for name, attr in names:
+        if name in fields:
+            setattr(cred, attr, _parse_hex(fields[name]))
+    if any(len(r) > EXTENSION_ROW for r in rows) or any(
+        len(r) != EXTENSION_ROW for r in rows[:-1]
+    ):
+        raise DfcError("Extension Data: bad row length")
+    cred.extensions = b"".join(rows)
+
+
 def _parse_v4(cls, fields: dict[str, str]) -> "DfcCredential":
     cred = cls()
     generation = fields.get("Card Generation", "")
@@ -2333,6 +2509,9 @@ def _parse_v4(cls, fields: dict[str, str]) -> "DfcCredential":
             app_files.append(_parse_file_v3(fields, f"{prefix}File {j:02X} ", i))
         _parse_capability_data(fields, prefix, app)
         _parse_delegated(fields, prefix, app)
+        name = f"{prefix}Delete With AppMaster"
+        if name in fields:
+            app.delete_with_app_master = _parse_bool(fields[name], name)
 
     # Applications own their files; the PICC container is encoded after them, so
     # keep the model in that order too.
@@ -2367,6 +2546,20 @@ def _parse_file_v3(fields: dict[str, str], prefix: str, owner: int) -> DfcFile:
             raise DfcError(f"{prefix}ISO File ID must be 2 bytes")
         f.has_iso_file_id = True
         f.iso_file_id = int.from_bytes(fid, "big")
+
+    name = f"{prefix}Additional Access Rights Count"
+    if name in fields:
+        count = _parse_decimal(fields[name], name)
+        if count > MAX_ADDITIONAL_ACCESS_RIGHTS or not (
+            f.comm_settings & FILE_OPTION_ADDITIONAL_RIGHTS
+        ):
+            raise DfcError(f"{name} malformed")
+        for i in range(count):
+            name = f"{prefix}Additional Access Rights {i:02X}"
+            value = _parse_hex(_need(fields, name))
+            if len(value) != 2:
+                raise DfcError(f"{name} must be 2 bytes")
+            f.additional_access_rights.append(int.from_bytes(value, "big"))
 
     if f.type in (FILE_TYPE_STANDARD, FILE_TYPE_BACKUP):
         f.declared_size = _parse_decimal(

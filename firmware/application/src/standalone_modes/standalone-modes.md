@@ -592,6 +592,8 @@ lwIP (pinned, fetched by `firmware/fetch_usbnet_deps.sh` into `firmware/deps/`):
 STANDALONE_USB_NET=1 ./build.sh
 ```
 
+Flash is tight: this build turns `hf 14b scan` off (`ENABLE_HF14B_SCAN=0`).
+
 The CDC serial port keeps working with the same VID/PID. While a TCP client is
 connected it owns the command link and replies go to it; a new connection
 replaces the old one. BLE is unaffected.

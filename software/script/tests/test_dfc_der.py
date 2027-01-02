@@ -237,6 +237,7 @@ class TestDfcDer(unittest.TestCase):
 
         # A reserved ISO file ID.
         reserved = build_basic()
+        reserved.generation = 2  # EV1 takes any ID
         reserved.files.append(
             DfcFile(
                 app_index=0,
@@ -483,3 +484,14 @@ File Entry 00 Data: 12 34 56 78
         )
         blob = cred.to_wire()
         self.assertEqual(DfcCredential.from_wire(blob).to_wire(), blob)
+
+    def test_version_8_round_trips(self):
+        cred = build_basic()
+        cred.card_production_data = bytes(range(1, 8))
+        cred.picc_default_key = bytes(range(1, 26))
+        cred.picc_proximity_mandatory = True
+        cred.extensions = bytes.fromhex("C001AA")
+        blob = cred.to_wire()
+        back = DfcCredential.from_wire(blob)
+        self.assertEqual(back.cred_version, 8)
+        self.assertEqual(back.to_wire(), blob)
